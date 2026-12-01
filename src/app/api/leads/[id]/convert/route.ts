@@ -1,0 +1,144 @@
+import { assertWorkOwner, assertAssignment, assertLinkedWork } from "@/lib/work-access";
+import { Prisma } from "@prisma/client";
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { requireAuth } from "@/lib/auth";
+import { convertLeadSchema, normalizeCompanyName } from "@/lib/validators";
+import { ApiError, handleApiError } from "@/lib/api-helpers";
+
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { user, errorResponse } = await requireAuth("leads:convert");
+  if (errorResponse) return errorResponse;
+
+  try {
+    const { id } = await context.params;
+    const body = await request.json();
+    const parsed = convertLeadSchema.parse(body);
+
+    const result = await prisma.$transaction(async (tx) => {
+      const lead = await tx.lead.findUnique({ where: { id }, include: { activities: true } });
+      if (!lead) throw new ApiError("Lead not found.", 404);
+      assertWorkOwner(user, lead.assignedStaffId);
+      assertAssignment(user, parsed.ownerId, lead.assignedStaffId);
+      if (lead.status === "CONVERTED" || lead.convertedEnquiryId) throw new ApiError("This lead has already been converted.", 409);
+      // Prevent duplicate company creation by matching normalizedName or explicit existingCompanyId
+      const normalized = normalizeCompanyName(lead.companyName);
+      let company = parsed.existingCompanyId
+        ? await tx.company.findUnique({ where: { id: parsed.existingCompanyId } })
+        : await tx.company.findUnique({ where: { normalizedName: normalized } });
+
+      if (parsed.existingCompanyId && !company) throw new ApiError("Selected company not found.", 404);
+
+      if (!company) {
+        company = await tx.company.create({
+          data: {
+            name: lead.companyName,
+            normalizedName: normalized,
+            industry: lead.industry,
+            city: lead.city,
+            source: lead.source,
+            assignedStaffId: parsed.ownerId || lead.assignedStaffId || user.id,
+            tags: ["Lead Converted"],
+          },
+        });
+      }
+
+      await assertLinkedWork(tx, user, { companyId: company.id });
+
+      // Find or create contact on the company
+      let contact = await tx.contact.findFirst({
+        where: {
+          companyId: company.id,
+          OR: [
+            ...(lead.email ? [{ email: lead.email }] : []),
+            ...(lead.phone ? [{ phone: lead.phone }] : []),
+            { name: { equals: lead.contactName, mode: "insensitive" } },
+          ],
+        },
+      });
+
+      if (!contact) {
+        const existingContactsCount = await tx.contact.count({
+          where: { companyId: company.id },
+        });
+        contact = await tx.contact.create({
+          data: {
+            companyId: company.id,
+            name: lead.contactName,
+            jobTitle: lead.jobTitle,
+            email: lead.email,
+            phone: lead.phone,
+            whatsappNumber: lead.whatsappNumber,
+            preferredChannel: lead.whatsappNumber ? "WHATSAPP" : "PHONE",
+            consentStatus: "PENDING",
+            isPrimary: existingContactsCount === 0,
+          },
+        });
+      }
+
+      const enquiry = await tx.enquiry.create({
+        data: {
+          title: parsed.title,
+          service: parsed.service,
+          requirement: parsed.requirement,
+          quotedAmount: parsed.quotedAmount ?? null,
+          currency: parsed.currency,
+          stage: "NEW",
+          expectedDecisionDate: parsed.expectedDecisionDate
+            ? new Date(parsed.expectedDecisionDate)
+            : null,
+          notes: lead.notes,
+          companyId: company.id,
+          contactId: contact.id,
+          ownerId: parsed.ownerId || lead.assignedStaffId || user.id,
+        },
+      });
+
+      // Preserve lead outreach activities on the new enquiry & company
+      if (lead.activities.length > 0) {
+        await tx.activity.updateMany({
+          where: { leadId: lead.id },
+          data: {
+            companyId: company.id,
+            contactId: contact.id,
+            enquiryId: enquiry.id,
+          },
+        });
+      }
+
+      await tx.activity.create({
+        data: {
+          type: "STAGE_CHANGE",
+          summary: `Lead "${lead.companyName}" converted to enquiry "${enquiry.title}".`,
+          outcome: "Created enquiry in stage NEW",
+          fromStage: lead.status,
+          toStage: "NEW",
+          staffId: user.id,
+          companyId: company.id,
+          contactId: contact.id,
+          leadId: lead.id,
+          enquiryId: enquiry.id,
+        },
+      });
+
+      const updatedLead = await tx.lead.update({
+        where: { id: lead.id },
+        data: {
+          status: "CONVERTED",
+          companyId: company.id,
+          convertedEnquiryId: enquiry.id,
+          convertedAt: new Date(),
+        },
+      });
+
+      return { lead: updatedLead, enquiry, company, contact };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+
+    return NextResponse.json(result, { status: 201 });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

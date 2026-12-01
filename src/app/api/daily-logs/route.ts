@@ -1,0 +1,45 @@
+import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
+import { z } from "zod";
+import { requireAuth } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { ApiError, handleApiError } from "@/lib/api-helpers";
+import { dailyLogSchema, logDateSchema } from "@/lib/daily-logs";
+import { attendanceDate, attendanceMonthSchema } from "@/lib/attendance";
+
+export async function GET(request: Request) {
+  try {
+    const { errorResponse } = await requireAuth();
+    if (errorResponse) return errorResponse;
+    const params = new URL(request.url).searchParams;
+    const month = attendanceMonthSchema.parse(params.get("month") ?? attendanceDate().slice(0, 7));
+    const day = params.get("date") ? logDateSchema.parse(params.get("date")) : undefined;
+    if (day && !day.startsWith(`${month}-`)) throw new ApiError("The selected day must be in the selected month.");
+    const status = params.get("status") ? dailyLogSchema.shape.status.parse(params.get("status")) : undefined;
+    const search = z.string().max(200).parse(params.get("search") ?? "").trim();
+    const page = z.coerce.number().int().min(1).max(100000).parse(params.get("page") ?? 1);
+    const authorId = params.get("userId") || undefined;
+    const where: Prisma.DailyLogWhereInput = {
+      workDate: day ?? { startsWith: `${month}-` },
+      ...(authorId ? { authorId } : {}), ...(status ? { status } : {}),
+      ...(search ? { OR: ["title", "project", "details", "pendingWork", "blockers", "nextPlan"].map((key) => ({ [key]: { contains: search, mode: "insensitive" } })) } : {}),
+    };
+    const [logs, total, members] = await Promise.all([
+      prisma.dailyLog.findMany({ where, orderBy: [{ workDate: "desc" }, { createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * 25, take: 25, include: { author: { select: { id: true, name: true, role: true } }, updatedBy: { select: { id: true, name: true } } } }),
+      prisma.dailyLog.count({ where }),
+      prisma.user.findMany({ select: { id: true, name: true, isActive: true }, orderBy: { name: "asc" } }),
+    ]);
+    return NextResponse.json({ logs, total, page, pageSize: 25, members }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch (error) { return handleApiError(error); }
+}
+
+export async function POST(request: Request) {
+  try {
+    const { user, errorResponse } = await requireAuth();
+    if (errorResponse) return errorResponse;
+    const input = dailyLogSchema.parse(await request.json());
+    if (input.workDate > attendanceDate()) throw new ApiError("Work date cannot be in the future. Use Next plan for upcoming work.");
+    const log = await prisma.dailyLog.create({ data: { ...input, authorId: user.id, updatedById: user.id }, include: { author: { select: { id: true, name: true, role: true } }, updatedBy: { select: { id: true, name: true } } } });
+    return NextResponse.json({ log }, { status: 201 });
+  } catch (error) { return handleApiError(error); }
+}

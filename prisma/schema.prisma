@@ -1,0 +1,782 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model GoogleSheetConnection {
+  id             String   @id @default(cuid())
+  spreadsheetId  String   @unique
+  title          String   @default("Google Sheets")
+  enabled        Boolean  @default(true)
+  lastSyncedAt   DateTime?
+  lastAttemptAt  DateTime?
+  lastError      String?
+  lockToken      String?
+  lockUntil      DateTime?
+  createdAt      DateTime @default(now())
+  categories     GoogleSheetCategory[]
+}
+
+model GoogleSheetCategory {
+  id             String   @id @default(cuid())
+  connectionId   String
+  connection     GoogleSheetConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  sheetId        Int
+  name           String
+  position       Int      @default(0)
+  columns        String[] @default([])
+  records        Json     @default("[]")
+  rowCount       Int      @default(0)
+  removedCount   Int      @default(0)
+  sourceRemoved  Boolean  @default(false)
+  lastSyncedAt   DateTime
+  crmLinks       GoogleSheetCrmLink[]
+
+  @@unique([connectionId, sheetId])
+}
+
+model GoogleSheetCrmLink {
+  id            String @id @default(cuid())
+  categoryId    String
+  category      GoogleSheetCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  recordId      String
+  companyId     String?
+  company       Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  contactId     String?
+  contact       Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  clientId      String?
+  client        Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  lastValues    Json @default("{}")
+  sourceRemoved Boolean @default(false)
+  lastSyncedAt  DateTime @default(now())
+
+  @@unique([categoryId, recordId])
+  @@index([companyId])
+}
+
+enum UserRole {
+  FOUNDER_ADMIN
+  SALES_MANAGER
+  SALES_STAFF
+  DELIVERY_STAFF
+}
+
+enum PreferredChannel {
+  PHONE
+  WHATSAPP
+  EMAIL
+  MEETING
+}
+
+enum ConsentStatus {
+  OPTED_IN
+  PENDING
+  OPTED_OUT
+  UNKNOWN
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  UNQUALIFIED
+  CONVERTED
+}
+
+enum EnquiryStage {
+  NEW
+  QUALIFIED
+  PROPOSAL_SENT
+  NEGOTIATION
+  WON
+  LOST
+}
+
+enum ActivityType {
+  CALL
+  WHATSAPP
+  EMAIL
+  MEETING
+  NOTE
+  STAGE_CHANGE
+}
+
+enum FollowUpStatus {
+  PENDING
+  COMPLETED
+  SNOOZED
+}
+
+enum AppointmentType {
+  MEETING
+  CALL
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum ReminderStatus {
+  PENDING
+  DELIVERED
+  SNOOZED
+  COMPLETED
+}
+
+enum ReminderTargetType {
+  FOLLOW_UP
+  APPOINTMENT
+  CUSTOM
+}
+
+enum QuotationStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+enum HandoffStatus {
+  PENDING_HANDOFF
+  IN_PROGRESS
+  ON_HOLD
+  COMPLETED
+}
+
+enum MessageDeliveryStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
+enum PendingAiStatus {
+  PENDING
+  ENTERED_CRM
+  REJECTED
+}
+
+enum PendingAiDestination {
+  LEAD
+  ENQUIRY
+  CLIENT
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         UserRole @default(SALES_STAFF)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  updatedLocations Company[] @relation("CompanyLocationUpdatedBy")
+  assignedCompanies Company[]  @relation("CompanyAssignedStaff")
+  assignedLeads     Lead[]     @relation("LeadAssignedStaff")
+  ownedEnquiries    Enquiry[]  @relation("EnquiryOwner")
+  activities        Activity[] @relation("ActivityStaff")
+  convertedClients  Client[]   @relation("ClientConvertedBy")
+  assignedFollowUps FollowUp[] @relation("FollowUpAssignedTo")
+  createdFollowUps  FollowUp[] @relation("FollowUpCreatedBy")
+  assignedAppointments Appointment[] @relation("AppointmentAssignedStaff")
+  createdAppointments  Appointment[] @relation("AppointmentCreatedBy")
+  reminders         Reminder[]
+  pushSubscriptions PushSubscription[]
+  importBatches     ImportBatch[]
+  quotations        Quotation[]
+  receipts          Receipt[]
+  ownedHandoffs     DeliveryHandoff[] @relation("HandoffDeliveryOwner")
+  createdHandoffs   DeliveryHandoff[] @relation("HandoffCreatedBy")
+  handoffUpdates    HandoffHistory[]
+  whatsAppMessages  WhatsAppMessage[]
+  aiCalls           AiCallRecord[]
+  reviewedAiRecords PendingAiRecord[]
+  attendance        Attendance[]
+  dailyLogs         DailyLog[] @relation("DailyLogAuthor")
+  editedDailyLogs   DailyLog[] @relation("DailyLogEditor")
+  assignedTasks     StaffTask[] @relation("StaffTaskAssignee")
+  createdTasks      StaffTask[] @relation("StaffTaskCreator")
+  taskUpdates       TaskUpdate[]
+}
+
+model StaffTask {
+  id          String   @id @default(cuid())
+  title       String
+  description String
+  project     String   @default("")
+  assigneeId  String
+  assignee    User     @relation("StaffTaskAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  createdById String
+  createdBy   User     @relation("StaffTaskCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  dueDate     String?
+  priority    String   @default("NORMAL")
+  status      String   @default("TODO")
+  version     Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  updates     TaskUpdate[]
+
+  @@index([assigneeId, status])
+  @@index([createdAt])
+}
+
+model TaskUpdate {
+  id         String   @id @default(cuid())
+  taskId     String
+  task       StaffTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  authorId   String
+  author     User     @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  fromStatus String
+  status     String
+  details    String
+  minutes    Int      @default(0)
+  blockers   String   @default("")
+  nextPlan   String   @default("")
+  createdAt  DateTime @default(now())
+
+  @@index([taskId, createdAt])
+}
+
+model DailyLog {
+  id          String   @id @default(cuid())
+  authorId    String
+  author      User     @relation("DailyLogAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  workDate    String
+  title       String
+  project     String   @default("")
+  details     String
+  status      String   @default("IN_PROGRESS")
+  minutes     Int      @default(0)
+  pendingWork String   @default("")
+  blockers    String   @default("")
+  nextPlan    String   @default("")
+  updatedById String
+  updatedBy   User     @relation("DailyLogEditor", fields: [updatedById], references: [id], onDelete: Restrict)
+  version     Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([workDate, createdAt])
+  @@index([authorId, workDate])
+}
+
+model Attendance {
+  id                String   @id @default(cuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  workDate          String
+  checkInAt         DateTime @default(now())
+  checkInLatitude   Float
+  checkInLongitude  Float
+  checkInAccuracy   Float
+  checkOutAt        DateTime?
+  checkOutLatitude  Float?
+  checkOutLongitude Float?
+  checkOutAccuracy  Float?
+
+  @@unique([userId, workDate])
+  @@index([workDate, userId])
+}
+
+model Company {
+  id              String   @id @default(cuid())
+  name            String
+  normalizedName  String   @unique
+  industry        String?
+  city            String?
+  address         String?
+  state           String?
+  postalCode      String?
+  country         String?
+  locationUpdatedById String?
+  locationUpdatedBy User? @relation("CompanyLocationUpdatedBy", fields: [locationUpdatedById], references: [id], onDelete: SetNull)
+  locationUpdatedAt DateTime?
+  latitude        Float?
+  longitude       Float?
+  website         String?
+  source          String?
+  tags            String[] @default([])
+  assignedStaffId String?
+  assignedStaff   User?    @relation("CompanyAssignedStaff", fields: [assignedStaffId], references: [id], onDelete: SetNull)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  contacts     Contact[]
+  sheetLinks   GoogleSheetCrmLink[]
+  leads        Lead[]
+  enquiries    Enquiry[]
+  activities   Activity[]
+  client       Client?
+  followUps    FollowUp[]
+  appointments Appointment[]
+  quotations   Quotation[]
+  receipts     Receipt[]
+  handoffs     DeliveryHandoff[]
+  whatsAppMessages WhatsAppMessage[]
+  aiCalls          AiCallRecord[]
+
+  @@index([name])
+  @@index([city])
+  @@index([industry])
+  @@index([assignedStaffId])
+}
+
+model Contact {
+  id               String           @id @default(cuid())
+  companyId        String
+  company          Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  sheetLinks       GoogleSheetCrmLink[]
+  name             String
+  jobTitle         String?
+  phone            String?
+  whatsappNumber   String?
+  email            String?
+  preferredChannel PreferredChannel @default(PHONE)
+  consentStatus    ConsentStatus    @default(PENDING)
+  isPrimary        Boolean          @default(false)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  enquiries    Enquiry[]
+  activities   Activity[]
+  appointments Appointment[]
+  handoffs     DeliveryHandoff[]
+  whatsAppMessages WhatsAppMessage[]
+  aiCalls          AiCallRecord[]
+
+  @@index([companyId])
+  @@index([email])
+  @@index([phone])
+}
+
+model Lead {
+  id                 String     @id @default(cuid())
+  companyName        String
+  contactName        String
+  jobTitle           String?
+  email              String?
+  phone              String?
+  whatsappNumber     String?
+  city               String?
+  industry           String?
+  source             String
+  status             LeadStatus @default(NEW)
+  notes              String?
+  lastOutreachAt     DateTime?
+  assignedStaffId    String?
+  assignedStaff      User?      @relation("LeadAssignedStaff", fields: [assignedStaffId], references: [id], onDelete: SetNull)
+  companyId          String?
+  company            Company?   @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  convertedEnquiryId String?    @unique
+  convertedEnquiry   Enquiry?   @relation("LeadConvertedEnquiry", fields: [convertedEnquiryId], references: [id], onDelete: SetNull)
+  convertedAt        DateTime?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  activities Activity[]
+
+  @@index([status])
+  @@index([assignedStaffId])
+  @@index([source])
+}
+
+model Enquiry {
+  id                   String       @id @default(cuid())
+  title                String
+  service              String
+  requirement          String
+  quotedAmount         Decimal?     @db.Decimal(12, 2)
+  currency             String       @default("INR")
+  stage                EnquiryStage @default(NEW)
+  expectedDecisionDate DateTime?
+  notes                String?
+  lostReason           String?
+  companyId            String
+  company              Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contactId            String?
+  contact              Contact?     @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  ownerId              String?
+  owner                User?        @relation("EnquiryOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+
+  sourceLead   Lead?         @relation("LeadConvertedEnquiry")
+  activities   Activity[]
+  client       Client?
+  followUps    FollowUp[]
+  appointments Appointment[]
+  quotations   Quotation[]
+  receipts     Receipt[]
+  handoffs     DeliveryHandoff[]
+  whatsAppMessages WhatsAppMessage[]
+  aiCalls          AiCallRecord[]
+
+  @@index([stage])
+  @@index([companyId])
+  @@index([ownerId])
+}
+
+model Client {
+  id                 String    @id @default(cuid())
+  clientCode         String    @unique
+  companyId          String    @unique
+  company            Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  sheetLinks         GoogleSheetCrmLink[]
+  sourceEnquiryId    String?   @unique
+  sourceEnquiry      Enquiry?  @relation(fields: [sourceEnquiryId], references: [id], onDelete: SetNull)
+  service            String
+  requirement        String?
+  quotedAmount       Decimal?  @db.Decimal(12, 2)
+  currency           String    @default("INR")
+  acceptedQuoteRef   String?
+  agreedScope        String?
+  kickoffDate        DateTime?
+  targetDeliveryDate DateTime?
+  primaryContactId   String?
+  preservedNotes     String?
+  status             String    @default("ACTIVE")
+  convertedById      String?
+  convertedBy        User?     @relation("ClientConvertedBy", fields: [convertedById], references: [id], onDelete: SetNull)
+  convertedAt        DateTime  @default(now())
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  activities Activity[]
+  handoffs   DeliveryHandoff[]
+
+  @@index([companyId])
+}
+
+model Activity {
+  id          String       @id @default(cuid())
+  type        ActivityType
+  summary     String
+  outcome     String?
+  fromStage   String?
+  toStage     String?
+  occurredAt  DateTime     @default(now())
+  staffId     String
+  staff       User         @relation("ActivityStaff", fields: [staffId], references: [id], onDelete: Cascade)
+  companyId   String?
+  company     Company?     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contactId   String?
+  contact     Contact?     @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  leadId      String?
+  lead        Lead?        @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  enquiryId   String?
+  enquiry     Enquiry?     @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  clientId    String?
+  client      Client?      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  createdAt   DateTime     @default(now())
+
+  @@index([companyId, occurredAt])
+  @@index([leadId, occurredAt])
+  @@index([enquiryId, occurredAt])
+  @@index([clientId, occurredAt])
+  @@index([staffId])
+}
+
+model FollowUp {
+  id                    String         @id @default(cuid())
+  title                 String
+  notes                 String?
+  dueAt                 DateTime
+  status                FollowUpStatus @default(PENDING)
+  snoozedUntil          DateTime?
+  completedAt           DateTime?
+  reminderMinutesBefore Int            @default(5)
+  companyId             String
+  company               Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  enquiryId             String
+  enquiry               Enquiry        @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  assignedToId          String
+  assignedTo            User           @relation("FollowUpAssignedTo", fields: [assignedToId], references: [id], onDelete: Cascade)
+  createdById           String
+  createdBy             User           @relation("FollowUpCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  reminders Reminder[]
+
+  @@index([dueAt, status])
+  @@index([assignedToId, status])
+  @@index([companyId])
+  @@index([enquiryId])
+}
+
+model Appointment {
+  id                    String            @id @default(cuid())
+  title                 String
+  type                  AppointmentType   @default(MEETING)
+  description           String?
+  location              String?
+  startsAt              DateTime
+  endsAt                DateTime
+  timezone              String            @default("Asia/Kolkata")
+  contactTimezone       String?
+  status                AppointmentStatus @default(SCHEDULED)
+  reminderMinutesBefore Int               @default(5)
+  companyId             String
+  company               Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  enquiryId             String?
+  enquiry               Enquiry?          @relation(fields: [enquiryId], references: [id], onDelete: SetNull)
+  contactId             String?
+  contact               Contact?          @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  assignedStaffId       String
+  assignedStaff         User              @relation("AppointmentAssignedStaff", fields: [assignedStaffId], references: [id], onDelete: Cascade)
+  createdById           String
+  createdBy             User              @relation("AppointmentCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+
+  reminders Reminder[]
+
+  @@index([startsAt, status])
+  @@index([assignedStaffId, startsAt])
+  @@index([companyId])
+  @@index([enquiryId])
+}
+
+model Reminder {
+  id            String             @id @default(cuid())
+  title         String
+  message       String?
+  remindAt      DateTime
+  minutesBefore Int                @default(5)
+  status        ReminderStatus     @default(PENDING)
+  targetType    ReminderTargetType @default(CUSTOM)
+  deliveredAt   DateTime?
+  snoozedUntil  DateTime?
+  completedAt   DateTime?
+  followUpId    String?
+  followUp      FollowUp?          @relation(fields: [followUpId], references: [id], onDelete: Cascade)
+  appointmentId String?
+  appointment   Appointment?       @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  @@index([status, remindAt])
+  @@index([userId, status])
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model ImportBatch {
+  id            String   @id @default(cuid())
+  fileName      String
+  totalRows     Int
+  addedCount    Int      @default(0)
+  updatedCount  Int      @default(0)
+  skippedCount  Int      @default(0)
+  rejectedCount Int      @default(0)
+  reportDetails Json?
+  importedById  String
+  importedBy    User     @relation(fields: [importedById], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+
+  @@index([importedById, createdAt])
+}
+
+model Quotation {
+  id          String          @id @default(cuid())
+  quoteRef    String          @unique
+  amount      Decimal         @db.Decimal(12, 2)
+  currency    String          @default("INR")
+  status      QuotationStatus @default(DRAFT)
+  sentDate    DateTime?
+  acceptedAt  DateTime?
+  notes       String?
+  companyId   String
+  company     Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  enquiryId   String
+  enquiry     Enquiry         @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  createdById String
+  createdBy   User            @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  receipts Receipt[]
+
+  @@index([status])
+  @@index([companyId])
+  @@index([enquiryId])
+}
+
+model Receipt {
+  id            String     @id @default(cuid())
+  receiptNumber String     @unique
+  amount        Decimal    @db.Decimal(12, 2)
+  currency      String     @default("INR")
+  paymentMode   String
+  referenceNo   String?
+  receivedAt    DateTime   @default(now())
+  notes         String?
+  companyId     String
+  company       Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  enquiryId     String?
+  enquiry       Enquiry?   @relation(fields: [enquiryId], references: [id], onDelete: SetNull)
+  quotationId   String?
+  quotation     Quotation? @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  recordedById  String
+  recordedBy    User       @relation(fields: [recordedById], references: [id], onDelete: Cascade)
+  createdAt     DateTime   @default(now())
+
+  @@index([receivedAt])
+  @@index([companyId])
+}
+
+model DeliveryHandoff {
+  id                 String        @id @default(cuid())
+  clientId           String
+  client             Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  companyId          String
+  company            Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  enquiryId          String?
+  enquiry            Enquiry?      @relation(fields: [enquiryId], references: [id], onDelete: SetNull)
+  primaryContactId   String?
+  primaryContact     Contact?      @relation(fields: [primaryContactId], references: [id], onDelete: SetNull)
+  deliveryOwnerId    String?
+  deliveryOwner      User?         @relation("HandoffDeliveryOwner", fields: [deliveryOwnerId], references: [id], onDelete: SetNull)
+  createdById        String?
+  createdBy          User?         @relation("HandoffCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  agreedScope        String
+  acceptedQuoteRef   String?
+  kickoffDate        DateTime?
+  targetDeliveryDate DateTime?
+  handoffNotes       String?
+  status             HandoffStatus @default(PENDING_HANDOFF)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  history HandoffHistory[]
+
+  @@index([status])
+  @@index([deliveryOwnerId])
+  @@index([clientId])
+}
+
+model HandoffHistory {
+  id          String          @id @default(cuid())
+  handoffId   String
+  handoff     DeliveryHandoff @relation(fields: [handoffId], references: [id], onDelete: Cascade)
+  status      HandoffStatus
+  note        String
+  updatedById String
+  updatedBy   User            @relation(fields: [updatedById], references: [id], onDelete: Cascade)
+  createdAt   DateTime        @default(now())
+
+  @@index([handoffId, createdAt])
+}
+
+model WhatsAppMessage {
+  id                String                @id @default(cuid())
+  externalMessageId String?               @unique
+  direction         String                @default("OUTBOUND")
+  toPhone           String
+  templateName      String?
+  body              String
+  status            MessageDeliveryStatus @default(QUEUED)
+  errorMessage      String?
+  retryCount        Int                   @default(0)
+  companyId         String?
+  company           Company?              @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  contactId         String?
+  contact           Contact?              @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  enquiryId         String?
+  enquiry           Enquiry?              @relation(fields: [enquiryId], references: [id], onDelete: SetNull)
+  sentById          String?
+  sentBy            User?                 @relation(fields: [sentById], references: [id], onDelete: SetNull)
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+
+  @@index([companyId])
+  @@index([contactId])
+}
+
+model AiCallRecord {
+  id              String   @id @default(cuid())
+  externalCallId  String?  @unique
+  provider        String   @default("SANDBOX")
+  phone           String
+  direction       String   @default("OUTBOUND")
+  status          String   @default("INITIATED")
+  durationSeconds Int?
+  summary         String
+  outcome         String?
+  recordingUrl    String?
+  rawPayload      Json?
+  companyId       String?
+  company         Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  contactId       String?
+  contact         Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  enquiryId       String?
+  enquiry         Enquiry? @relation(fields: [enquiryId], references: [id], onDelete: SetNull)
+  initiatedById   String?
+  initiatedBy     User?    @relation(fields: [initiatedById], references: [id], onDelete: SetNull)
+  createdAt       DateTime @default(now())
+
+  @@index([companyId])
+  @@index([contactId])
+}
+
+model PendingAiRecord {
+  id               String                @id @default(cuid())
+  externalEventId  String                @unique
+  channel          String                // WHATSAPP | PHONE
+  senderName       String?
+  phone            String
+  email            String?
+  companyName      String?
+  summary          String
+  transcript       String?
+  outcome          String?
+  status           PendingAiStatus       @default(PENDING)
+  destination      PendingAiDestination?
+  matchedCompanyId String?
+  matchedContactId String?
+  createdRecordId  String?
+  reviewedById     String?
+  reviewedBy       User?                 @relation(fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt       DateTime?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  @@index([status, createdAt])
+}
+
+model IntegrationLog {
+  id         String   @id @default(cuid())
+  provider   String   // WHATSAPP | AI_CALLING | OCULIX_AI
+  eventType  String
+  externalId String?
+  status     String   // SUCCESS | FAILED | RETRYING | DUPLICATE_IGNORED | SANDBOX
+  message    String
+  attempts   Int      @default(1)
+  payload    Json?
+  createdAt  DateTime @default(now())
+
+  @@index([provider, createdAt])
+}

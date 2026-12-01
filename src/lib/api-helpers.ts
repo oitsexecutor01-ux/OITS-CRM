@@ -1,0 +1,65 @@
+import { NextResponse } from "next/server";
+import { ZodError } from "zod";
+import { Prisma } from "@prisma/client";
+
+export class ApiError extends Error {
+  constructor(message: string, public status = 400) {
+    super(message);
+  }
+}
+
+export function handleApiError(error: unknown) {
+  if (error instanceof ApiError) {
+    return NextResponse.json({ error: error.message }, { status: error.status });
+  }
+  if (error instanceof SyntaxError) {
+    return NextResponse.json({ error: "Invalid JSON request body." }, { status: 400 });
+  }
+  if (error instanceof ZodError) {
+    const firstIssue = error.issues[0];
+    return NextResponse.json(
+      {
+        error: firstIssue?.message || "Validation failed.",
+        issues: error.issues,
+      },
+      { status: 400 }
+    );
+  }
+
+  if (
+    (error instanceof Prisma.PrismaClientInitializationError &&
+      ["P1001", "P1002", "P1017"].includes(error.errorCode ?? "")) ||
+    (error instanceof Prisma.PrismaClientKnownRequestError &&
+      ["P1001", "P1002", "P1017", "P2024"].includes(error.code))
+  ) {
+    console.error("[CRM Database Unavailable]:", error);
+    return NextResponse.json(
+      { error: "Database is temporarily unavailable. Please try again shortly." },
+      { status: 503 }
+    );
+  }
+
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    if (error.code === "P2002") {
+      return NextResponse.json(
+        { error: "A record with this unique value already exists." },
+        { status: 409 }
+      );
+    }
+    if (error.code === "P2025") {
+      return NextResponse.json({ error: "Record not found." }, { status: 404 });
+    }
+    if (error.code === "P2003") {
+      return NextResponse.json({ error: "A linked record does not exist or is still in use." }, { status: 400 });
+    }
+    if (error.code === "P2034") {
+      return NextResponse.json({ error: "This record changed during your request. Refresh and try again." }, { status: 409 });
+    }
+  }
+
+  console.error("[CRM API Error]:", error);
+  return NextResponse.json(
+    { error: "An unexpected server error occurred." },
+    { status: 500 }
+  );
+}

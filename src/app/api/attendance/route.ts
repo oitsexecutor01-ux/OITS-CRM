@@ -1,0 +1,68 @@
+import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { requireAuth } from "@/lib/auth";
+import { ApiError, handleApiError } from "@/lib/api-helpers";
+import { attendanceActionSchema, attendanceDate, attendanceMonthSchema, canReadTeamAttendance } from "@/lib/attendance";
+
+const person = { id: true, name: true, role: true } as const;
+
+export async function GET(request: Request) {
+  try {
+    const { user, errorResponse } = await requireAuth();
+    if (errorResponse) return errorResponse;
+    const { searchParams } = new URL(request.url);
+    const month = attendanceMonthSchema.parse(searchParams.get("month") ?? attendanceDate().slice(0, 7));
+    const today = attendanceDate();
+    const team = searchParams.get("scope") === "team";
+    if (team && !canReadTeamAttendance(user.role)) throw new ApiError("Only admins and managers can view staff attendance.", 403);
+    const userId = searchParams.get("userId") || undefined;
+    if (!team && userId && userId !== user.id) throw new ApiError("You can only view your own attendance.", 403);
+    const where: Prisma.AttendanceWhereInput = {
+      workDate: { startsWith: `${month}-` },
+      ...(team ? staffFilter(userId) : { userId: user.id }),
+    };
+    const [records, current, todayRecord, staff] = await Promise.all([
+      prisma.attendance.findMany({ where, orderBy: [{ workDate: "desc" }, { checkInAt: "desc" }], include: { user: { select: person } } }),
+      prisma.attendance.findFirst({ where: { userId: user.id, checkOutAt: null } }),
+      prisma.attendance.findUnique({ where: { userId_workDate: { userId: user.id, workDate: today } } }),
+      team ? prisma.user.findMany({ select: person, orderBy: { name: "asc" } }) : Promise.resolve([]),
+    ]);
+    return NextResponse.json({ records, current, todayRecord, today, staff }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch (error) { return handleApiError(error); }
+}
+
+function staffFilter(staffId: string | undefined) {
+  return staffId ? { userId: staffId } : {};
+}
+
+export async function POST(request: Request) {
+  try {
+    const { user, errorResponse } = await requireAuth();
+    if (errorResponse) return errorResponse;
+    const input = attendanceActionSchema.parse(await request.json());
+    const now = new Date();
+    const workDate = attendanceDate(now);
+    const record = await prisma.$transaction(async (tx) => {
+      // Serialize all attendance writes for this user, including requests across midnight.
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.id} FOR UPDATE`;
+      const open = await tx.attendance.findFirst({ where: { userId: user.id, checkOutAt: null } });
+      if (input.action === "CHECK_IN") {
+        if (open) throw new ApiError("You are already checked in. Check out of your open attendance first.", 409);
+        const existing = await tx.attendance.findUnique({ where: { userId_workDate: { userId: user.id, workDate } } });
+        if (existing) throw new ApiError("Attendance is already completed for today.", 409);
+        return tx.attendance.create({ data: {
+          userId: user.id, workDate, checkInAt: now,
+          checkInLatitude: input.latitude, checkInLongitude: input.longitude, checkInAccuracy: input.accuracy,
+        } });
+      }
+      if (!open) throw new ApiError("Check in before checking out.", 409);
+      if (now < open.checkInAt) throw new ApiError("Server time is earlier than your check-in. Please try again.", 409);
+      return tx.attendance.update({ where: { id: open.id }, data: {
+        checkOutAt: now, checkOutLatitude: input.latitude,
+        checkOutLongitude: input.longitude, checkOutAccuracy: input.accuracy,
+      } });
+    });
+    return NextResponse.json({ record }, { status: input.action === "CHECK_IN" ? 201 : 200 });
+  } catch (error) { return handleApiError(error); }
+}

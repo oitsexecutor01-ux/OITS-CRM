@@ -1,0 +1,70 @@
+import { assertLinkedWork } from "@/lib/work-access";
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { requireAuth } from "@/lib/auth";
+import { contactSchema } from "@/lib/validators";
+import { handleApiError } from "@/lib/api-helpers";
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { user, errorResponse } = await requireAuth("contacts:write");
+  if (errorResponse) return errorResponse;
+
+  try {
+    const { id } = await context.params;
+    const body = await request.json();
+    const parsed = contactSchema.parse(body);
+
+    await assertLinkedWork(prisma, user, { contactId: id });
+    await assertLinkedWork(prisma, user, { companyId: parsed.companyId });
+
+    const contact = await prisma.$transaction(async (tx) => {
+      if (parsed.isPrimary) {
+        await tx.contact.updateMany({
+          where: { companyId: parsed.companyId, isPrimary: true, id: { not: id } },
+          data: { isPrimary: false },
+        });
+      }
+
+      return tx.contact.update({
+        where: { id },
+        data: {
+          companyId: parsed.companyId,
+          name: parsed.name,
+          jobTitle: parsed.jobTitle || null,
+          phone: parsed.phone || null,
+          whatsappNumber: parsed.whatsappNumber || null,
+          email: parsed.email || null,
+          preferredChannel: parsed.preferredChannel,
+          consentStatus: parsed.consentStatus,
+          isPrimary: parsed.isPrimary ?? false,
+        },
+        include: {
+          company: { select: { id: true, name: true } },
+        },
+      });
+    });
+
+    return NextResponse.json({ contact });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { errorResponse } = await requireAuth("contacts:delete");
+  if (errorResponse) return errorResponse;
+
+  try {
+    const { id } = await context.params;
+    await prisma.contact.delete({ where: { id } });
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

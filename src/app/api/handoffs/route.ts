@@ -1,0 +1,127 @@
+import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { requireAuth } from "@/lib/auth";
+import { handoffCreateSchema } from "@/lib/validators";
+import { handleApiError } from "@/lib/api-helpers";
+
+export async function GET(request: Request) {
+  const { errorResponse } = await requireAuth("handoffs:read");
+  if (errorResponse) return errorResponse;
+
+  try {
+    const { searchParams } = new URL(request.url);
+    const status = searchParams.get("status")?.trim() || "";
+    const deliveryOwnerId = searchParams.get("deliveryOwnerId")?.trim() || "";
+    const search = searchParams.get("search")?.trim() || "";
+
+    const where: Prisma.DeliveryHandoffWhereInput = {};
+    if (deliveryOwnerId) {
+      where.deliveryOwnerId = deliveryOwnerId;
+    }
+
+    if (status) where.status = status as Prisma.EnumHandoffStatusFilter;
+    if (search) {
+      where.OR = [
+        { agreedScope: { contains: search, mode: "insensitive" } },
+        { acceptedQuoteRef: { contains: search, mode: "insensitive" } },
+        { company: { name: { contains: search, mode: "insensitive" } } },
+        { client: { clientCode: { contains: search, mode: "insensitive" } } },
+      ];
+    }
+
+    const handoffs = await prisma.deliveryHandoff.findMany({
+      where,
+      orderBy: { updatedAt: "desc" },
+      include: {
+        client: { select: { id: true, clientCode: true, service: true } },
+        company: {
+          select: {
+            id: true,
+            name: true,
+            city: true,
+            contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] },
+          },
+        },
+        enquiry: { select: { id: true, title: true } },
+        primaryContact: true,
+        deliveryOwner: { select: { id: true, name: true, email: true } },
+        history: {
+          orderBy: { createdAt: "desc" },
+          include: { updatedBy: { select: { id: true, name: true } } },
+        },
+      },
+    });
+
+    return NextResponse.json({ handoffs });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function POST(request: Request) {
+  const { user, errorResponse } = await requireAuth("handoffs:assign");
+  if (errorResponse) return errorResponse;
+
+  try {
+    const body = await request.json();
+    const parsed = handoffCreateSchema.parse(body);
+
+    const client = await prisma.client.findUnique({
+      where: { id: parsed.clientId },
+      include: { company: true },
+    });
+
+    if (!client) {
+      return NextResponse.json({ error: "Client not found." }, { status: 404 });
+    }
+
+    const handoff = await prisma.$transaction(async (tx) => {
+      const created = await tx.deliveryHandoff.create({
+        data: {
+          clientId: client.id,
+          companyId: client.companyId,
+          enquiryId: parsed.enquiryId || client.sourceEnquiryId || null,
+          primaryContactId: parsed.primaryContactId || client.primaryContactId || null,
+          deliveryOwnerId: parsed.deliveryOwnerId || null,
+          createdById: user.id,
+          agreedScope: parsed.agreedScope,
+          acceptedQuoteRef: parsed.acceptedQuoteRef || client.acceptedQuoteRef || null,
+          kickoffDate: parsed.kickoffDate ? new Date(parsed.kickoffDate) : client.kickoffDate,
+          targetDeliveryDate: parsed.targetDeliveryDate
+            ? new Date(parsed.targetDeliveryDate)
+            : client.targetDeliveryDate,
+          handoffNotes: parsed.handoffNotes || null,
+          status: parsed.deliveryOwnerId ? "IN_PROGRESS" : "PENDING_HANDOFF",
+        },
+      });
+
+      await tx.handoffHistory.create({
+        data: {
+          handoffId: created.id,
+          status: created.status,
+          note: parsed.handoffNotes || "Delivery handoff created.",
+          updatedById: user.id,
+        },
+      });
+
+      await tx.activity.create({
+        data: {
+          type: "NOTE",
+          summary: `Delivery handoff created for ${client.company.name} (${client.clientCode}).`,
+          outcome: `Quote Ref: ${created.acceptedQuoteRef || "N/A"}`,
+          staffId: user.id,
+          companyId: client.companyId,
+          clientId: client.id,
+          enquiryId: created.enquiryId,
+        },
+      });
+
+      return created;
+    });
+
+    return NextResponse.json({ handoff }, { status: 201 });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

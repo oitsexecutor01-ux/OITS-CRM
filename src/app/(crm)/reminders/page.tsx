@@ -1,0 +1,392 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  BellRing,
+  Volume2,
+  CheckCircle2,
+  Clock,
+  Download,
+  Plus,
+  Bell,
+} from "lucide-react";
+import { Modal } from "@/components/Modal";
+import { playAlarmChime, showBrowserNotification } from "@/lib/alarm";
+import { formatInTimezone, toIstDateTimeInput } from "@/lib/timezone";
+
+interface ReminderRow {
+  id: string;
+  title: string;
+  message?: string | null;
+  remindAt: string;
+  minutesBefore: number;
+  status: "PENDING" | "DELIVERED" | "SNOOZED" | "COMPLETED";
+  targetType: "FOLLOW_UP" | "APPOINTMENT" | "CUSTOM";
+  deliveredAt?: string | null;
+  user: { id: string; name: string };
+}
+
+export default function RemindersPage() {
+  const [reminders, setReminders] = useState<ReminderRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [pushStatus, setPushStatus] = useState<string>("Checking background push...");
+  const [alarmMessage, setAlarmMessage] = useState<string | null>(null);
+
+  // Create custom reminder modal
+  const [createOpen, setCreateOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [message, setMessage] = useState("");
+  const [remindAt, setRemindAt] = useState("");
+
+  // Reschedule modal
+  const [rescheduleTarget, setRescheduleTarget] = useState<ReminderRow | null>(null);
+  const [newRemindAt, setNewRemindAt] = useState("");
+
+  const loadReminders = useCallback(async () => {
+    try {
+      const params = new URLSearchParams();
+      if (statusFilter) params.set("status", statusFilter);
+      const res = await fetch(`/api/reminders?${params.toString()}`);
+      const json = await res.json();
+      setReminders(json.reminders || []);
+    } finally {
+      setLoading(false);
+    }
+  }, [statusFilter]);
+
+  useEffect(() => {
+    void Promise.resolve().then(() => loadReminders());
+  }, [loadReminders]);
+
+  useEffect(() => {
+    fetch("/api/reminders/push-subscribe")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data) return;
+        if (data.vapidConfigured) {
+          setPushStatus("Server background worker + Web Push ready.");
+        } else {
+          setPushStatus("Server background worker active (30s interval). Set VAPID keys for closed-tab Web Push.");
+        }
+      })
+      .catch(() => setPushStatus("Server background worker active."));
+  }, []);
+
+  const handleTestAlarm = async () => {
+    playAlarmChime();
+    await showBrowserNotification(
+      "Test Alarm — OITS CRM",
+      "Reminder audio and notification delivery verified."
+    );
+    const res = await fetch("/api/reminders/test-alarm", { method: "POST" });
+    if (res.ok) {
+      setAlarmMessage("Test alarm triggered, logged on server, and chime played.");
+      loadReminders();
+    }
+  };
+
+  const handleEnablePush = async () => {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+      setPushStatus("Browser does not support Service Worker Push.");
+      return;
+    }
+    const keyRes = await fetch("/api/reminders/push-subscribe");
+    const keyJson = await keyRes.json();
+    if (!keyJson.publicKey) {
+      await Notification.requestPermission();
+      setPushStatus("Browser notifications enabled; configure VAPID keys in .env for closed-tab push.");
+      return;
+    }
+    const reg = await navigator.serviceWorker.register("/sw.js");
+    const sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: keyJson.publicKey,
+    });
+    await fetch("/api/reminders/push-subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(sub.toJSON()),
+    });
+    setPushStatus("Background Web Push subscribed for closed-tab delivery!");
+  };
+
+  const handleAction = async (
+    id: string,
+    action: "COMPLETE" | "SNOOZE",
+    snoozeMinutes = 10
+  ) => {
+    await fetch(`/api/reminders/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, snoozeMinutes }),
+    });
+    loadReminders();
+  };
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch("/api/reminders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, message: message || null, remindAt, minutesBefore: 5 }),
+    });
+    if (res.ok) {
+      setCreateOpen(false);
+      setTitle("");
+      setMessage("");
+      loadReminders();
+    }
+  };
+
+  const handleReschedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rescheduleTarget) return;
+    await fetch(`/api/reminders/${rescheduleTarget.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "RESCHEDULE", newRemindAt }),
+    });
+    setRescheduleTarget(null);
+    loadReminders();
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Reminders & Background Worker</h1>
+          <p className="text-sm text-slate-500">
+            Server-scheduled reminders (default 5 min before) with Test Alarm, Snooze, and .ics export.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={handleTestAlarm}
+            className="inline-flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 transition"
+          >
+            <Volume2 className="h-4 w-4" />
+            Test Alarm
+          </button>
+          <button
+            type="button"
+            onClick={handleEnablePush}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+          >
+            <Bell className="h-4 w-4" />
+            Enable Background Push
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setRemindAt(toIstDateTimeInput(new Date(Date.now() + 15 * 60 * 1000)));
+              setCreateOpen(true);
+            }}
+            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 transition"
+          >
+            <Plus className="h-4 w-4" />
+            New Reminder
+          </button>
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-indigo-100 bg-indigo-50/60 px-4 py-3 text-xs text-indigo-800 flex flex-wrap items-center justify-between gap-2">
+        <span>{pushStatus}</span>
+        {alarmMessage && <span className="font-semibold text-emerald-700">{alarmMessage}</span>}
+      </div>
+
+      <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200 bg-white p-4">
+        {[
+          { key: "", label: "All" },
+          { key: "PENDING", label: "Scheduled" },
+          { key: "DELIVERED", label: "Delivered / Due" },
+          { key: "COMPLETED", label: "Completed" },
+        ].map((f) => (
+          <button
+            key={f.key}
+            type="button"
+            onClick={() => setStatusFilter(f.key)}
+            className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+              statusFilter === f.key
+                ? "bg-indigo-600 text-white"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      {loading ? (
+        <div className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white" />
+      ) : reminders.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-14 text-center">
+          <BellRing className="mx-auto h-10 w-10 text-slate-300" />
+          <p className="mt-2 text-sm font-medium text-slate-700">No reminders found</p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {reminders.map((r) => (
+            <div
+              key={r.id}
+              className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs sm:flex-row sm:items-center"
+            >
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-bold text-slate-900">{r.title}</span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      r.status === "COMPLETED"
+                        ? "bg-emerald-50 text-emerald-700"
+                        : r.status === "DELIVERED"
+                        ? "bg-amber-50 text-amber-700"
+                        : "bg-indigo-50 text-indigo-700"
+                    }`}
+                  >
+                    {r.status}
+                  </span>
+                </div>
+                {r.message && <p className="text-xs text-slate-600">{r.message}</p>}
+                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                  <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                    <Clock className="h-3.5 w-3.5 text-slate-400" />
+                    {formatInTimezone(r.remindAt)} IST
+                  </span>
+                  <span>Offset: {r.minutesBefore}m before</span>
+                  <span>Owner: {r.user.name}</span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={`/api/reminders/${r.id}/ics`}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  .ics
+                </a>
+                {r.status !== "COMPLETED" && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleAction(r.id, "COMPLETE")}
+                      className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Complete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAction(r.id, "SNOOZE", 10)}
+                      className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Snooze 10m
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRescheduleTarget(r);
+                        setNewRemindAt(toIstDateTimeInput(r.remindAt));
+                      }}
+                      className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                    >
+                      Reschedule
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="New Custom Reminder (IST)">
+        <form onSubmit={handleCreate} className="space-y-4">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Title *</label>
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+              required
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Message</label>
+            <input
+              type="text"
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Remind At (IST) *
+            </label>
+            <input
+              type="datetime-local"
+              value={remindAt}
+              onChange={(e) => setRemindAt(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+              required
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setCreateOpen(false)}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+            >
+              Schedule
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(rescheduleTarget)}
+        onClose={() => setRescheduleTarget(null)}
+        title="Reschedule Reminder (IST)"
+      >
+        <form onSubmit={handleReschedule} className="space-y-4">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              New Reminder Time (IST)
+            </label>
+            <input
+              type="datetime-local"
+              value={newRemindAt}
+              onChange={(e) => setNewRemindAt(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+              required
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setRescheduleTarget(null)}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+            >
+              Save Time
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

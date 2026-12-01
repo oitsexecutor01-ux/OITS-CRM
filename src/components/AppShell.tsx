@@ -1,0 +1,259 @@
+"use client";
+
+import { useState, createContext, useContext, useEffect, useCallback } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  MapPinned,
+  LayoutDashboard,
+  Building2,
+  Users,
+  Sparkles,
+  Kanban,
+  BriefcaseBusiness,
+  ShieldCheck,
+  LogOut,
+  Menu,
+  X,
+  CheckSquare,
+  CalendarClock,
+  BellRing,
+  FileSpreadsheet,
+  FileText,
+  BarChart3,
+  ClipboardCheck,
+  Bot,
+  PlugZap,
+} from "lucide-react";
+import type { UserRole } from "@prisma/client";
+import { ROLE_LABELS } from "@/lib/rbac";
+import { cn } from "@/lib/utils";
+import {
+  SidebarQuickActionLink,
+  MainQuickFlowPipeline,
+  MobileStickyQuickActions,
+} from "@/components/SidebarQuickFlow";
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+}
+
+const AuthContext = createContext<{
+  user: AuthUser | null;
+  loading: boolean;
+  refreshUser: () => Promise<void>;
+}>({
+  user: null,
+  loading: true,
+  refreshUser: async () => {},
+});
+
+export function useAuth() {
+  return useContext(AuthContext);
+}
+
+const NAV_ITEMS = [
+  { href: "/", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/attendance", label: "Attendance", icon: ClipboardCheck },
+  { href: "/daily-logs", label: "Daily Logs", icon: FileText },
+  { href: "/tasks", label: "Staff Tasks", icon: CheckSquare },
+  { href: "/follow-ups", label: "Follow-ups", icon: CheckSquare },
+  { href: "/appointments", label: "Appointments", icon: CalendarClock },
+  { href: "/reminders", label: "Reminders", icon: BellRing },
+  { href: "/leads", label: "Leads", icon: Sparkles },
+  { href: "/enquiries", label: "Enquiry Pipeline", icon: Kanban },
+  { href: "/companies", label: "Companies", icon: Building2 },
+  { href: "/contacts", label: "Contacts", icon: Users },
+  { href: "/quotations", label: "Quotations", icon: FileText },
+  { href: "/import", label: "Excel Import", icon: FileSpreadsheet },
+  { href: "/reports", label: "Reports", icon: BarChart3 },
+  { href: "/clients", label: "Clients", icon: BriefcaseBusiness },
+  { href: "/handoffs", label: "Delivery Handoffs", icon: ClipboardCheck },
+  { href: "/integrations", label: "Integrations", icon: PlugZap },
+];
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const refreshUser = useCallback(async () => {
+    try {
+      const res = await fetch("/api/auth/me", { cache: "no-store" });
+      if (res.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.user) {
+        throw new Error(data?.error || "Unable to load your account. Please try again shortly.");
+      }
+      setUser(data.user);
+      setAuthError(null);
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Unable to load your account.");
+    } finally {
+      setLoading(false);
+    }
+  }, [router]);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => { if (active) return refreshUser(); });
+    return () => { active = false; };
+  }, [refreshUser]);
+
+  const handleLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.replace("/login");
+  };
+
+  const navItems = [
+    ...NAV_ITEMS,
+    ...(user?.role === "FOUNDER_ADMIN"
+      ? [
+          { href: "/client-map", label: "Client Map", icon: MapPinned },
+          { href: "/sheet-categories", label: "Sheet Categories", icon: FileSpreadsheet },
+          { href: "/oculix", label: "Oculix AI Pending", icon: Bot },
+          { href: "/team", label: "Team & Roles", icon: ShieldCheck },
+        ]
+      : []),
+  ];
+
+  const SidebarContent = (
+    <div className="flex h-full flex-col justify-between bg-slate-900 text-slate-100">
+      <div>
+        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+          <Link href="/" className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 font-bold text-white shadow-sm">
+              O
+            </div>
+            <div>
+              <div className="text-sm font-bold tracking-tight text-white">OITS CRM</div>
+              <div className="text-[11px] text-slate-400">Sales & Client Ops</div>
+            </div>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setMobileOpen(false)}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white lg:hidden"
+            aria-label="Close navigation"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <nav className="space-y-1 p-3">
+          <SidebarQuickActionLink onNavigate={() => setMobileOpen(false)} />
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active =
+              item.href === "/"
+                ? pathname === "/"
+                : pathname === item.href || pathname.startsWith(`${item.href}/`);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => setMobileOpen(false)}
+                className={cn(
+                  "flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition",
+                  active
+                    ? "bg-indigo-600 text-white shadow-sm"
+                    : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                )}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      </div>
+
+      <div className="border-t border-slate-800 p-4">
+        {user ? (
+          <div className="space-y-3">
+            <div className="rounded-xl bg-slate-800/80 px-3 py-2.5">
+              <div className="truncate text-sm font-semibold text-white">{user.name}</div>
+              <div className="truncate text-xs text-slate-400">{user.email}</div>
+              <div className="mt-1.5 inline-flex items-center rounded-md bg-indigo-500/20 px-2 py-0.5 text-[11px] font-medium text-indigo-300">
+                {ROLE_LABELS[user.role]}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sign Out
+            </button>
+          </div>
+        ) : (
+          <div className="h-20 animate-pulse rounded-xl bg-slate-800" />
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <AuthContext.Provider value={{ user, loading, refreshUser }}>
+      <div className="flex min-h-screen bg-slate-50">
+        {/* Desktop Sidebar */}
+        <aside className="hidden w-64 shrink-0 lg:block">{SidebarContent}</aside>
+
+        {/* Mobile Drawer */}
+        {mobileOpen && (
+          <div className="fixed inset-0 z-50 flex lg:hidden">
+            <div
+              className="fixed inset-0 bg-slate-900/60"
+              onClick={() => setMobileOpen(false)}
+            />
+            <aside className="relative z-10 w-64 max-w-[80vw]">{SidebarContent}</aside>
+          </div>
+        )}
+
+        {/* Main Content */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur-xs lg:hidden">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="rounded-lg border border-slate-200 p-2 text-slate-700 hover:bg-slate-100"
+              aria-label="Open menu"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <div className="text-sm font-bold text-slate-900">OITS CRM</div>
+            <div className="text-xs font-medium text-slate-500">
+              {user ? ROLE_LABELS[user.role] : ""}
+            </div>
+          </header>
+
+          <MainQuickFlowPipeline />
+
+          <main className="flex-1 p-4 pb-20 sm:p-6 lg:p-8 lg:pb-8">
+            {authError ? (
+              <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+                {authError}
+                <button type="button" onClick={() => { void refreshUser(); }} className="ml-3 font-semibold underline">
+                  Retry
+                </button>
+              </div>
+            ) : null}
+            {children}
+          </main>
+
+          <MobileStickyQuickActions />
+        </div>
+      </div>
+    </AuthContext.Provider>
+  );
+}

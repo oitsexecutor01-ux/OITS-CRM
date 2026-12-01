@@ -1,0 +1,29 @@
+CREATE TABLE IF NOT EXISTS "StaffTask" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "title" TEXT NOT NULL,
+  "description" TEXT NOT NULL,
+  "project" TEXT NOT NULL DEFAULT '',
+  "assigneeId" TEXT NOT NULL REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+  "createdById" TEXT NOT NULL REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+  "dueDate" TEXT,
+  "priority" TEXT NOT NULL DEFAULT 'NORMAL' CHECK ("priority" IN ('LOW', 'NORMAL', 'HIGH', 'URGENT')),
+  "status" TEXT NOT NULL DEFAULT 'TODO' CHECK ("status" IN ('TODO', 'IN_PROGRESS', 'BLOCKED', 'COMPLETED')),
+  "version" INTEGER NOT NULL DEFAULT 1,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" TIMESTAMP(3) NOT NULL
+);
+CREATE TABLE IF NOT EXISTS "TaskUpdate" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "taskId" TEXT NOT NULL REFERENCES "StaffTask"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "authorId" TEXT NOT NULL REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+  "fromStatus" TEXT NOT NULL CHECK ("fromStatus" IN ('TODO', 'IN_PROGRESS', 'BLOCKED', 'COMPLETED')),
+  "status" TEXT NOT NULL CHECK ("status" IN ('TODO', 'IN_PROGRESS', 'BLOCKED', 'COMPLETED')),
+  "details" TEXT NOT NULL,
+  "minutes" INTEGER NOT NULL DEFAULT 0 CHECK ("minutes" BETWEEN 0 AND 1440),
+  "blockers" TEXT NOT NULL DEFAULT '',
+  "nextPlan" TEXT NOT NULL DEFAULT '',
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS "StaffTask_assigneeId_status_idx" ON "StaffTask"("assigneeId", "status");
+CREATE INDEX IF NOT EXISTS "StaffTask_createdAt_idx" ON "StaffTask"("createdAt");
+CREATE INDEX IF NOT EXISTS "TaskUpdate_taskId_createdAt_idx" ON "TaskUpdate"("taskId", "createdAt");

@@ -1,0 +1,109 @@
+import { assertAssignment } from "@/lib/work-access";
+import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { requireAuth } from "@/lib/auth";
+import { companySchema, normalizeCompanyName } from "@/lib/validators";
+import { handleApiError } from "@/lib/api-helpers";
+
+export async function GET(request: Request) {
+  const { errorResponse } = await requireAuth("companies:read");
+  if (errorResponse) return errorResponse;
+
+  try {
+    const { searchParams } = new URL(request.url);
+    const search = searchParams.get("search")?.trim() || "";
+    const industry = searchParams.get("industry")?.trim() || "";
+    const source = searchParams.get("source")?.trim() || "";
+    const assignedStaffId = searchParams.get("assignedStaffId")?.trim() || "";
+    const clientOnly = searchParams.get("clientOnly");
+
+    const where: Prisma.CompanyWhereInput = {};
+
+    if (search) {
+      where.OR = [
+        { name: { contains: search, mode: "insensitive" } },
+        { city: { contains: search, mode: "insensitive" } },
+        { industry: { contains: search, mode: "insensitive" } },
+        { website: { contains: search, mode: "insensitive" } },
+        { tags: { has: search } },
+      ];
+    }
+
+    if (industry) where.industry = { equals: industry, mode: "insensitive" };
+    if (source) where.source = { equals: source, mode: "insensitive" };
+    if (assignedStaffId) where.assignedStaffId = assignedStaffId;
+    if (clientOnly === "true") where.client = { isNot: null };
+    if (clientOnly === "false") where.client = { is: null };
+
+    const companies = await prisma.company.findMany({
+      where,
+      orderBy: { updatedAt: "desc" },
+      include: {
+        assignedStaff: { select: { id: true, name: true, role: true } },
+        client: { select: { id: true, clientCode: true, status: true } },
+        _count: {
+          select: {
+            contacts: true,
+            enquiries: true,
+            activities: true,
+          },
+        },
+      },
+    });
+
+    return NextResponse.json({ companies });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function POST(request: Request) {
+  const { user, errorResponse } = await requireAuth("companies:write");
+  if (errorResponse) return errorResponse;
+
+  try {
+    const body = await request.json();
+    const parsed = companySchema.parse(body);
+    assertAssignment(user, parsed.assignedStaffId || user.id);
+    const normalizedName = normalizeCompanyName(parsed.name);
+
+    const existing = await prisma.company.findUnique({
+      where: { normalizedName },
+    });
+
+    if (existing) {
+      return NextResponse.json(
+        {
+          error: `Company "${existing.name}" already exists. Duplicate companies are not allowed.`,
+          existingCompanyId: existing.id,
+        },
+        { status: 409 }
+      );
+    }
+
+    const company = await prisma.company.create({
+      data: {
+        name: parsed.name,
+        normalizedName,
+        industry: parsed.industry || null,
+        city: parsed.city || null,
+        website: parsed.website || null,
+        source: parsed.source || null,
+        assignedStaffId: parsed.assignedStaffId || user.id,
+        tags: parsed.tags ?? [],
+      },
+      include: {
+        assignedStaff: { select: { id: true, name: true, role: true } },
+        client: { select: { id: true, clientCode: true, status: true } },
+        _count: {
+          select: { contacts: true, enquiries: true, activities: true },
+        },
+      },
+    });
+
+    return NextResponse.json({ company }, { status: 201 });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

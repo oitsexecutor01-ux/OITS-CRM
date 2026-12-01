@@ -1,0 +1,462 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  Building2,
+  Users,
+  Sparkles,
+  Kanban,
+  BriefcaseBusiness,
+  ArrowRight,
+  TrendingUp,
+  Award,
+  AlertCircle,
+  CalendarClock,
+  FileCheck2,
+  Trophy,
+  Inbox,
+  CheckSquare,
+  FileText,
+  BarChart3,
+} from "lucide-react";
+import { ENQUIRY_STAGES, formatCurrency, formatDateTime } from "@/lib/utils";
+import { useAuth } from "@/components/AppShell";
+
+interface DashboardData {
+  dailyOps: {
+    overdueFollowUpsCount: number;
+    todaysAppointmentsCount: number;
+    newEnquiriesCount: number;
+    proposalsAwaitingReplyCount: number;
+    winsThisMonthCount: number;
+  };
+  stats: {
+    companiesCount: number;
+    contactsCount: number;
+    activeLeadsCount: number;
+    clientsCount: number;
+    openEnquiriesCount: number;
+    openPipelineValue: number;
+    wonUnconvertedCount: number;
+  };
+  stageSummary: Record<string, { count: number; value: number }>;
+  recentActivities: Array<{
+    id: string;
+    type: string;
+    summary: string;
+    outcome?: string | null;
+    occurredAt: string;
+    staff: { name: string };
+    company?: { id: string; name: string } | null;
+    enquiry?: { id: string; title: string } | null;
+  }>;
+}
+
+export default function DashboardPage() {
+  const { user } = useAuth();
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/dashboard")
+      .then(async (res) => {
+        const json = await res.json().catch(() => {
+          throw new Error("Unable to load dashboard. Please try again shortly.");
+        });
+        if (!res.ok) throw new Error(json.error || "Failed to load dashboard.");
+        return json;
+      })
+      .then((json) => {
+        if (active) setData(json);
+      })
+      .catch((err) => {
+        if (active) setError(err.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const dailyOpsCards = data
+    ? [
+        {
+          label: "Overdue Follow-ups",
+          value: data.dailyOps.overdueFollowUpsCount,
+          href: "/follow-ups?view=MISSED",
+          icon: AlertCircle,
+          color:
+            data.dailyOps.overdueFollowUpsCount > 0
+              ? "bg-rose-50 text-rose-600 border-rose-200"
+              : "bg-slate-50 text-slate-600 border-slate-200",
+        },
+        {
+          label: "Today's Appointments",
+          value: data.dailyOps.todaysAppointmentsCount,
+          href: "/appointments?view=TODAY",
+          icon: CalendarClock,
+          color: "bg-indigo-50 text-indigo-600 border-indigo-200",
+        },
+        {
+          label: "New Enquiries",
+          value: data.dailyOps.newEnquiriesCount,
+          href: "/enquiries?stage=NEW",
+          icon: Inbox,
+          color: "bg-sky-50 text-sky-600 border-sky-200",
+        },
+        {
+          label: "Proposals Awaiting Reply",
+          value: data.dailyOps.proposalsAwaitingReplyCount,
+          href: "/enquiries?stage=PROPOSAL_SENT",
+          icon: FileCheck2,
+          color: "bg-amber-50 text-amber-600 border-amber-200",
+        },
+        {
+          label: "Wins This Month",
+          value: data.dailyOps.winsThisMonthCount,
+          href: "/enquiries?stage=WON",
+          icon: Trophy,
+          color: "bg-emerald-50 text-emerald-600 border-emerald-200",
+        },
+      ]
+    : [];
+
+  const kpis = data
+    ? [
+        {
+          label: "Active Leads",
+          value: data.stats.activeLeadsCount,
+          href: "/leads",
+          icon: Sparkles,
+          color: "bg-amber-50 text-amber-600",
+        },
+        {
+          label: "Open Enquiries",
+          value: data.stats.openEnquiriesCount,
+          href: "/enquiries",
+          icon: Kanban,
+          color: "bg-indigo-50 text-indigo-600",
+        },
+        {
+          label: "Companies",
+          value: data.stats.companiesCount,
+          href: "/companies",
+          icon: Building2,
+          color: "bg-sky-50 text-sky-600",
+        },
+        {
+          label: "Converted Clients",
+          value: data.stats.clientsCount,
+          href: "/clients",
+          icon: BriefcaseBusiness,
+          color: "bg-emerald-50 text-emerald-600",
+        },
+      ]
+    : [];
+
+  const quickActions = [
+    {
+      name: "Manage Leads",
+      desc: "Capture & qualify new leads",
+      icon: Sparkles,
+      color: "bg-indigo-600 hover:bg-indigo-700 text-white",
+      href: "/leads",
+    },
+    {
+      name: "Enquiry Pipeline",
+      desc: "Move deals across stages",
+      icon: Kanban,
+      color: "bg-emerald-600 hover:bg-emerald-700 text-white",
+      href: "/enquiries",
+    },
+    {
+      name: "Follow-ups",
+      desc: "Clear today's & overdue tasks",
+      icon: CheckSquare,
+      color: "bg-amber-600 hover:bg-amber-700 text-white",
+      href: "/follow-ups",
+    },
+    {
+      name: "Appointments",
+      desc: "Schedule & view meetings",
+      icon: CalendarClock,
+      color: "bg-blue-600 hover:bg-blue-700 text-white",
+      href: "/appointments",
+    },
+    {
+      name: "Quotations",
+      desc: "Create & send proposals",
+      icon: FileText,
+      color: "bg-purple-600 hover:bg-purple-700 text-white",
+      href: "/quotations",
+    },
+    {
+      name: "Reports & Analytics",
+      desc: "Conversion & pipeline metrics",
+      icon: BarChart3,
+      color: "bg-slate-700 hover:bg-slate-800 text-white",
+      href: "/reports",
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            Welcome back{user ? `, ${user.name.split(" ")[0]}` : ""}
+          </h1>
+          <p className="text-sm text-slate-500">
+            Overview of leads, sales enquiry pipeline, companies, and client conversions.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/leads"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+          >
+            Manage Leads
+          </Link>
+          <Link
+            href="/enquiries"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 transition"
+          >
+            Open Pipeline
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+      </div>
+
+      {error && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-28 animate-pulse rounded-2xl bg-white border border-slate-200" />
+          ))}
+        </div>
+      ) : (
+        data && (
+          <>
+            <div>
+              <div className="mb-2.5 flex items-center justify-between">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Daily Operations (IST)
+                </h2>
+                <Link
+                  href="/follow-ups"
+                  className="text-xs font-semibold text-indigo-600 hover:underline"
+                >
+                  Open Follow-ups →
+                </Link>
+              </div>
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+                {dailyOpsCards.map((card) => {
+                  const Icon = card.icon;
+                  return (
+                    <Link
+                      key={card.label}
+                      href={card.href}
+                      className="group rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 shadow-2xs hover:border-indigo-300 transition"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-xs font-semibold leading-snug text-slate-600">
+                          {card.label}
+                        </span>
+                        <div className={`shrink-0 rounded-lg border p-1.5 ${card.color}`}>
+                          <Icon className="h-4 w-4" />
+                        </div>
+                      </div>
+                      <div className="mt-2.5 flex items-baseline justify-between">
+                        <span className="text-2xl font-bold text-slate-900">{card.value}</span>
+                        <span className="text-[11px] font-medium text-indigo-600 opacity-0 group-hover:opacity-100 transition">
+                          View →
+                        </span>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+              {kpis.map((kpi) => {
+                const Icon = kpi.icon;
+                return (
+                  <Link
+                    key={kpi.label}
+                    href={kpi.href}
+                    className="group rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 shadow-2xs hover:border-indigo-300 transition"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wide text-slate-500">
+                        {kpi.label}
+                      </span>
+                      <div className={`shrink-0 rounded-xl p-1.5 sm:p-2 ${kpi.color}`}>
+                        <Icon className="h-4 w-4" />
+                      </div>
+                    </div>
+                    <div className="mt-3 text-2xl sm:text-3xl font-bold text-slate-900">{kpi.value}</div>
+                  </Link>
+                );
+              })}
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <TrendingUp className="h-4 w-4 text-indigo-600" />
+                  Open Pipeline Value
+                </div>
+                <div className="mt-2 text-2xl font-bold text-slate-900">
+                  {formatCurrency(data.stats.openPipelineValue)}
+                </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  Across {data.stats.openEnquiriesCount} active enquiries (New through Negotiation)
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    <Award className="h-4 w-4 text-emerald-600" />
+                    Won Enquiries Ready to Convert
+                  </div>
+                  <Users className="h-4 w-4 text-slate-400" />
+                </div>
+                <div className="mt-2 flex items-baseline gap-3">
+                  <span className="text-2xl font-bold text-slate-900">
+                    {data.stats.wonUnconvertedCount}
+                  </span>
+                  <span className="text-xs text-slate-500">
+                    • {data.stats.contactsCount} total contacts
+                  </span>
+                </div>
+                <Link
+                  href="/enquiries?stage=WON"
+                  className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+                >
+                  Review Won deals
+                  <ArrowRight className="h-3 w-3" />
+                </Link>
+              </div>
+            </div>
+
+            <div>
+              <h2 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Quick Actions & Operations
+              </h2>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {quickActions.map((action) => {
+                  const Icon = action.icon;
+                  return (
+                    <Link
+                      key={action.href}
+                      href={action.href}
+                      className={`flex items-center justify-between rounded-2xl p-4 text-left shadow-xs transition active:scale-[0.98] ${action.color}`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="rounded-xl bg-white/20 p-2">
+                          <Icon className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <div className="text-sm font-bold">{action.name}</div>
+                          <div className="mt-0.5 text-xs opacity-80">{action.desc}</div>
+                        </div>
+                      </div>
+                      <ArrowRight className="h-4 w-4 shrink-0 opacity-80" />
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid gap-6 lg:grid-cols-5">
+              {/* Stage Summary */}
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-2">
+                <h2 className="text-sm font-semibold text-slate-900">Pipeline by Stage</h2>
+                <div className="mt-4 space-y-3">
+                  {ENQUIRY_STAGES.map((stage) => {
+                    const summary = data.stageSummary[stage.key] || { count: 0, value: 0 };
+                    return (
+                      <div
+                        key={stage.key}
+                        className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/60 px-3.5 py-2.5"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${stage.color}`}
+                          >
+                            {stage.label}
+                          </span>
+                          <span className="text-xs font-medium text-slate-600">
+                            {summary.count} {summary.count === 1 ? "deal" : "deals"}
+                          </span>
+                        </div>
+                        <span className="text-xs font-semibold text-slate-900">
+                          {formatCurrency(summary.value)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Recent Activity */}
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-3">
+                <h2 className="text-sm font-semibold text-slate-900">Recent Activity Timeline</h2>
+                {data.recentActivities.length === 0 ? (
+                  <p className="mt-6 text-center text-sm text-slate-500">
+                    No activity logged yet.
+                  </p>
+                ) : (
+                  <div className="mt-4 space-y-3">
+                    {data.recentActivities.map((act) => (
+                      <div
+                        key={act.id}
+                        className="rounded-xl border border-slate-100 bg-slate-50/50 p-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-xs">
+                            <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-700">
+                              {act.type.replace("_", " ")}
+                            </span>
+                            <span className="font-medium text-slate-700">{act.staff.name}</span>
+                            {act.company && (
+                              <Link
+                                href={`/companies/${act.company.id}`}
+                                className="text-indigo-600 hover:underline"
+                              >
+                                • {act.company.name}
+                              </Link>
+                            )}
+                          </div>
+                          <span className="text-[11px] text-slate-400">
+                            {formatDateTime(act.occurredAt)}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-sm text-slate-800">{act.summary}</p>
+                        {act.outcome && (
+                          <p className="mt-0.5 text-xs text-emerald-700">Outcome: {act.outcome}</p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </>
+        )
+      )}
+    </div>
+  );
+}
