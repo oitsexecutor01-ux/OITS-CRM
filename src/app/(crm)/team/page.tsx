@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Plus, ShieldCheck, UserCheck, UserX } from "lucide-react";
+import { Pencil, Plus, ShieldCheck, Trash2, UserCheck, UserX } from "lucide-react";
 import type { UserRole } from "@prisma/client";
 import { Modal } from "@/components/Modal";
 import { useAuth } from "@/components/AppShell";
@@ -23,6 +23,10 @@ export default function TeamPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<TeamUser | null>(null);
+  const [deletingUser, setDeletingUser] = useState<TeamUser | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -48,22 +52,57 @@ export default function TeamPage() {
     void Promise.resolve().then(() => loadUsers());
   }, [loadUsers]);
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const openCreateModal = () => {
+    setEditingUser(null);
+    setName("");
+    setEmail("");
+    setPassword("");
+    setRole("SALES_STAFF");
+    setFormError(null);
+    setModalOpen(true);
+  };
+
+  const openEditModal = (target: TeamUser) => {
+    setEditingUser(target);
+    setName(target.name);
+    setEmail(target.email);
+    setPassword("");
+    setRole(target.role);
+    setFormError(null);
+    setModalOpen(true);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
     setFormError(null);
     try {
-      const res = await fetch("/api/users", {
-        method: "POST",
+      const isEdit = Boolean(editingUser);
+      const url = editingUser ? `/api/users/${editingUser.id}` : "/api/users";
+      const method = isEdit ? "PATCH" : "POST";
+      const payload = isEdit
+        ? {
+            name,
+            email,
+            ...(editingUser?.id !== currentUser?.id ? { role } : {}),
+            ...(password ? { password } : {}),
+          }
+        : { name, email, password, role };
+
+      const res = await fetch(url, {
+        method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password, role }),
+        body: JSON.stringify(payload),
       });
       const json = await res.json();
       if (!res.ok) {
-        setFormError(json.error || "Failed to create user.");
+        setFormError(
+          json.error || (isEdit ? "Failed to update user." : "Failed to create user.")
+        );
         return;
       }
       setModalOpen(false);
+      setEditingUser(null);
       setName("");
       setEmail("");
       setPassword("");
@@ -73,6 +112,28 @@ export default function TeamPage() {
       setFormError("Network error.");
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deletingUser) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const res = await fetch(`/api/users/${deletingUser.id}`, {
+        method: "DELETE",
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setDeleteError(json.error || "Failed to delete user.");
+        return;
+      }
+      setDeletingUser(null);
+      loadUsers();
+    } catch {
+      setDeleteError("Network error.");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -113,7 +174,7 @@ export default function TeamPage() {
         </div>
         <button
           type="button"
-          onClick={() => setModalOpen(true)}
+          onClick={openCreateModal}
           className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 transition"
         >
           <Plus className="h-4 w-4" />
@@ -187,15 +248,40 @@ export default function TeamPage() {
                       {formatDate(u.createdAt)}
                     </td>
                     <td className="px-5 py-3.5 text-right">
-                      {u.id !== currentUser?.id && (
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        {u.id !== currentUser?.id && (
+                          <button
+                            type="button"
+                            onClick={() => toggleActive(u)}
+                            className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 transition"
+                          >
+                            {u.isActive ? "Deactivate" : "Activate"}
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => toggleActive(u)}
-                          className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 transition"
+                          onClick={() => openEditModal(u)}
+                          title="Edit member"
+                          aria-label={`Edit ${u.name}`}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition"
                         >
-                          {u.isActive ? "Deactivate" : "Activate"}
+                          <Pencil className="h-4 w-4" />
                         </button>
-                      )}
+                        {u.id !== currentUser?.id && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteError(null);
+                              setDeletingUser(u);
+                            }}
+                            title="Delete member"
+                            aria-label={`Delete ${u.name}`}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -207,11 +293,18 @@ export default function TeamPage() {
 
       <Modal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title="Add Team Member"
-        subtitle="Create a new CRM staff login with role permissions."
+        onClose={() => {
+          setModalOpen(false);
+          setEditingUser(null);
+        }}
+        title={editingUser ? "Edit Team Member" : "Add Team Member"}
+        subtitle={
+          editingUser
+            ? "Update staff account details, role, or password."
+            : "Create a new CRM staff login with role permissions."
+        }
       >
-        <form onSubmit={handleCreate} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">Full Name</label>
             <input
@@ -234,7 +327,7 @@ export default function TeamPage() {
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Temporary Password
+              {editingUser ? "New Password (leave blank to keep current)" : "Temporary Password"}
             </label>
             <input
               type="password"
@@ -242,7 +335,7 @@ export default function TeamPage() {
               onChange={(e) => setPassword(e.target.value)}
               minLength={6}
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-              required
+              required={!editingUser}
             />
           </div>
           <div>
@@ -250,7 +343,8 @@ export default function TeamPage() {
             <select
               value={role}
               onChange={(e) => setRole(e.target.value as UserRole)}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              disabled={editingUser?.id === currentUser?.id}
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none disabled:bg-slate-50 disabled:opacity-60"
             >
               {Object.entries(ROLE_LABELS).map(([k, label]) => (
                 <option key={k} value={k}>
@@ -265,7 +359,10 @@ export default function TeamPage() {
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={() => setModalOpen(false)}
+              onClick={() => {
+                setModalOpen(false);
+                setEditingUser(null);
+              }}
               className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               Cancel
@@ -276,10 +373,59 @@ export default function TeamPage() {
               className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
             >
               <ShieldCheck className="h-4 w-4" />
-              {submitting ? "Creating..." : "Create User"}
+              {submitting
+                ? editingUser
+                  ? "Saving..."
+                  : "Creating..."
+                : editingUser
+                  ? "Save Changes"
+                  : "Create User"}
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(deletingUser)}
+        onClose={() => {
+          if (!deleting) {
+            setDeletingUser(null);
+            setDeleteError(null);
+          }
+        }}
+        title="Delete Team Member"
+        subtitle="This action permanently removes the staff account."
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600">
+            Are you sure you want to delete{" "}
+            <span className="font-semibold text-slate-900">{deletingUser?.name}</span> (
+            {deletingUser?.email})?
+          </p>
+          {deleteError && <p className="text-xs font-medium text-rose-600">{deleteError}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => {
+                setDeletingUser(null);
+                setDeleteError(null);
+              }}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={handleDelete}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4" />
+              {deleting ? "Deleting..." : "Delete Member"}
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

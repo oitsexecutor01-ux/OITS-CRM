@@ -21,10 +21,11 @@ export const createUserSchema = z.object({
 });
 
 export const updateUserSchema = z.object({
-  name: z.string().trim().min(2).optional(),
+  name: z.string().trim().min(2, "Name is required").optional(),
+  email: z.string().trim().email("Valid email is required").optional(),
   role: z.enum(["FOUNDER_ADMIN", "SALES_MANAGER", "SALES_STAFF", "DELIVERY_STAFF"]).optional(),
   isActive: z.boolean().optional(),
-  password: z.string().min(6).optional(),
+  password: z.string().min(6, "Password must be at least 6 characters").optional(),
 });
 
 export const companySchema = z.object({

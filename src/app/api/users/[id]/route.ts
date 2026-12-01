@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { updateUserSchema } from "@/lib/validators";
@@ -33,6 +34,7 @@ export async function PATCH(
 
     const data: Record<string, unknown> = {};
     if (parsed.name !== undefined) data.name = parsed.name;
+    if (parsed.email !== undefined) data.email = parsed.email.toLowerCase();
     if (parsed.role !== undefined) data.role = parsed.role;
     if (parsed.isActive !== undefined) data.isActive = parsed.isActive;
     if (parsed.password) {
@@ -54,6 +56,41 @@ export async function PATCH(
 
     return NextResponse.json({ user: updated });
   } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { user: currentUser, errorResponse } = await requireAuth("users:manage");
+  if (errorResponse) return errorResponse;
+
+  try {
+    const { id } = await context.params;
+    if (id === currentUser.id) {
+      return NextResponse.json(
+        { error: "You cannot delete your own account." },
+        { status: 400 }
+      );
+    }
+
+    await prisma.user.delete({ where: { id } });
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2003"
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Cannot delete this user because they have linked tasks, daily logs, or attendance records. Deactivate them instead.",
+        },
+        { status: 400 }
+      );
+    }
     return handleApiError(error);
   }
 }
