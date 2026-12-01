@@ -130,7 +130,9 @@ export async function PATCH(
         await tx.reminder.create({
           data: {
             title: `Follow-up: ${existing.title}`,
-            message: `${existing.company.name} — ${existing.enquiry.title}`,
+            message: existing.enquiry
+              ? `${existing.company.name} — ${existing.enquiry.title}`
+              : existing.company.name,
             remindAt,
             minutesBefore: minsBefore,
             targetType: "FOLLOW_UP",

@@ -204,7 +204,7 @@ export const followUpSchema = z.object({
   dueAt: dateTimeSchema,
   reminderMinutesBefore: z.coerce.number().int().min(0).max(10080).default(5),
   companyId: z.string().trim().min(1, "Company is required"),
-  enquiryId: z.string().trim().min(1, "Enquiry is required"),
+  enquiryId: z.string().trim().optional().nullable(),
   assignedToId: z.string().trim().optional().nullable(),
 });
 

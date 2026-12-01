@@ -84,7 +84,7 @@ export async function POST(request: Request) {
           dueAt,
           reminderMinutesBefore: parsed.reminderMinutesBefore,
           companyId: parsed.companyId,
-          enquiryId: parsed.enquiryId,
+          enquiryId: parsed.enquiryId || null,
           assignedToId,
           createdById: user.id,
         },
@@ -98,7 +98,9 @@ export async function POST(request: Request) {
       await tx.reminder.create({
         data: {
           title: `Follow-up: ${created.title}`,
-          message: `${created.company.name} — ${created.enquiry.title}`,
+          message: created.enquiry
+            ? `${created.company.name} — ${created.enquiry.title}`
+            : created.company.name,
           remindAt,
           minutesBefore: parsed.reminderMinutesBefore,
           targetType: "FOLLOW_UP",

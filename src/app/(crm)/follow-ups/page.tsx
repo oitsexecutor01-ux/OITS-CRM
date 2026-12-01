@@ -26,7 +26,7 @@ interface FollowUpRow {
   status: "PENDING" | "COMPLETED" | "SNOOZED";
   reminderMinutesBefore: number;
   company: { id: string; name: string };
-  enquiry: { id: string; title: string; stage: string };
+  enquiry?: { id: string; title: string; stage: string } | null;
   assignedTo: { id: string; name: string };
 }
 
@@ -137,7 +137,7 @@ export default function FollowUpsPage() {
           dueAt,
           reminderMinutesBefore,
           companyId,
-          enquiryId,
+          enquiryId: enquiryId || null,
           assignedToId: assigneeId || null,
         }),
       });
@@ -208,8 +208,7 @@ export default function FollowUpsPage() {
           <button
             type="button"
             onClick={openCreate}
-            disabled={enquiries.length === 0}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 transition"
+            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 transition"
           >
             <Plus className="h-4 w-4" />
             Schedule Follow-up
@@ -301,13 +300,15 @@ export default function FollowUpsPage() {
                       <Building2 className="h-3.5 w-3.5" />
                       {item.company.name}
                     </Link>
-                    <Link
-                      href={`/enquiries/${item.enquiry.id}`}
-                      className="inline-flex items-center gap-1 font-medium text-slate-700 hover:text-indigo-600"
-                    >
-                      <Kanban className="h-3.5 w-3.5" />
-                      {item.enquiry.title}
-                    </Link>
+                    {item.enquiry && (
+                      <Link
+                        href={`/enquiries/${item.enquiry.id}`}
+                        className="inline-flex items-center gap-1 font-medium text-slate-700 hover:text-indigo-600"
+                      >
+                        <Kanban className="h-3.5 w-3.5" />
+                        {item.enquiry.title}
+                      </Link>
+                    )}
                     <span>Assigned: {item.assignedTo.name}</span>
                   </div>
 
@@ -405,14 +406,15 @@ export default function FollowUpsPage() {
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Enquiry *</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Enquiry (Optional)
+              </label>
               <select
                 value={enquiryId}
                 onChange={(e) => setEnquiryId(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                required
               >
-                <option value="">Select enquiry</option>
+                <option value="">No linked enquiry</option>
                 {filteredEnquiries.map((e) => (
                   <option key={e.id} value={e.id}>
                     {e.title}

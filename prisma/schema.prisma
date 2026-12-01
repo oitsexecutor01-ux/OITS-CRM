@@ -498,8 +498,8 @@ model FollowUp {
   reminderMinutesBefore Int            @default(5)
   companyId             String
   company               Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  enquiryId             String
-  enquiry               Enquiry        @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  enquiryId             String?
+  enquiry               Enquiry?       @relation(fields: [enquiryId], references: [id], onDelete: SetNull)
   assignedToId          String
   assignedTo            User           @relation("FollowUpAssignedTo", fields: [assignedToId], references: [id], onDelete: Cascade)
   createdById           String
