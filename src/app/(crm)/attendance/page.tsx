@@ -58,7 +58,7 @@ function captureLocation(): Promise<GeolocationPosition> {
 
 export default function AttendancePage() {
   const { user } = useAuth();
-  const teamAccess = !!user && canReadTeamAttendance(user.role);
+  const teamAccess = !!user && canReadTeamAttendance(user);
   const [month, setMonth] = useState(() => attendanceDate().slice(0, 7));
   const [scope, setScope] = useState("mine");
   const [staffId, setStaffId] = useState("");

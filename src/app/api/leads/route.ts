@@ -1,4 +1,5 @@
-import { assertAssignment } from "@/lib/work-access";
+import { crmReadScopes } from "@/lib/org-access";
+import { assertScopedAssignment } from "@/lib/work-access";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -8,7 +9,7 @@ import { handleApiError } from "@/lib/api-helpers";
 
 export async function GET(request: Request) {
   try {
-    const { errorResponse } = await requireAuth("leads:read");
+    const { user, errorResponse } = await requireAuth("leads:read");
     if (errorResponse) return errorResponse;
 
     const { searchParams } = new URL(request.url);
@@ -17,7 +18,8 @@ export async function GET(request: Request) {
     const source = searchParams.get("source")?.trim() || "";
     const assignedStaffId = searchParams.get("assignedStaffId")?.trim() || "";
 
-    const where: Prisma.LeadWhereInput = {};
+    const scope = await crmReadScopes(user);
+    const where: Prisma.LeadWhereInput = { AND: [scope.lead] };
     if (status) where.status = status as Prisma.EnumLeadStatusFilter;
     if (source) where.source = { equals: source, mode: "insensitive" };
     if (assignedStaffId) where.assignedStaffId = assignedStaffId;
@@ -36,8 +38,8 @@ export async function GET(request: Request) {
       orderBy: { updatedAt: "desc" },
       include: {
         assignedStaff: { select: { id: true, name: true, role: true } },
-        convertedEnquiry: { select: { id: true, title: true, stage: true } },
-        _count: { select: { activities: true } },
+        convertedEnquiry: { where: scope.enquiry, select: { id: true, title: true, stage: true } },
+        _count: { select: { activities: { where: scope.activity } } },
       },
     });
 
@@ -54,7 +56,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const parsed = leadSchema.parse(body);
-    assertAssignment(user, parsed.assignedStaffId || user.id);
+    await assertScopedAssignment(user, parsed.assignedStaffId || user.id);
     if (parsed.status === "CONVERTED") {
       return NextResponse.json({ error: "Create the lead first, then use Convert to Enquiry." }, { status: 400 });
     }

@@ -3,23 +3,17 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { createUserSchema } from "@/lib/validators";
-import { handleApiError } from "@/lib/api-helpers";
+import { ApiError, handleApiError } from "@/lib/api-helpers";
+import { crmReadScopes, teamUserSelect } from "@/lib/org-access";
+import { creatableRoles, DEPARTMENT_DIVISIONS } from "@/lib/organization";
 
 export async function GET() {
-  const { errorResponse } = await requireAuth("users:read");
+  const { user, errorResponse } = await requireAuth("users:read");
   if (errorResponse) return errorResponse;
-
   try {
+    const scope = await crmReadScopes(user);
     const users = await prisma.user.findMany({
-      orderBy: [{ isActive: "desc" }, { name: "asc" }],
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        isActive: true,
-        createdAt: true,
-      },
+      where: { id: scope.ownerIds, archivedAt: null }, orderBy: [{ isActive: "desc" }, { createdAt: "asc" }], select: teamUserSelect,
     });
     return NextResponse.json({ users });
   } catch (error) {
@@ -28,32 +22,32 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const { errorResponse } = await requireAuth("users:manage");
+  const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
-
   try {
-    const body = await request.json();
-    const parsed = createUserSchema.parse(body);
-
-    const passwordHash = await bcrypt.hash(parsed.password, 10);
-    const user = await prisma.user.create({
+    const input = createUserSchema.parse(await request.json());
+    const orgRole = input.orgRole;
+    const legacyAdmin = !user.orgRole && user.role === "FOUNDER_ADMIN";
+    if (orgRole ? !creatableRoles(user).includes(orgRole) : !legacyAdmin || !input.role) {
+      throw new ApiError("You cannot create an account with this role.", 403);
+    }
+    if (orgRole === "MANAGER" && !input.department) throw new ApiError("Choose a department for the Manager.");
+    if (input.division && (!user.department || orgRole !== "EXECUTIVE" || !DEPARTMENT_DIVISIONS[user.department]?.includes(input.division))) {
+      throw new ApiError("Choose a division in your department.");
+    }
+    const topLevel = orgRole && ["FOUNDER", "CEO", "DIRECTOR"].includes(orgRole);
+    const created = await prisma.user.create({
       data: {
-        name: parsed.name,
-        email: parsed.email.toLowerCase(),
-        passwordHash,
-        role: parsed.role,
+        name: input.name, email: input.email.toLowerCase(), passwordHash: await bcrypt.hash(input.password, 10),
+        role: orgRole ? (orgRole === "FOUNDER" ? "FOUNDER_ADMIN" : "SALES_STAFF") : input.role,
+        orgRole,
+        department: orgRole === "MANAGER" ? input.department : user.department,
+        division: input.division || user.division,
+        reportsToId: orgRole && !topLevel ? user.id : null,
       },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        isActive: true,
-        createdAt: true,
-      },
+      select: teamUserSelect,
     });
-
-    return NextResponse.json({ user }, { status: 201 });
+    return NextResponse.json({ user: created }, { status: 201 });
   } catch (error) {
     return handleApiError(error);
   }

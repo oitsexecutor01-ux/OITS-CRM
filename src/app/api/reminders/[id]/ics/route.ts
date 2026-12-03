@@ -1,3 +1,4 @@
+import { crmReadScopes } from "@/lib/org-access";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
@@ -18,11 +19,12 @@ export async function GET(
   if (errorResponse) return errorResponse;
 
   const { id } = await context.params;
+  const scope = await crmReadScopes(user);
   const reminder = await prisma.reminder.findUnique({
-    where: { id },
+    where: { id, AND: [scope.reminder] },
     include: {
       followUp: {
-        select: { dueAt: true, company: { select: { name: true } }, enquiry: { select: { title: true } } },
+        select: { dueAt: true, company: { select: { name: true } }, enquiry: { where: scope.enquiry, select: { title: true } } },
       },
       appointment: {
         select: { startsAt: true, endsAt: true, location: true, company: { select: { name: true } } },
@@ -32,10 +34,6 @@ export async function GET(
 
   if (!reminder) {
     return NextResponse.json({ error: "Reminder not found." }, { status: 404 });
-  }
-
-  if (reminder.userId !== user.id && user.role !== "FOUNDER_ADMIN" && user.role !== "SALES_MANAGER") {
-    return NextResponse.json({ error: "Forbidden." }, { status: 403 });
   }
 
   const start = reminder.appointment?.startsAt || reminder.followUp?.dueAt || reminder.remindAt;

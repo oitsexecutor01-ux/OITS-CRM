@@ -1,3 +1,4 @@
+import { crmReadScopes } from "@/lib/org-access";
 import { distanceKm, hasCoordinates } from "@/lib/location";
 import { z } from "zod";
 import { createRecordReference } from "@/lib/record-reference";
@@ -9,7 +10,7 @@ import { createClientSchema, normalizeCompanyName } from "@/lib/validators";
 import { handleApiError } from "@/lib/api-helpers";
 
 export async function GET(request: Request) {
-  const { errorResponse } = await requireAuth("clients:read");
+  const { user, errorResponse } = await requireAuth("clients:read");
   if (errorResponse) return errorResponse;
 
   try {
@@ -25,7 +26,8 @@ export async function GET(request: Request) {
       longitude: z.coerce.number().min(-180).max(180),
       radiusKm: z.coerce.number().positive().max(20000),
     }).parse(Object.fromEntries(["latitude", "longitude", "radiusKm"].map((key) => [key, searchParams.get(key) || undefined]))) : null;
-    const where: Prisma.ClientWhereInput = {};
+    const scope = await crmReadScopes(user);
+    const where: Prisma.ClientWhereInput = scope.ownerIds ? { AND: [scope.client] } : {};
     if (status) where.status = status;
     if (industry) {
       where.company = { ...(where.company as object), industry: { contains: industry, mode: "insensitive" } };
@@ -51,20 +53,23 @@ export async function GET(request: Request) {
           include: {
             assignedStaff: { select: { id: true, name: true } },
             contacts: {
+              where: { company: scope.company },
               orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
               take: 3,
             },
             enquiries: {
-              where: { stage: "WON" },
+              where: { ...scope.enquiry, stage: "WON" },
               select: { id: true, title: true },
             },
           },
         },
         sourceEnquiry: {
+          where: scope.enquiry,
           select: { id: true, title: true, quotedAmount: true, currency: true },
         },
         convertedBy: { select: { id: true, name: true } },
         handoffs: {
+          where: scope.handoff,
           orderBy: { createdAt: "desc" },
           take: 1,
           select: {
@@ -73,7 +78,7 @@ export async function GET(request: Request) {
             deliveryOwner: { select: { id: true, name: true } },
           },
         },
-        _count: { select: { activities: true } },
+        _count: { select: { activities: { where: scope.activity } } },
       },
     });
 
@@ -94,6 +99,7 @@ export async function POST(request: Request) {
     const body = await request.json();
     const parsed = createClientSchema.parse(body);
 
+    const scope = await crmReadScopes(user);
     const result = await prisma.$transaction(async (tx) => {
       let company = null;
 
@@ -102,8 +108,8 @@ export async function POST(request: Request) {
           throw new Error("COMPANY_REQUIRED");
         }
         company = await tx.company.findUnique({
-          where: { id: parsed.companyId },
-          include: { client: true, contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] } },
+          where: { id: parsed.companyId, AND: [scope.company] },
+          include: { client: { where: scope.client }, contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] } },
         });
         if (!company) {
           throw new Error("COMPANY_NOT_FOUND");
@@ -117,8 +123,8 @@ export async function POST(request: Request) {
         }
         const normalizedName = normalizeCompanyName(parsed.companyName);
         const existingCompany = await tx.company.findUnique({
-          where: { normalizedName },
-          include: { client: true, contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] } },
+          where: { normalizedName, AND: [scope.company] },
+          include: { client: { where: scope.client }, contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] } },
         });
         if (existingCompany) {
           if (existingCompany.client) {

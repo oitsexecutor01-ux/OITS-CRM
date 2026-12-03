@@ -1,4 +1,5 @@
-import { assertWorkOwner, assertAssignment, assertLinkedWork } from "@/lib/work-access";
+import { crmReadScopes } from "@/lib/org-access";
+import { assertWorkOwner, assertScopedAssignment, assertLinkedWork } from "@/lib/work-access";
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -18,17 +19,20 @@ export async function POST(
     const body = await request.json();
     const parsed = convertLeadSchema.parse(body);
 
+    const scope = await crmReadScopes(user);
     const result = await prisma.$transaction(async (tx) => {
-      const lead = await tx.lead.findUnique({ where: { id }, include: { activities: true } });
+      const lead = await tx.lead.findUnique({ where: { id, AND: [scope.lead] }, include: { activities: true } });
       if (!lead) throw new ApiError("Lead not found.", 404);
       assertWorkOwner(user, lead.assignedStaffId);
-      assertAssignment(user, parsed.ownerId, lead.assignedStaffId);
+      await assertScopedAssignment(user, parsed.ownerId, lead.assignedStaffId, tx);
       if (lead.status === "CONVERTED" || lead.convertedEnquiryId) throw new ApiError("This lead has already been converted.", 409);
       // Prevent duplicate company creation by matching normalizedName or explicit existingCompanyId
-      const normalized = normalizeCompanyName(lead.companyName);
+      const nameKey = normalizeCompanyName(lead.companyName);
+      const normalized = user.orgRole ? `sheet:${user.id}:${nameKey}` : nameKey;
       let company = parsed.existingCompanyId
         ? await tx.company.findUnique({ where: { id: parsed.existingCompanyId } })
-        : await tx.company.findUnique({ where: { normalizedName: normalized } });
+        : lead.companyId ? await tx.company.findUnique({ where: { id: lead.companyId, AND: [scope.company] } })
+          : await tx.company.findUnique({ where: { normalizedName: normalized } });
 
       if (parsed.existingCompanyId && !company) throw new ApiError("Selected company not found.", 404);
 
@@ -37,6 +41,7 @@ export async function POST(
           data: {
             name: lead.companyName,
             normalizedName: normalized,
+            sheetOwnerId: user.orgRole ? user.id : null,
             industry: lead.industry,
             city: lead.city,
             source: lead.source,

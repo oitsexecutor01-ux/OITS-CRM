@@ -1,3 +1,4 @@
+import { crmReadScopes } from "@/lib/org-access";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -10,18 +11,21 @@ const checkSchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const { errorResponse } = await requireAuth("imports:write");
+  const { user, errorResponse } = await requireAuth("imports:write");
   if (errorResponse) return errorResponse;
 
   try {
     const body = await request.json();
     const parsed = checkSchema.parse(body);
 
+    const scope = await crmReadScopes(user);
     const [companies, contacts, leads] = await Promise.all([
       prisma.company.findMany({
+        where: scope.company,
         select: { id: true, name: true, normalizedName: true, city: true },
       }),
       prisma.contact.findMany({
+        where: { company: scope.company },
         select: {
           id: true,
           name: true,
@@ -32,6 +36,7 @@ export async function POST(request: Request) {
         },
       }),
       prisma.lead.findMany({
+        where: scope.lead,
         select: { id: true, companyName: true, phone: true, email: true },
       }),
     ]);
@@ -64,7 +69,8 @@ export async function POST(request: Request) {
         validationErrors.push("Invalid email format.");
       }
 
-      const normName = normalizeCompanyName(row.companyName);
+      const nameKey = normalizeCompanyName(row.companyName);
+      const normName = user.orgRole ? `sheet:${user.id}:${nameKey}` : nameKey;
       const normPhone = normalizePhone(row.phone);
       const normEmail = row.email ? row.email.trim().toLowerCase() : "";
 

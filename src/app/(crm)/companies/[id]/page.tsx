@@ -271,6 +271,7 @@ export default function CompanyDetailPage() {
       <div className="grid gap-6 lg:grid-cols-5">
         <div className="space-y-6 lg:col-span-2">
           {/* Contacts */}
+
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-semibold text-slate-900">
@@ -295,6 +296,7 @@ export default function CompanyDetailPage() {
                 {company.contacts.map((contact) => (
                   <div
                     key={contact.id}
+                    id={`contact-${contact.id}`}
                     className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5"
                   >
                     <div className="flex items-start justify-between gap-2">

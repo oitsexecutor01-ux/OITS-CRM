@@ -56,7 +56,8 @@ export async function POST(request: Request) {
       }
 
       const consentStatus = row.consentStatus ?? "UNKNOWN";
-      const normName = normalizeCompanyName(row.companyName);
+      const nameKey = normalizeCompanyName(row.companyName);
+      const normName = user.orgRole ? `sheet:${user.id}:${nameKey}` : nameKey;
 
       try {
         if (action === "UPDATE" && (row.matchedCompanyId || row.matchedContactId)) {
@@ -118,6 +119,7 @@ export async function POST(request: Request) {
                   industry: row.industry || null,
                   source: row.source || "Excel Import",
                   assignedStaffId: user.id,
+                  sheetOwnerId: user.orgRole ? user.id : null,
                   tags: ["Imported"],
                 },
               });

@@ -1,4 +1,5 @@
-import { assertLinkedWork, assertAssignment } from "@/lib/work-access";
+import { crmReadScopes } from "@/lib/org-access";
+import { assertLinkedWork, assertScopedAssignment } from "@/lib/work-access";
 import { validateCompanyLinks } from "@/lib/record-links";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
@@ -9,7 +10,7 @@ import { handleApiError } from "@/lib/api-helpers";
 import { getIstDayRange, parseIstDateTime } from "@/lib/timezone";
 
 export async function GET(request: Request) {
-  const { errorResponse } = await requireAuth("followups:read");
+  const { user, errorResponse } = await requireAuth("followups:read");
   if (errorResponse) return errorResponse;
 
   try {
@@ -18,7 +19,8 @@ export async function GET(request: Request) {
     const assignedToId = searchParams.get("assignedToId")?.trim() || "";
     const status = searchParams.get("status")?.trim() || "";
 
-    const where: Prisma.FollowUpWhereInput = {};
+    const scope = await crmReadScopes(user);
+    const where: Prisma.FollowUpWhereInput = { AND: [scope.followUp] };
     if (assignedToId) where.assignedToId = assignedToId;
     if (status) where.status = status as Prisma.EnumFollowUpStatusFilter;
 
@@ -42,9 +44,10 @@ export async function GET(request: Request) {
       orderBy: { dueAt: "asc" },
       include: {
         company: { select: { id: true, name: true, city: true } },
-        enquiry: { select: { id: true, title: true, stage: true } },
+        enquiry: { where: scope.enquiry, select: { id: true, title: true, stage: true } },
         assignedTo: { select: { id: true, name: true, role: true } },
         reminders: {
+          where: scope.reminder,
           orderBy: { remindAt: "desc" },
           take: 1,
         },
@@ -65,7 +68,7 @@ export async function POST(request: Request) {
     const body = await request.json();
     const parsed = followUpSchema.parse(body);
     await assertLinkedWork(prisma, user, parsed);
-    assertAssignment(user, parsed.assignedToId || user.id);
+    await assertScopedAssignment(user, parsed.assignedToId || user.id);
 
     const dueAt = parseIstDateTime(parsed.dueAt);
     if (Number.isNaN(dueAt.getTime())) {

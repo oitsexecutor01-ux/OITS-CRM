@@ -1,3 +1,4 @@
+import { crmReadScopes } from "@/lib/org-access";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
@@ -8,22 +9,25 @@ export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { errorResponse } = await requireAuth("clients:read");
+  const { user, errorResponse } = await requireAuth("clients:read");
   if (errorResponse) return errorResponse;
 
   try {
     const { id } = await context.params;
-    const client = await prisma.client.findUnique({
-      where: { id },
+    const scope = await crmReadScopes(user);
+    const client = await prisma.client.findFirst({
+      where: { id, AND: [scope.client] },
       include: {
         company: {
           include: {
             assignedStaff: { select: { id: true, name: true, email: true } },
-            contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] },
+            contacts: { where: { company: scope.company }, orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] },
             enquiries: {
+              where: scope.enquiry,
               orderBy: { updatedAt: "desc" },
               include: {
                 quotations: {
+                  where: scope.quotation,
                   orderBy: { createdAt: "desc" },
                   select: { id: true, quoteRef: true, amount: true, currency: true, status: true, acceptedAt: true },
                 },
@@ -32,14 +36,17 @@ export async function GET(
           },
         },
         sourceEnquiry: {
+          where: scope.enquiry,
           include: {
             quotations: {
+              where: scope.quotation,
               orderBy: { createdAt: "desc" },
             },
           },
         },
         convertedBy: { select: { id: true, name: true } },
         handoffs: {
+          where: scope.handoff,
           orderBy: { createdAt: "desc" },
           include: {
             deliveryOwner: { select: { id: true, name: true, email: true } },
@@ -51,11 +58,12 @@ export async function GET(
           },
         },
         activities: {
+          where: scope.activity,
           orderBy: { occurredAt: "desc" },
           include: {
             staff: { select: { id: true, name: true, role: true } },
             contact: { select: { id: true, name: true } },
-            enquiry: { select: { id: true, title: true } },
+            enquiry: { where: scope.enquiry, select: { id: true, title: true } },
           },
         },
       },
@@ -101,7 +109,7 @@ export async function PATCH(
     if (parsed.location) data.company = { update: { ...parsed.location, locationUpdatedById: user.id, locationUpdatedAt: new Date() } };
 
     const updated = await prisma.client.update({
-      where: { id },
+      where: { id, AND: [(await crmReadScopes(user)).client] },
       data,
     });
 

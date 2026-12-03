@@ -1,4 +1,5 @@
-import { assertWorkOwner, assertAssignment } from "@/lib/work-access";
+import { crmReadScopes } from "@/lib/org-access";
+import { assertWorkOwner, assertScopedAssignment } from "@/lib/work-access";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
@@ -9,19 +10,22 @@ export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { errorResponse } = await requireAuth("leads:read");
+  const { user, errorResponse } = await requireAuth("leads:read");
   if (errorResponse) return errorResponse;
 
   try {
     const { id } = await context.params;
+    const scope = await crmReadScopes(user);
     const lead = await prisma.lead.findUnique({
-      where: { id },
+      where: { id, AND: [scope.lead] },
       include: {
         assignedStaff: { select: { id: true, name: true, role: true } },
         convertedEnquiry: {
+          where: scope.enquiry,
           select: { id: true, title: true, stage: true, companyId: true },
         },
         activities: {
+          where: scope.activity,
           orderBy: { occurredAt: "desc" },
           include: {
             staff: { select: { id: true, name: true, role: true } },
@@ -52,17 +56,19 @@ export async function PATCH(
     const body = await request.json();
     const parsed = leadSchema.parse(body);
 
-    const existing = await prisma.lead.findUnique({ where: { id } });
+    const scope = await crmReadScopes(user);
+    const where = { id, AND: [scope.lead] };
+    const existing = await prisma.lead.findUnique({ where });
     if (!existing) return NextResponse.json({ error: "Lead not found." }, { status: 404 });
     assertWorkOwner(user, existing.assignedStaffId);
-    assertAssignment(user, parsed.assignedStaffId, existing.assignedStaffId);
+    await assertScopedAssignment(user, parsed.assignedStaffId, existing.assignedStaffId);
 
     if (parsed.status === "CONVERTED" && !existing.convertedEnquiryId) {
       return NextResponse.json({ error: "Use Convert to Enquiry to convert this lead." }, { status: 400 });
     }
 
     const lead = await prisma.lead.update({
-      where: { id },
+      where: { ...where, assignedStaffId: existing.assignedStaffId },
       data: {
         companyName: parsed.companyName,
         contactName: parsed.contactName,
@@ -79,7 +85,7 @@ export async function PATCH(
       },
       include: {
         assignedStaff: { select: { id: true, name: true, role: true } },
-        _count: { select: { activities: true } },
+        _count: { select: { activities: { where: scope.activity } } },
       },
     });
 
@@ -93,12 +99,12 @@ export async function DELETE(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { errorResponse } = await requireAuth("leads:delete");
+  const { user, errorResponse } = await requireAuth("leads:delete");
   if (errorResponse) return errorResponse;
 
   try {
     const { id } = await context.params;
-    await prisma.lead.delete({ where: { id } });
+    await prisma.lead.delete({ where: { id, AND: [(await crmReadScopes(user)).lead] } });
     return NextResponse.json({ success: true });
   } catch (error) {
     return handleApiError(error);

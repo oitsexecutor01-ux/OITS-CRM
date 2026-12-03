@@ -1,18 +1,18 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
-import { forbiddenResponse } from "@/lib/rbac";
+import { sheetReadScope } from "@/lib/org-access";
 import { prisma } from "@/lib/prisma";
 import { handleApiError } from "@/lib/api-helpers";
 import type { SheetRecord } from "@/lib/google-sheets-data";
 export async function GET(request: Request) {
-  const { user, errorResponse } = await requireAuth("companies:read");
+  const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
-  if (user.role !== "FOUNDER_ADMIN") return forbiddenResponse("Sheet categories are currently available to admins only.");
+  if (!user.orgRole && user.role !== "FOUNDER_ADMIN") return NextResponse.json({ error: "Ask your GM to set up your team account." }, { status: 403 });
   try {
     const params = new URL(request.url).searchParams;
     const categoryId = params.get("categoryId");
     if (!categoryId) return NextResponse.json({ error: "Select a category." }, { status: 400 });
-    const category = await prisma.googleSheetCategory.findUnique({ where: { id: categoryId } });
+    const category = await prisma.googleSheetCategory.findFirst({ where: { id: categoryId, connection: await sheetReadScope(user) } });
     if (!category) return NextResponse.json({ error: "Category not found." }, { status: 404 });
     const search = (params.get("search") || "").slice(0, 200).toLowerCase();
     const showRemoved = params.get("removed") === "true";

@@ -30,16 +30,16 @@ function fixture(existing = false) {
     },
     company: {
       findUnique: async (args: { where: { normalizedName: string } }) => company?.normalizedName === args.where.normalizedName ? { ...company } : null,
-      create: async ({ data }: { data: Record<string, unknown> }) => { counts.company++; company = { id: "co", ...data }; return { ...company }; },
+      create: async ({ data }: { data: Record<string, unknown> }) => { counts.company++; company = { id: existing ? "private-co" : "co", ...data }; return { ...company }; },
       update: async ({ data }: { data: Record<string, unknown> }) => { Object.assign(company!, data); return { ...company }; },
     },
     contact: {
-      findMany: async () => contact ? [{ ...contact }] : [], count: async () => contact ? 1 : 0,
+      findMany: async ({ where }: { where: { companyId: string } }) => contact?.companyId === where.companyId ? [{ ...contact }] : [], count: async () => contact ? 1 : 0,
       create: async ({ data }: { data: Record<string, unknown> }) => { counts.contact++; contact = { id: "ct", ...data }; return { ...contact }; },
       update: async ({ data }: { data: Record<string, unknown> }) => { Object.assign(contact!, data); return { ...contact }; },
     },
     client: {
-      findUnique: async () => client ? { ...client } : null,
+      findUnique: async ({ where }: { where: { companyId: string } }) => client?.companyId === where.companyId ? { ...client } : null,
       create: async ({ data }: { data: Record<string, unknown> }) => { counts.client++; client = { id: "cl", ...data }; return { ...client }; },
       update: async ({ data }: { data: Record<string, unknown> }) => { Object.assign(client!, data); return { ...client }; },
     },
@@ -70,4 +70,18 @@ test("existing CRM company/contact/client are linked without resetting owner, co
   // Same ID in another tab is a separate source mapping, reusing the existing CRM identity.
   await syncSheetCrmRecord(f.tx, "other", row(input), "Other");
   assert.equal(f.links.size, 2); assert.deepEqual(f.counts, { company: 0, contact: 0, client: 0 });
+});
+
+
+test("a private sheet creates scoped CRM records instead of reusing a same-name company from the shared CRM", async () => {
+  const f = fixture(true);
+  const result = await syncSheetCrmRecord(f.tx, "private", row(input), "School", "member-b");
+  assert.equal(result.companyId, "private-co");
+  assert.equal(f.company.normalizedName, "sheet:member-b:bvhss");
+  assert.equal(f.company.sheetOwnerId, "member-b");
+  assert.equal(f.company.assignedStaffId, "member-b");
+  assert.equal(f.contact.companyId, result.companyId);
+  assert.equal(f.client.companyId, result.companyId);
+  await syncSheetCrmRecord(f.tx, "private", row(input), "School", "member-b");
+  assert.deepEqual(f.counts, { company: 1, contact: 1, client: 1 });
 });

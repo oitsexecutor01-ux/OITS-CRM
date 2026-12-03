@@ -10,6 +10,8 @@ import {
   Plus,
   Bell,
 } from "lucide-react";
+import { useAuth } from "@/components/AppShell";
+import { canEditWork } from "@/lib/work-permissions";
 import { Modal } from "@/components/Modal";
 import { playAlarmChime, showBrowserNotification } from "@/lib/alarm";
 import { formatInTimezone, toIstDateTimeInput } from "@/lib/timezone";
@@ -27,6 +29,7 @@ interface ReminderRow {
 }
 
 export default function RemindersPage() {
+  const { user } = useAuth();
   const [reminders, setReminders] = useState<ReminderRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("");
@@ -266,7 +269,7 @@ export default function RemindersPage() {
                   <Download className="h-3.5 w-3.5" />
                   .ics
                 </a>
-                {r.status !== "COMPLETED" && (
+                {r.status !== "COMPLETED" && canEditWork(user, r.user.id) && (
                   <>
                     <button
                       type="button"

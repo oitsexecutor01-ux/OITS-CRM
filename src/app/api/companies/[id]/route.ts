@@ -1,4 +1,5 @@
-import { assertLinkedWork, assertAssignment } from "@/lib/work-access";
+import { crmReadScopes } from "@/lib/org-access";
+import { assertLinkedWork, assertScopedAssignment } from "@/lib/work-access";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
@@ -9,16 +10,18 @@ export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { errorResponse } = await requireAuth("companies:read");
+  const { user, errorResponse } = await requireAuth("companies:read");
   if (errorResponse) return errorResponse;
 
   try {
     const { id } = await context.params;
-    const company = await prisma.company.findUnique({
-      where: { id },
+    const scope = await crmReadScopes(user);
+    const company = await prisma.company.findFirst({
+      where: { id, AND: [scope.company] },
       include: {
         assignedStaff: { select: { id: true, name: true, email: true, role: true } },
         client: {
+          where: scope.client,
           include: {
             convertedBy: { select: { id: true, name: true } },
           },
@@ -27,6 +30,7 @@ export async function GET(
           orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
         },
         enquiries: {
+          where: scope.enquiry,
           orderBy: { updatedAt: "desc" },
           include: {
             owner: { select: { id: true, name: true } },
@@ -34,11 +38,12 @@ export async function GET(
           },
         },
         activities: {
+          where: scope.activity,
           orderBy: { occurredAt: "desc" },
           include: {
             staff: { select: { id: true, name: true, role: true } },
             contact: { select: { id: true, name: true } },
-            enquiry: { select: { id: true, title: true } },
+            enquiry: { where: scope.enquiry, select: { id: true, title: true } },
           },
         },
       },
@@ -66,9 +71,12 @@ export async function PATCH(
     const body = await request.json();
     const parsed = companySchema.parse(body);
     await assertLinkedWork(prisma, user, { companyId: id });
-    const existing = await prisma.company.findUniqueOrThrow({ where: { id } });
-    assertAssignment(user, parsed.assignedStaffId, existing.assignedStaffId);
-    const normalizedName = normalizeCompanyName(parsed.name);
+    const scope = await crmReadScopes(user);
+    const where = { id, AND: [scope.company] };
+    const existing = await prisma.company.findUniqueOrThrow({ where });
+    await assertScopedAssignment(user, parsed.assignedStaffId, existing.assignedStaffId);
+    const nameKey = normalizeCompanyName(parsed.name);
+    const normalizedName = existing.sheetOwnerId ? `sheet:${existing.sheetOwnerId}:${nameKey}` : nameKey;
 
     const duplicate = await prisma.company.findFirst({
       where: {
@@ -85,7 +93,7 @@ export async function PATCH(
     }
 
     const company = await prisma.company.update({
-      where: { id },
+      where: { ...where, assignedStaffId: existing.assignedStaffId },
       data: {
         name: parsed.name,
         normalizedName,
@@ -98,7 +106,7 @@ export async function PATCH(
       },
       include: {
         assignedStaff: { select: { id: true, name: true, role: true } },
-        client: { select: { id: true, clientCode: true, status: true } },
+        client: { where: scope.client, select: { id: true, clientCode: true, status: true } },
       },
     });
 
@@ -112,12 +120,13 @@ export async function DELETE(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { errorResponse } = await requireAuth("companies:delete");
+  const { user, errorResponse } = await requireAuth("companies:delete");
   if (errorResponse) return errorResponse;
 
   try {
     const { id } = await context.params;
-    await prisma.company.delete({ where: { id } });
+    await assertLinkedWork(prisma, user, { companyId: id });
+    await prisma.company.delete({ where: { id, AND: [(await crmReadScopes(user)).company] } });
     return NextResponse.json({ success: true });
   } catch (error) {
     return handleApiError(error);

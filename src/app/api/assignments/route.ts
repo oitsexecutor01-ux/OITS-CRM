@@ -1,3 +1,4 @@
+import { crmReadScopes } from "@/lib/org-access";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
@@ -11,9 +12,10 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const parsed = assignmentSchema.parse(body);
+    const scope = await crmReadScopes(user);
 
     const assignee = await prisma.user.findUnique({
-      where: { id: parsed.assignedToId },
+      where: { id: parsed.assignedToId, AND: [{ id: scope.ownerIds }] },
       select: { id: true, name: true, isActive: true },
     });
 
@@ -26,7 +28,7 @@ export async function POST(request: Request) {
 
     if (parsed.targetType === "LEAD") {
       const lead = await prisma.lead.findUnique({
-        where: { id: parsed.targetId },
+        where: { id: parsed.targetId, AND: [scope.lead] },
         include: { assignedStaff: { select: { name: true } } },
       });
       if (!lead) {
@@ -60,7 +62,7 @@ export async function POST(request: Request) {
 
     // ENQUIRY
     const enquiry = await prisma.enquiry.findUnique({
-      where: { id: parsed.targetId },
+      where: { id: parsed.targetId, AND: [scope.enquiry] },
       include: { owner: { select: { name: true } } },
     });
     if (!enquiry) {

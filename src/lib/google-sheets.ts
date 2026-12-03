@@ -118,7 +118,7 @@ export async function syncGoogleSheet(connectionId: string) {
         };
         const category = await tx.googleSheetCategory.upsert({ where, create: { connectionId, sheetId: snapshot.tab.sheetId, ...data }, update: data });
         for (const record of snapshot.records) {
-          try { await syncSheetCrmRecord(tx, category.id, record, snapshot.tab.title); }
+          try { await syncSheetCrmRecord(tx, category.id, record, snapshot.tab.title, connection.ownerId); }
           catch (error) {
             // Let database errors retain their original type; conflicts and validation remain actionable.
             if (error instanceof Prisma.PrismaClientKnownRequestError) throw error;

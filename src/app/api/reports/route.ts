@@ -1,3 +1,4 @@
+import { crmReadScopes } from "@/lib/org-access";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
@@ -25,24 +26,25 @@ function getMonthRangeIst(monthParam: string | null): { month: string; start: Da
 }
 
 export async function GET(request: Request) {
-  const { errorResponse } = await requireAuth("reports:read");
+  const { user, errorResponse } = await requireAuth("reports:read");
   if (errorResponse) return errorResponse;
 
   try {
     const { searchParams } = new URL(request.url);
     const { month, start, end } = getMonthRangeIst(searchParams.get("month"));
 
+    const scope = await crmReadScopes(user);
     const [users, enquiries, quotations, receipts, leads, activities] = await Promise.all([
       prisma.user.findMany({
-        where: { isActive: true },
+        where: { isActive: true, id: scope.ownerIds },
         select: { id: true, name: true, role: true },
       }),
       prisma.enquiry.findMany({
-        where: { createdAt: { gte: start, lte: end } },
+        where: { ...scope.enquiry, createdAt: { gte: start, lte: end } },
         select: { id: true, stage: true, quotedAmount: true, ownerId: true },
       }),
       prisma.quotation.findMany({
-        where: { createdAt: { gte: start, lte: end } },
+        where: { ...scope.quotation, createdAt: { gte: start, lte: end } },
         select: {
           id: true,
           quoteRef: true,
@@ -54,20 +56,20 @@ export async function GET(request: Request) {
         },
       }),
       prisma.receipt.findMany({
-        where: { receivedAt: { gte: start, lte: end } },
+        where: { ...scope.receipt, receivedAt: { gte: start, lte: end } },
         orderBy: { receivedAt: "desc" },
         include: {
           company: { select: { id: true, name: true } },
-          quotation: { select: { id: true, quoteRef: true } },
+          quotation: { where: scope.quotation, select: { id: true, quoteRef: true } },
           recordedBy: { select: { id: true, name: true } },
         },
       }),
       prisma.lead.findMany({
-        where: { createdAt: { gte: start, lte: end } },
+        where: { ...scope.lead, createdAt: { gte: start, lte: end } },
         select: { id: true, status: true, assignedStaffId: true },
       }),
       prisma.activity.findMany({
-        where: { occurredAt: { gte: start, lte: end } },
+        where: { ...scope.activity, occurredAt: { gte: start, lte: end } },
         select: { id: true, staffId: true },
       }),
     ]);

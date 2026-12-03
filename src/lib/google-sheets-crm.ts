@@ -30,18 +30,19 @@ function normalizedSheetCompanyName(name: string) {
   return normalizeCompanyName(name) || `sheet-${createHash("sha256").update(name.trim().normalize("NFKC").toLowerCase()).digest("hex")}`;
 }
 
-export async function syncSheetCrmRecord(tx: Prisma.TransactionClient, categoryId: string, record: SheetRecord, categoryName: string) {
+export async function syncSheetCrmRecord(tx: Prisma.TransactionClient, categoryId: string, record: SheetRecord, categoryName: string, ownerId?: string | null) {
   const fields = mapSheetCrmFields(record, categoryName);
   const where = { categoryId_recordId: { categoryId, recordId: record.recordId } };
   const link = await tx.googleSheetCrmLink.findUnique({ where, include: { company: true, contact: true } });
   const previous = (link?.lastValues || {}) as Record<string, string>;
   const changed = (key: string) => fields[key] !== undefined && (!link || fields[key] !== previous[key]);
-  const normalizedName = normalizedSheetCompanyName(fields.name);
+  const nameKey = normalizedSheetCompanyName(fields.name);
+  const normalizedName = ownerId ? `sheet:${ownerId}:${nameKey}` : nameKey;
   let company = link?.company || await tx.company.findUnique({ where: { normalizedName } });
   const companyFields = ["city", "address", "state", "postalCode", "country", "website", "industry"] as const;
   if (!company) {
     company = await tx.company.create({ data: {
-      name: fields.name, normalizedName, source: "Google Sheets", tags: ["Google Sheets", fields.categoryName, "Client"],
+      name: fields.name, normalizedName, sheetOwnerId: ownerId, assignedStaffId: ownerId, source: "Google Sheets", tags: ["Google Sheets", fields.categoryName, "Client"],
       ...Object.fromEntries(companyFields.filter(key => fields[key] !== undefined).map(key => [key, fields[key] || null])),
     } });
   } else {

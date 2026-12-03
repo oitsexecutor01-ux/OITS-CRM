@@ -14,7 +14,7 @@ interface Update {
   id: string; fromStatus: Status; status: Status; details: string; minutes: number;
   blockers: string; nextPlan: string; author: { name: string }; createdAt: string;
 }
-interface Detail { task: Task; updates: Update[]; page: number; total: number; pageSize: number }
+interface Detail { task: Task; updates: Update[]; page: number; total: number; pageSize: number; canUpdate: boolean }
 const control = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none";
 const button = "rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40";
 function time(value: string) { return new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }).format(new Date(value)); }
@@ -52,13 +52,13 @@ export function StaffTaskDetail({ id, onUpdated, onClose }: { id: string; onUpda
   }, [load]);
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!data || submitting.current) return;
+    if (!data?.canUpdate || submitting.current) return;
     submitting.current = true; setSaving(true); setFormError(""); setNotice("");
     try {
       const response = await fetch(`/api/tasks/${id}/updates`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: data.task.version, status, details, minutes, blockers, nextPlan }) });
       const json = await response.json();
       if (!response.ok) throw new Error(json.error || "Unable to save update.");
-      setDetails(""); setMinutes(0); setBlockers(""); setNextPlan(""); setNotice("Work update saved. Admin can view this task history.");
+      setDetails(""); setMinutes(0); setBlockers(""); setNextPlan(""); setNotice("Work update saved.");
       if (page !== 1) setPage(1); else await load();
       onUpdated();
     } catch (err) { setFormError(err instanceof Error ? err.message : "Unable to save update. Refresh the task before retrying."); }
@@ -75,9 +75,9 @@ export function StaffTaskDetail({ id, onUpdated, onClose }: { id: string; onUpda
         {data.task.project && <p className="break-words text-sm font-medium text-indigo-700">Client / Project: {data.task.project}</p>}
         <p className={`text-sm ${data.task.dueDate && data.task.dueDate < attendanceDate() && data.task.status !== "COMPLETED" ? "font-semibold text-rose-600" : "text-slate-500"}`}>Due: {data.task.dueDate || "No due date"}</p>
         <p className="whitespace-pre-wrap break-words text-sm leading-6 text-slate-800">{data.task.description}</p>
-        <p className="text-xs text-slate-400">Assigned {time(data.task.createdAt)} IST · Visible only to the assigned staff member and Founder / Admin.</p>
+        <p className="text-xs text-slate-400">Assigned {time(data.task.createdAt)} IST</p>
       </div>
-      <form onSubmit={save} className="mt-5 space-y-3">
+      {data.canUpdate && <form onSubmit={save} className="mt-5 space-y-3">
         <h3 className="font-semibold text-slate-900">Add work update</h3>
         <div className="grid gap-3 sm:grid-cols-2"><label className="grid gap-1 text-xs font-semibold text-slate-600">Task status<select value={status} onChange={(e) => setStatus(e.target.value as Status)} className={control} disabled={saving}>{Object.entries(TASK_STATUSES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label className="grid gap-1 text-xs font-semibold text-slate-600">Time spent on this update (minutes)<input type="number" min={0} max={1440} step={1} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} className={control} required disabled={saving} /></label></div>
         <label className="grid gap-1 text-xs font-semibold text-slate-600">Work details *<textarea rows={3} maxLength={10000} value={details} onChange={(e) => setDetails(e.target.value)} className={control} required disabled={saving} placeholder="What did you work on? You can add more updates to this task later." /></label>
@@ -86,7 +86,7 @@ export function StaffTaskDetail({ id, onUpdated, onClose }: { id: string; onUpda
         {formError && <div role="alert" className="text-sm text-rose-600">{formError}</div>}
         {notice && <p role="status" className="text-sm text-emerald-700">{notice}</p>}
         <button type="submit" disabled={saving || loading} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">{saving ? "Saving…" : "Save Work Update"}</button>
-      </form>
+      </form>}
       <div className="mt-6 border-t border-slate-100 pt-5"><h3 className="font-semibold text-slate-900">Work history · {data.total} updates</h3><p className="mt-1 text-xs text-slate-500">Latest first. Every update stays under this task.</p>
         {data.updates.length ? <div className="mt-4 space-y-4">{data.updates.map((entry) => <article key={entry.id} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
           <p className="text-sm font-semibold text-slate-900">{entry.author.name} <span className="font-normal text-slate-500">· {time(entry.createdAt)} IST</span></p>
@@ -94,7 +94,7 @@ export function StaffTaskDetail({ id, onUpdated, onClose }: { id: string; onUpda
           <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-slate-800">{entry.details}</p>
           {entry.blockers && <div className="mt-3"><h4 className="text-xs font-semibold text-amber-700">Blockers / Help needed</h4><p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-700">{entry.blockers}</p></div>}
           {entry.nextPlan && <div className="mt-3"><h4 className="text-xs font-semibold text-slate-500">Next plan</h4><p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-700">{entry.nextPlan}</p></div>}
-        </article>)}</div> : <p className="py-5 text-sm text-slate-400">No work updates yet. Add the first update above.</p>}
+        </article>)}</div> : <p className="py-5 text-sm text-slate-400">No work updates yet.</p>}
         {data.total > data.pageSize && <div className="mt-4 flex justify-between gap-2"><button type="button" className={button} disabled={page <= 1 || saving} onClick={() => setPage(page - 1)}>Newer</button><span className="py-2 text-xs text-slate-500">Page {page} of {Math.ceil(data.total / data.pageSize)}</span><button type="button" className={button} disabled={page * data.pageSize >= data.total || saving} onClick={() => setPage(page + 1)}>Older</button></div>}
       </div>
     </>}

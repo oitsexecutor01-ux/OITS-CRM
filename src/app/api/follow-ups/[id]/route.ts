@@ -1,3 +1,4 @@
+import { crmReadScopes } from "@/lib/org-access";
 import { assertWorkOwner } from "@/lib/work-access";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -18,9 +19,11 @@ export async function PATCH(
     const body = await request.json();
     const parsed = followUpActionSchema.parse(body);
 
+    const scope = await crmReadScopes(user);
+    const where = { id, AND: [scope.followUp] };
     const existing = await prisma.followUp.findUnique({
-      where: { id },
-      include: { company: true, enquiry: true },
+      where,
+      include: { company: true, enquiry: { where: scope.enquiry } },
     });
 
     if (!existing) {
@@ -32,7 +35,7 @@ export async function PATCH(
     const updated = await prisma.$transaction(async (tx) => {
       if (parsed.action === "COMPLETE") {
         const result = await tx.followUp.update({
-          where: { id },
+          where: { ...where, assignedToId: existing.assignedToId },
           data: {
             status: "COMPLETED",
             completedAt: new Date(),
@@ -65,7 +68,7 @@ export async function PATCH(
         const remindAt = new Date(nextTime.getTime() - minsBefore * 60 * 1000);
 
         const result = await tx.followUp.update({
-          where: { id },
+          where: { ...where, assignedToId: existing.assignedToId },
           data: {
             status: "SNOOZED",
             snoozedUntil: nextTime,
@@ -101,7 +104,7 @@ export async function PATCH(
       const remindAt = new Date(newDueAt.getTime() - minsBefore * 60 * 1000);
 
       const result = await tx.followUp.update({
-        where: { id },
+        where: { ...where, assignedToId: existing.assignedToId },
         data: {
           status: "PENDING",
           dueAt: newDueAt,
@@ -163,12 +166,12 @@ export async function DELETE(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { errorResponse } = await requireAuth("followups:delete");
+  const { user, errorResponse } = await requireAuth("followups:delete");
   if (errorResponse) return errorResponse;
 
   try {
     const { id } = await context.params;
-    await prisma.followUp.delete({ where: { id } });
+    await prisma.followUp.delete({ where: { id, AND: [(await crmReadScopes(user)).followUp] } });
     return NextResponse.json({ success: true });
   } catch (error) {
     return handleApiError(error);

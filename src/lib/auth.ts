@@ -74,6 +74,10 @@ export async function getAuthenticatedUser() {
         name: true,
         email: true,
         role: true,
+        orgRole: true,
+        department: true,
+        division: true,
+        reportsToId: true,
         isActive: true,
       },
     });
@@ -101,6 +105,10 @@ export async function requireAuth(permission?: Permission) {
         name: true,
         email: true,
         role: true,
+        orgRole: true,
+        department: true,
+        division: true,
+        reportsToId: true,
         isActive: true,
       },
     });

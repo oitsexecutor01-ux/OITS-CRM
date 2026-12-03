@@ -1,8 +1,10 @@
+import { crmReadScopes } from "@/lib/org-access";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { reminderActionSchema } from "@/lib/validators";
 import { handleApiError } from "@/lib/api-helpers";
+import { assertWorkOwner } from "@/lib/work-access";
 import { parseIstDateTime } from "@/lib/timezone";
 
 export async function PATCH(
@@ -17,22 +19,17 @@ export async function PATCH(
     const body = await request.json();
     const parsed = reminderActionSchema.parse(body);
 
-    const existing = await prisma.reminder.findUnique({ where: { id } });
+    const where = { id, AND: [(await crmReadScopes(user)).reminder] };
+    const existing = await prisma.reminder.findUnique({ where });
     if (!existing) {
       return NextResponse.json({ error: "Reminder not found." }, { status: 404 });
     }
 
-    if (
-      existing.userId !== user.id &&
-      user.role !== "FOUNDER_ADMIN" &&
-      user.role !== "SALES_MANAGER"
-    ) {
-      return NextResponse.json({ error: "Forbidden." }, { status: 403 });
-    }
+    assertWorkOwner(user, existing.userId);
 
     if (parsed.action === "COMPLETE") {
       const updated = await prisma.reminder.update({
-        where: { id },
+        where,
         data: { status: "COMPLETED", completedAt: new Date() },
       });
       return NextResponse.json({ reminder: updated });
@@ -42,7 +39,7 @@ export async function PATCH(
       const snoozeMins = parsed.snoozeMinutes ?? 10;
       const nextTime = new Date(Date.now() + snoozeMins * 60 * 1000);
       const updated = await prisma.reminder.update({
-        where: { id },
+        where,
         data: {
           status: "PENDING",
           remindAt: nextTime,
@@ -64,7 +61,7 @@ export async function PATCH(
     }
 
     const updated = await prisma.reminder.update({
-      where: { id },
+      where,
       data: {
         status: "PENDING",
         remindAt: newRemindAt,
@@ -88,18 +85,13 @@ export async function DELETE(
 
   try {
     const { id } = await context.params;
-    const existing = await prisma.reminder.findUnique({ where: { id } });
+    const where = { id, AND: [(await crmReadScopes(user)).reminder] };
+    const existing = await prisma.reminder.findUnique({ where });
     if (!existing) {
       return NextResponse.json({ error: "Reminder not found." }, { status: 404 });
     }
-    if (
-      existing.userId !== user.id &&
-      user.role !== "FOUNDER_ADMIN" &&
-      user.role !== "SALES_MANAGER"
-    ) {
-      return NextResponse.json({ error: "Forbidden." }, { status: 403 });
-    }
-    await prisma.reminder.delete({ where: { id } });
+    assertWorkOwner(user, existing.userId);
+    await prisma.reminder.delete({ where });
     return NextResponse.json({ success: true });
   } catch (error) {
     return handleApiError(error);

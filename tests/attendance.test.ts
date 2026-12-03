@@ -81,8 +81,9 @@ test("attendance API enforces identity, read access and check-in/out transitions
     assert.equal((await get()).status, 200);
     assert.deepEqual(lastWhere, { userId: "staff", workDate: { startsWith: attendanceDate().slice(0, 7) + "-" } });
     person.role = "SALES_MANAGER";
-    assert.equal((await get("scope=team&userId=other&month=2026-11")).status, 200);
-    assert.deepEqual(lastWhere, { userId: "other", workDate: { startsWith: "2026-11-" } });
+    assert.equal((await get("scope=team&userId=other&month=2026-11")).status, 403);
+    assert.equal((await get("scope=team&userId=staff&month=2026-11")).status, 200);
+    assert.deepEqual(lastWhere, { userId: "staff", workDate: { startsWith: "2026-11-" } });
     record = { id: "old", userId: "staff", workDate: "2026-01-01", checkInAt: new Date("2026-01-01T04:00:00Z"), checkOutAt: null };
     history.push(record);
     record = null;

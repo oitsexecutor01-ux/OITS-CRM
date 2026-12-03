@@ -84,7 +84,7 @@ test("sync discovers/renames tabs, uses stable sheet IDs, commits atomically and
   }
 });
 
-test("only authenticated admins can read, configure or manually sync sheets", async () => {
+test("unauthenticated sessions and legacy staff cannot access sheet management", async () => {
   const require = createRequire(import.meta.url);
   const { workAsyncStorage } = require("next/dist/server/app-render/work-async-storage.external");
   const { workUnitAsyncStorage } = require("next/dist/server/app-render/work-unit-async-storage.external");

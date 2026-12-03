@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { UserRole } from "@prisma/client";
+import { isLeadership, type OrgAccount } from "./organization";
 
 export function attendanceDate(now = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -7,8 +7,9 @@ export function attendanceDate(now = new Date()): string {
   }).format(now);
 }
 
-export function canReadTeamAttendance(role: UserRole): boolean {
-  return role === "FOUNDER_ADMIN" || role === "SALES_MANAGER";
+export function canReadTeamAttendance(user: OrgAccount): boolean {
+  return isLeadership(user) || user.role === "SALES_MANAGER" ||
+    user.orgRole === "GENERAL_MANAGER" || user.orgRole === "HR" || user.orgRole === "MANAGER";
 }
 
 export const attendanceActionSchema = z.object({

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { attendanceActionSchema, attendanceDate, attendanceMonthSchema, canReadTeamAttendance } from "@/lib/attendance";
+import { crmReadScopes } from "@/lib/org-access";
 
 const person = { id: true, name: true, role: true } as const;
 
@@ -15,25 +16,25 @@ export async function GET(request: Request) {
     const month = attendanceMonthSchema.parse(searchParams.get("month") ?? attendanceDate().slice(0, 7));
     const today = attendanceDate();
     const team = searchParams.get("scope") === "team";
-    if (team && !canReadTeamAttendance(user.role)) throw new ApiError("Only admins and managers can view staff attendance.", 403);
+    if (team && !canReadTeamAttendance(user)) throw new ApiError("Only admins and managers can view staff attendance.", 403);
     const userId = searchParams.get("userId") || undefined;
     if (!team && userId && userId !== user.id) throw new ApiError("You can only view your own attendance.", 403);
+    const ownerIds = team ? (await crmReadScopes(user)).ownerIds : undefined;
+    if (team && userId && ownerIds && !ownerIds.in.includes(userId)) {
+      throw new ApiError("This staff member is outside your reporting team.", 403);
+    }
     const where: Prisma.AttendanceWhereInput = {
       workDate: { startsWith: `${month}-` },
-      ...(team ? staffFilter(userId) : { userId: user.id }),
+      userId: team ? userId ?? ownerIds : user.id,
     };
     const [records, current, todayRecord, staff] = await Promise.all([
       prisma.attendance.findMany({ where, orderBy: [{ workDate: "desc" }, { checkInAt: "desc" }], include: { user: { select: person } } }),
       prisma.attendance.findFirst({ where: { userId: user.id, workDate: today, checkOutAt: null } }),
       prisma.attendance.findUnique({ where: { userId_workDate: { userId: user.id, workDate: today } } }),
-      team ? prisma.user.findMany({ select: person, orderBy: { name: "asc" } }) : Promise.resolve([]),
+      team ? prisma.user.findMany({ where: { id: ownerIds }, select: person, orderBy: { name: "asc" } }) : Promise.resolve([]),
     ]);
     return NextResponse.json({ records, current, todayRecord, today, staff }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) { return handleApiError(error); }
-}
-
-function staffFilter(staffId: string | undefined) {
-  return staffId ? { userId: staffId } : {};
 }
 
 export async function POST(request: Request) {

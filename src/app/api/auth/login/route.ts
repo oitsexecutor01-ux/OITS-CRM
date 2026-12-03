@@ -1,18 +1,41 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { loginSchema } from "@/lib/validators";
 import { signSessionToken, SESSION_COOKIE_NAME } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-helpers";
+
+function matchesLocalFounder(email: string, password: string) {
+  const founderEmail = process.env.FOUNDER_EMAIL?.trim().toLowerCase();
+  const founderPassword = process.env.FOUNDER_PASSWORD;
+  if (process.env.NODE_ENV === "production" || !founderEmail || email !== founderEmail || !founderPassword) return false;
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(password), digest(founderPassword));
+}
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
     const parsed = loginSchema.parse(body);
 
-    const user = await prisma.user.findUnique({
-      where: { email: parsed.email.toLowerCase() },
-    });
+    const email = parsed.email.toLowerCase();
+    const userFields = { id: true, name: true, email: true, role: true, isActive: true, passwordHash: true } as const;
+    let user = await prisma.user.findUnique({ where: { email }, select: userFields });
+    if (!user && matchesLocalFounder(email, parsed.password)) {
+      await prisma.user.createMany({
+        data: {
+          email,
+          name: "Founder",
+          passwordHash: await bcrypt.hash(parsed.password, 10),
+          role: "FOUNDER_ADMIN",
+          orgRole: "FOUNDER",
+        },
+        skipDuplicates: true,
+      });
+      user = await prisma.user.findUnique({ where: { email }, select: userFields });
+    }
 
     if (!user || !user.isActive) {
       return NextResponse.json(
@@ -55,6 +78,9 @@ export async function POST(request: Request) {
 
     return response;
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2022") {
+      return NextResponse.json({ error: "The CRM database schema needs its pending migration before sign-in." }, { status: 503 });
+    }
     return handleApiError(error);
   }
 }

@@ -1,4 +1,5 @@
-import { assertLinkedWork, assertAssignment } from "@/lib/work-access";
+import { crmReadScopes } from "@/lib/org-access";
+import { assertLinkedWork, assertScopedAssignment } from "@/lib/work-access";
 import { validateCompanyLinks } from "@/lib/record-links";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
@@ -9,7 +10,7 @@ import { handleApiError } from "@/lib/api-helpers";
 import { getIstDayRange, parseIstDateTime } from "@/lib/timezone";
 
 export async function GET(request: Request) {
-  const { errorResponse } = await requireAuth("appointments:read");
+  const { user, errorResponse } = await requireAuth("appointments:read");
   if (errorResponse) return errorResponse;
 
   try {
@@ -18,7 +19,8 @@ export async function GET(request: Request) {
     const assignedStaffId = searchParams.get("assignedStaffId")?.trim() || "";
     const month = searchParams.get("month")?.trim() || ""; // YYYY-MM
 
-    const where: Prisma.AppointmentWhereInput = {};
+    const scope = await crmReadScopes(user);
+    const where: Prisma.AppointmentWhereInput = { AND: [scope.appointment] };
     if (assignedStaffId) where.assignedStaffId = assignedStaffId;
 
     if (month && /^\d{4}-\d{2}$/.test(month)) {
@@ -43,7 +45,7 @@ export async function GET(request: Request) {
       orderBy: { startsAt: "asc" },
       include: {
         company: { select: { id: true, name: true, city: true } },
-        enquiry: { select: { id: true, title: true, stage: true } },
+        enquiry: { where: scope.enquiry, select: { id: true, title: true, stage: true } },
         contact: { select: { id: true, name: true, phone: true, email: true } },
         assignedStaff: { select: { id: true, name: true, role: true } },
       },
@@ -63,7 +65,7 @@ export async function POST(request: Request) {
     const body = await request.json();
     const parsed = appointmentSchema.parse(body);
     await assertLinkedWork(prisma, user, parsed);
-    assertAssignment(user, parsed.assignedStaffId || user.id);
+    await assertScopedAssignment(user, parsed.assignedStaffId || user.id);
 
     const startsAt = parseIstDateTime(parsed.startsAt);
     const endsAt = parseIstDateTime(parsed.endsAt);

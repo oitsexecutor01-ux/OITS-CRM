@@ -4,7 +4,10 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
-import { createTaskSchema, isTaskAdmin, taskStatusSchema, taskVisibility } from "@/lib/staff-tasks";
+import { createTaskSchema, taskStatusSchema } from "@/lib/staff-tasks";
+
+import { canAssignPrivateTask, isLeadership } from "@/lib/organization";
+import { crmReadScopes, orgNodeSelect } from "@/lib/org-access";
 
 export async function GET(request: Request) {
   try {
@@ -16,8 +19,9 @@ export async function GET(request: Request) {
     const search = z.string().max(200).parse(params.get("search") ?? "").trim();
     const assigneeId = params.get("assigneeId");
     const where: Prisma.StaffTaskWhereInput = {
-      ...taskVisibility(user),
-      ...(isTaskAdmin(user.role) && assigneeId ? { assigneeId } : {}),
+      AND: [(await crmReadScopes(user)).task],
+      ...(assigneeId ? { assigneeId } : {}),
+      ...(params.get("view") === "assigned" ? { createdById: user.id } : params.get("view") === "mine" ? { assigneeId: user.id } : {}),
       ...(status ? { status } : {}),
       ...(search ? { OR: ["title", "description", "project"].map((key) => ({ [key]: { contains: search, mode: "insensitive" } })) } : {}),
     };
@@ -25,9 +29,9 @@ export async function GET(request: Request) {
       prisma.staffTask.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * 25, take: 25,
         include: { assignee: { select: { id: true, name: true } }, _count: { select: { updates: true } } } }),
       prisma.staffTask.count({ where }),
-      isTaskAdmin(user.role) ? prisma.user.findMany({ where: { isActive: true, role: { not: "FOUNDER_ADMIN" } }, select: { id: true, name: true, role: true }, orderBy: { name: "asc" } }) : Promise.resolve([]),
+      prisma.user.findMany({ where: { isActive: true, ...(isLeadership(user) ? {} : { reportsToId: user.id }) }, select: { ...orgNodeSelect, name: true }, orderBy: { name: "asc" } }),
     ]);
-    return NextResponse.json({ tasks, total, page, pageSize: 25, members }, { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json({ tasks, total, page, pageSize: 25, members: members.filter(member => canAssignPrivateTask(user, member)).map(({ id, name }) => ({ id, name })) }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) { return handleApiError(error); }
 }
 
@@ -35,10 +39,9 @@ export async function POST(request: Request) {
   try {
     const { user, errorResponse } = await requireAuth();
     if (errorResponse) return errorResponse;
-    if (!isTaskAdmin(user.role)) throw new ApiError("Only Founder / Admin can assign tasks.", 403);
     const input = createTaskSchema.parse(await request.json());
-    const assignee = await prisma.user.findUnique({ where: { id: input.assigneeId }, select: { isActive: true, role: true } });
-    if (!assignee?.isActive || assignee.role === "FOUNDER_ADMIN") throw new ApiError("Choose an active staff member.");
+    const assignee = await prisma.user.findUnique({ where: { id: input.assigneeId }, select: orgNodeSelect });
+    if (!assignee || !canAssignPrivateTask(user, assignee)) throw new ApiError("Choose an eligible active direct report.", 403);
     const task = await prisma.staffTask.create({ data: { ...input, createdById: user.id }, include: { assignee: { select: { id: true, name: true } } } });
     return NextResponse.json({ task }, { status: 201 });
   } catch (error) { return handleApiError(error); }

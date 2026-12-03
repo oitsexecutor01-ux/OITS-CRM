@@ -21,7 +21,6 @@ export const taskUpdateSchema = z.object({
   blockers: z.string().trim().max(5000).default(""),
   nextPlan: z.string().trim().max(5000).default(""),
 }).strict();
-export function isTaskAdmin(role: UserRole) { return role === "FOUNDER_ADMIN"; }
 export function taskVisibility(user: { id: string; role: UserRole }) {
-  return isTaskAdmin(user.role) ? {} : { assigneeId: user.id };
+  return { OR: [{ assigneeId: user.id }, { createdById: user.id }] };
 }

@@ -1,4 +1,5 @@
 import { locationSchema } from "./location";
+import { DEPARTMENTS, ORG_ROLES } from "./organization";
 import { z } from "zod";
 import { parseIstDateTime } from "./timezone";
 
@@ -17,13 +18,20 @@ export const createUserSchema = z.object({
   name: z.string().trim().min(2, "Name is required"),
   email: z.string().trim().email("Valid email is required"),
   password: z.string().min(6, "Password must be at least 6 characters"),
-  role: z.enum(["FOUNDER_ADMIN", "SALES_MANAGER", "SALES_STAFF", "DELIVERY_STAFF"]),
+  role: z.enum(["FOUNDER_ADMIN", "SALES_MANAGER", "SALES_STAFF", "DELIVERY_STAFF"]).optional(),
+  orgRole: z.enum(ORG_ROLES).optional(),
+  department: z.enum(DEPARTMENTS).optional(),
+  division: z.string().min(1).max(40).optional(),
 });
 
 export const updateUserSchema = z.object({
   name: z.string().trim().min(2, "Name is required").optional(),
   email: z.string().trim().email("Valid email is required").optional(),
   role: z.enum(["FOUNDER_ADMIN", "SALES_MANAGER", "SALES_STAFF", "DELIVERY_STAFF"]).optional(),
+  orgRole: z.enum(ORG_ROLES).optional(),
+  department: z.enum(DEPARTMENTS).optional(),
+  division: z.string().min(1).max(40).optional(),
+  reportsToId: z.string().min(1).nullable().optional(),
   isActive: z.boolean().optional(),
   password: z.string().min(6, "Password must be at least 6 characters").optional(),
 });

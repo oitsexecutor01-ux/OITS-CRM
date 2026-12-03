@@ -1,14 +1,15 @@
-import { assertAssignment } from "@/lib/work-access";
+import { crmReadScopes } from "@/lib/org-access";
+import { assertScopedAssignment } from "@/lib/work-access";
 import { validateCompanyLinks } from "@/lib/record-links";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { enquirySchema } from "@/lib/validators";
-import { handleApiError } from "@/lib/api-helpers";
+import { ApiError, handleApiError } from "@/lib/api-helpers";
 
 export async function GET(request: Request) {
-  const { errorResponse } = await requireAuth("enquiries:read");
+  const { user, errorResponse } = await requireAuth("enquiries:read");
   if (errorResponse) return errorResponse;
 
   try {
@@ -18,7 +19,8 @@ export async function GET(request: Request) {
     const ownerId = searchParams.get("ownerId")?.trim() || "";
     const companyId = searchParams.get("companyId")?.trim() || "";
 
-    const where: Prisma.EnquiryWhereInput = {};
+    const scope = await crmReadScopes(user);
+    const where: Prisma.EnquiryWhereInput = { AND: [scope.enquiry] };
     if (stage) where.stage = stage as Prisma.EnumEnquiryStageFilter;
     if (ownerId) where.ownerId = ownerId;
     if (companyId) where.companyId = companyId;
@@ -40,14 +42,14 @@ export async function GET(request: Request) {
             id: true,
             name: true,
             city: true,
-            client: { select: { id: true, clientCode: true } },
+            client: { where: scope.client, select: { id: true, clientCode: true } },
           },
         },
         contact: { select: { id: true, name: true, phone: true, email: true } },
         owner: { select: { id: true, name: true, role: true } },
-        client: { select: { id: true, clientCode: true } },
-        handoffs: { take: 1, orderBy: { createdAt: "asc" }, select: { client: { select: { id: true, clientCode: true } } } },
-        _count: { select: { activities: true } },
+        client: { where: scope.client, select: { id: true, clientCode: true } },
+        handoffs: { where: { AND: [scope.handoff, { client: scope.client }] }, take: 1, orderBy: { createdAt: "asc" }, select: { client: { select: { id: true, clientCode: true } } } },
+        _count: { select: { activities: { where: scope.activity } } },
       },
     });
 
@@ -66,9 +68,12 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const parsed = enquirySchema.parse(body);
-    assertAssignment(user, parsed.ownerId || user.id);
+    await assertScopedAssignment(user, parsed.ownerId || user.id);
 
     const enquiry = await prisma.$transaction(async (tx) => {
+      const scope = await crmReadScopes(user, tx);
+      const company = await tx.company.findUnique({ where: { id: parsed.companyId, AND: [scope.company] }, select: { id: true } });
+      if (!company) throw new ApiError("Company not found.", 404);
       await validateCompanyLinks(tx, parsed);
       const created = await tx.enquiry.create({
         data: {

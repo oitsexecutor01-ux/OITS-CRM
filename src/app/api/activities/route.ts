@@ -1,3 +1,4 @@
+import { crmReadScopes } from "@/lib/org-access";
 import { assertLinkedWork } from "@/lib/work-access";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
@@ -7,7 +8,7 @@ import { activitySchema } from "@/lib/validators";
 import { handleApiError } from "@/lib/api-helpers";
 
 export async function GET(request: Request) {
-  const { errorResponse } = await requireAuth("activities:read");
+  const { user, errorResponse } = await requireAuth("activities:read");
   if (errorResponse) return errorResponse;
 
   try {
@@ -18,7 +19,8 @@ export async function GET(request: Request) {
     const clientId = searchParams.get("clientId")?.trim();
     const type = searchParams.get("type")?.trim();
 
-    const where: Prisma.ActivityWhereInput = {};
+    const scope = await crmReadScopes(user);
+    const where: Prisma.ActivityWhereInput = { AND: [scope.activity] };
     if (companyId) where.companyId = companyId;
     if (leadId) where.leadId = leadId;
     if (enquiryId) where.enquiryId = enquiryId;
@@ -33,9 +35,9 @@ export async function GET(request: Request) {
         staff: { select: { id: true, name: true, role: true } },
         company: { select: { id: true, name: true } },
         contact: { select: { id: true, name: true } },
-        lead: { select: { id: true, companyName: true } },
-        enquiry: { select: { id: true, title: true } },
-        client: { select: { id: true, clientCode: true } },
+        lead: { where: scope.lead, select: { id: true, companyName: true } },
+        enquiry: { where: scope.enquiry, select: { id: true, title: true } },
+        client: { where: scope.client, select: { id: true, clientCode: true } },
       },
     });
 

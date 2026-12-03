@@ -1,4 +1,5 @@
-import { assertAssignment } from "@/lib/work-access";
+import { crmReadScopes } from "@/lib/org-access";
+import { assertScopedAssignment } from "@/lib/work-access";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -7,7 +8,7 @@ import { companySchema, normalizeCompanyName } from "@/lib/validators";
 import { handleApiError } from "@/lib/api-helpers";
 
 export async function GET(request: Request) {
-  const { errorResponse } = await requireAuth("companies:read");
+  const { user, errorResponse } = await requireAuth("companies:read");
   if (errorResponse) return errorResponse;
 
   try {
@@ -18,7 +19,8 @@ export async function GET(request: Request) {
     const assignedStaffId = searchParams.get("assignedStaffId")?.trim() || "";
     const clientOnly = searchParams.get("clientOnly");
 
-    const where: Prisma.CompanyWhereInput = {};
+    const scope = await crmReadScopes(user);
+    const where: Prisma.CompanyWhereInput = { AND: [scope.company] };
 
     if (search) {
       where.OR = [
@@ -33,20 +35,20 @@ export async function GET(request: Request) {
     if (industry) where.industry = { equals: industry, mode: "insensitive" };
     if (source) where.source = { equals: source, mode: "insensitive" };
     if (assignedStaffId) where.assignedStaffId = assignedStaffId;
-    if (clientOnly === "true") where.client = { isNot: null };
-    if (clientOnly === "false") where.client = { is: null };
+    if (clientOnly === "true") where.client = { is: scope.client };
+    if (clientOnly === "false") where.AND = [scope.company, { NOT: { client: { is: scope.client } } }];
 
     const companies = await prisma.company.findMany({
       where,
       orderBy: { updatedAt: "desc" },
       include: {
         assignedStaff: { select: { id: true, name: true, role: true } },
-        client: { select: { id: true, clientCode: true, status: true } },
+        client: { where: scope.client, select: { id: true, clientCode: true, status: true } },
         _count: {
           select: {
             contacts: true,
-            enquiries: true,
-            activities: true,
+            enquiries: { where: scope.enquiry },
+            activities: { where: scope.activity },
           },
         },
       },
@@ -65,14 +67,17 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const parsed = companySchema.parse(body);
-    assertAssignment(user, parsed.assignedStaffId || user.id);
+    await assertScopedAssignment(user, parsed.assignedStaffId || user.id);
     const normalizedName = normalizeCompanyName(parsed.name);
 
+    const scope = await crmReadScopes(user);
     const existing = await prisma.company.findUnique({
       where: { normalizedName },
     });
 
     if (existing) {
+      const visible = await prisma.company.findUnique({ where: { id: existing.id, AND: [scope.company] }, select: { id: true } });
+      if (!visible) return NextResponse.json({ error: "This company name is already in use." }, { status: 409 });
       return NextResponse.json(
         {
           error: `Company "${existing.name}" already exists. Duplicate companies are not allowed.`,

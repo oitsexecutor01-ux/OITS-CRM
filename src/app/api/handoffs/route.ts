@@ -1,3 +1,6 @@
+import { assertLinkedWork, assertScopedAssignment } from "@/lib/work-access";
+import { validateCompanyLinks } from "@/lib/record-links";
+import { crmReadScopes } from "@/lib/org-access";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -6,7 +9,7 @@ import { handoffCreateSchema } from "@/lib/validators";
 import { handleApiError } from "@/lib/api-helpers";
 
 export async function GET(request: Request) {
-  const { errorResponse } = await requireAuth("handoffs:read");
+  const { user, errorResponse } = await requireAuth("handoffs:read");
   if (errorResponse) return errorResponse;
 
   try {
@@ -15,7 +18,8 @@ export async function GET(request: Request) {
     const deliveryOwnerId = searchParams.get("deliveryOwnerId")?.trim() || "";
     const search = searchParams.get("search")?.trim() || "";
 
-    const where: Prisma.DeliveryHandoffWhereInput = {};
+    const scope = await crmReadScopes(user);
+    const where: Prisma.DeliveryHandoffWhereInput = { AND: [scope.handoff] };
     if (deliveryOwnerId) {
       where.deliveryOwnerId = deliveryOwnerId;
     }
@@ -40,10 +44,10 @@ export async function GET(request: Request) {
             id: true,
             name: true,
             city: true,
-            contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] },
+            contacts: { where: { company: scope.company }, orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] },
           },
         },
-        enquiry: { select: { id: true, title: true } },
+        enquiry: { where: scope.enquiry, select: { id: true, title: true } },
         primaryContact: true,
         deliveryOwner: { select: { id: true, name: true, email: true } },
         history: {
@@ -67,8 +71,9 @@ export async function POST(request: Request) {
     const body = await request.json();
     const parsed = handoffCreateSchema.parse(body);
 
+    const scope = await crmReadScopes(user);
     const client = await prisma.client.findUnique({
-      where: { id: parsed.clientId },
+      where: { id: parsed.clientId, AND: [scope.client] },
       include: { company: true },
     });
 
@@ -76,7 +81,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Client not found." }, { status: 404 });
     }
 
+    await assertScopedAssignment(user, parsed.deliveryOwnerId || undefined);
     const handoff = await prisma.$transaction(async (tx) => {
+      await assertLinkedWork(tx, user, { enquiryId: parsed.enquiryId, contactId: parsed.primaryContactId, clientId: client.id });
+      await validateCompanyLinks(tx, { companyId: client.companyId, enquiryId: parsed.enquiryId, contactId: parsed.primaryContactId });
       const created = await tx.deliveryHandoff.create({
         data: {
           clientId: client.id,

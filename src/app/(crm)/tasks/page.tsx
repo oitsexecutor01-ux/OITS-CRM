@@ -5,7 +5,7 @@ import { ClipboardList, Plus, Search } from "lucide-react";
 import { useAuth } from "@/components/AppShell";
 import { Modal } from "@/components/Modal";
 import { StaffTaskDetail } from "@/components/StaffTaskDetail";
-import { isTaskAdmin, TASK_PRIORITIES, TASK_STATUSES } from "@/lib/staff-tasks";
+import { TASK_PRIORITIES, TASK_STATUSES } from "@/lib/staff-tasks";
 import { attendanceDate } from "@/lib/attendance";
 
 interface Task {
@@ -19,12 +19,12 @@ const button = "rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm fo
 const emptyForm = { title: "", description: "", project: "", assigneeId: "", dueDate: "", priority: "NORMAL" };
 export default function TasksPage() {
   const { user } = useAuth();
-  const admin = !!user && isTaskAdmin(user.role);
   const [results, setResults] = useState<Results | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [member, setMember] = useState("");
+  const [view, setView] = useState("");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -41,7 +41,8 @@ export default function TasksPage() {
     try {
       const params = new URLSearchParams({ page: String(page) });
       if (status) params.set("status", status);
-      if (admin && member) params.set("assigneeId", member);
+      if (view) params.set("view", view);
+      if (member) params.set("assigneeId", member);
       if (search) params.set("search", search);
       const response = await fetch(`/api/tasks?${params}`, { cache: "no-store" });
       const json = await response.json();
@@ -49,7 +50,7 @@ export default function TasksPage() {
       if (current === sequence.current) { setResults(json); setError(""); }
     } catch (err) { if (current === sequence.current) { setResults(null); setError(err instanceof Error ? err.message : "Unable to load tasks."); } }
     finally { if (current === sequence.current) setLoading(false); }
-  }, [page, status, admin, member, search]);
+  }, [page, status, member, search, view]);
   useEffect(() => {
     let active = true;
     void Promise.resolve().then(() => { if (active && user) return load(); });
@@ -65,22 +66,24 @@ export default function TasksPage() {
       const json = await response.json();
       if (!response.ok) throw new Error(json.error || "Unable to assign task.");
       setOpen(false); setSelected(json.task.id); setForm(emptyForm);
-      setStatus(""); setMember(""); setQuery(""); setSearch(""); setPage(1);
+      setStatus(""); setView(""); setMember(""); setQuery(""); setSearch(""); setPage(1);
       await load();
     } catch (err) { setFormError(err instanceof Error ? err.message : "Unable to assign task. Refresh the list before retrying."); }
     finally { inFlight.current = false; setSaving(false); }
   };
   const field = (key: keyof typeof form, value: string) => setForm((previous) => ({ ...previous, [key]: value }));
+  const canAssign = !!results?.members.length;
   return <div className="space-y-6">
-    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><ClipboardList className="h-6 w-6 text-indigo-600" />{admin ? "Staff Tasks" : "My Tasks"}</h1><p className="mt-1 text-sm text-slate-500">{admin ? "Assign private work to staff and review their progress under each task." : "View your assigned work and add status updates and work logs."}</p></div>
-      {admin && <button type="button" onClick={() => { setForm(emptyForm); setFormError(""); setOpen(true); }} className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"><Plus className="h-4 w-4" />Assign Task</button>}
+    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><ClipboardList className="h-6 w-6 text-indigo-600" />Staff Tasks</h1><p className="mt-1 text-sm text-slate-500">View your work and track progress in your reporting team.</p></div>
+      {canAssign && <button type="button" onClick={() => { setForm(emptyForm); setFormError(""); setOpen(true); }} className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"><Plus className="h-4 w-4" />Assign Task</button>}
     </div>
     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs"><div className="flex flex-wrap items-end gap-3">
+      <label className="grid min-w-40 gap-1 text-xs font-semibold text-slate-600">View<select value={view} onChange={e => { setView(e.target.value); setPage(1); }} className={control}><option value="">All visible tasks</option><option value="mine">My Tasks</option><option value="assigned">Assigned by Me</option></select></label>
       <label className="grid min-w-40 gap-1 text-xs font-semibold text-slate-600">Status<select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} className={control}><option value="">All statuses</option>{Object.entries(TASK_STATUSES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-      {admin && <label className="grid min-w-40 gap-1 text-xs font-semibold text-slate-600">Assigned staff<select value={member} onChange={(e) => { setMember(e.target.value); setPage(1); }} className={control}><option value="">All staff</option>{results?.members.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>}
+      {canAssign && <label className="grid min-w-40 gap-1 text-xs font-semibold text-slate-600">Assigned staff<select value={member} onChange={(e) => { setMember(e.target.value); setPage(1); }} className={control}><option value="">All staff</option>{results?.members.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>}
       <form className="flex min-w-52 flex-1 gap-2" onSubmit={(e) => { e.preventDefault(); setSearch(query.trim()); setPage(1); }}><input type="search" aria-label="Search tasks" placeholder="Search tasks or project…" value={query} maxLength={200} onChange={(e) => setQuery(e.target.value)} className={control} /><button type="submit" aria-label="Search" className={button}><Search className="h-4 w-4" /></button></form>
       <button type="button" disabled={loading} className={button} onClick={() => void load()}>Refresh</button>
-    </div><p className="mt-3 text-xs text-slate-500">Task details and logs are visible only to the assigned staff member and Founder / Admin.</p></div>
+    </div></div>
     {error && <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{error}<button type="button" onClick={() => void load()} className="ml-3 underline">Retry</button></p>}
     <div className={`grid items-start gap-5 ${selected ? "xl:grid-cols-2" : ""}`}>
       <section className="min-w-0 space-y-3" aria-label="Assigned tasks">
@@ -88,12 +91,12 @@ export default function TasksPage() {
           <div className="flex flex-wrap justify-between gap-2 text-xs font-semibold"><span className={`rounded-full px-2.5 py-1 ${task.status === "COMPLETED" ? "bg-emerald-50 text-emerald-700" : task.status === "BLOCKED" ? "bg-amber-50 text-amber-800" : "bg-indigo-50 text-indigo-700"}`}>{TASK_STATUSES[task.status]}</span><span className="py-1 text-slate-500">{TASK_PRIORITIES[task.priority]} priority</span></div>
           <h2 className="mt-3 break-words font-semibold text-slate-900">{task.title}</h2>{task.project && <p className="mt-1 break-words text-sm text-slate-500">{task.project}</p>}
           <div className="mt-3 flex flex-wrap justify-between gap-2 text-xs text-slate-500"><span>{task.assignee.name}</span><span className={task.dueDate && task.dueDate < attendanceDate() && task.status !== "COMPLETED" ? "font-semibold text-rose-600" : ""}>Due: {task.dueDate || "Not set"}</span></div><p className="mt-3 text-xs font-medium text-indigo-600">{task._count.updates} work updates · Open task →</p>
-        </button>) : !error && <p className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">{admin ? "No tasks found. Assign a task or change the filters." : "No assigned tasks found for these filters."}</p>}
+        </button>) : !error && <p className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">{"No tasks found for these filters."}</p>}
         {results && !loading && <div className="flex items-center justify-between gap-2 text-xs text-slate-500"><span>{results.total} tasks · Page {page} of {Math.max(1, Math.ceil(results.total / results.pageSize))}</span><div className="flex gap-2"><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className={button}>Previous</button><button type="button" disabled={page * results.pageSize >= results.total} onClick={() => setPage(page + 1)} className={button}>Next</button></div></div>}
       </section>
       {selected && <StaffTaskDetail key={selected} id={selected} onClose={() => setSelected(null)} onUpdated={() => void load()} />}
     </div>
-    <Modal open={open && admin} onClose={close} title="Assign Staff Task" subtitle="Only this staff member and Founder / Admin can view the task and its work logs." maxWidth="2xl">
+    <Modal open={open && canAssign} onClose={close} title="Assign Staff Task" maxWidth="2xl">
       <form onSubmit={save} className="space-y-4"><label className="grid gap-1 text-xs font-semibold text-slate-600">Assigned staff *<select value={form.assigneeId} required onChange={(e) => field("assigneeId", e.target.value)} className={control} disabled={saving}><option value="">Choose a member</option>{results?.members.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
         <label className="grid gap-1 text-xs font-semibold text-slate-600">Task title *<input value={form.title} required maxLength={200} onChange={(e) => field("title", e.target.value)} className={control} disabled={saving} /></label>
         <label className="grid gap-1 text-xs font-semibold text-slate-600">Work instructions *<textarea rows={4} value={form.description} required maxLength={10000} onChange={(e) => field("description", e.target.value)} className={control} disabled={saving} /></label>

@@ -1,3 +1,4 @@
+import { companyReadScope } from "@/lib/org-access";
 import { assertLinkedWork } from "@/lib/work-access";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -20,6 +21,7 @@ export async function PATCH(
     await assertLinkedWork(prisma, user, { contactId: id });
     await assertLinkedWork(prisma, user, { companyId: parsed.companyId });
 
+    const company = await companyReadScope(user);
     const contact = await prisma.$transaction(async (tx) => {
       if (parsed.isPrimary) {
         await tx.contact.updateMany({
@@ -29,7 +31,7 @@ export async function PATCH(
       }
 
       return tx.contact.update({
-        where: { id },
+        where: { id, company },
         data: {
           companyId: parsed.companyId,
           name: parsed.name,
@@ -57,12 +59,13 @@ export async function DELETE(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { errorResponse } = await requireAuth("contacts:delete");
+  const { user, errorResponse } = await requireAuth("contacts:delete");
   if (errorResponse) return errorResponse;
 
   try {
     const { id } = await context.params;
-    await prisma.contact.delete({ where: { id } });
+    await assertLinkedWork(prisma, user, { contactId: id });
+    await prisma.contact.delete({ where: { id, company: await companyReadScope(user) } });
     return NextResponse.json({ success: true });
   } catch (error) {
     return handleApiError(error);

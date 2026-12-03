@@ -1,3 +1,4 @@
+import { crmReadScopes } from "@/lib/org-access";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
@@ -5,10 +6,11 @@ import { handleApiError } from "@/lib/api-helpers";
 import { getIstDayRange, getIstMonthRange } from "@/lib/timezone";
 
 export async function GET() {
-  const { errorResponse } = await requireAuth();
+  const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
 
   try {
+    const scope = await crmReadScopes(user);
     const now = new Date();
     const todayIst = getIstDayRange(0);
     const monthIst = getIstMonthRange();
@@ -25,29 +27,32 @@ export async function GET() {
       todaysAppointmentsCount,
       winsThisMonthCount,
     ] = await Promise.all([
-      prisma.company.count(),
-      prisma.contact.count(),
-      prisma.lead.count({ where: { status: { not: "CONVERTED" } } }),
-      prisma.client.count(),
+      prisma.company.count({ where: scope.company }),
+      prisma.contact.count({ where: { company: scope.company } }),
+      prisma.lead.count({ where: { status: { not: "CONVERTED" }, ...scope.lead } }),
+      prisma.client.count({ where: scope.client }),
       prisma.enquiry.findMany({
+        where: scope.enquiry,
         select: {
           stage: true,
           quotedAmount: true,
         },
       }),
       prisma.activity.findMany({
+        where: scope.activity,
         take: 10,
         orderBy: { occurredAt: "desc" },
         include: {
           staff: { select: { id: true, name: true, role: true } },
           company: { select: { id: true, name: true } },
-          enquiry: { select: { id: true, title: true } },
-          lead: { select: { id: true, companyName: true } },
-          client: { select: { id: true, clientCode: true } },
+          enquiry: { where: scope.enquiry, select: { id: true, title: true } },
+          lead: { where: scope.lead, select: { id: true, companyName: true } },
+          client: { where: scope.client, select: { id: true, clientCode: true } },
         },
       }),
       prisma.enquiry.count({
         where: {
+          ...scope.enquiry,
           stage: "WON",
           client: null,
           handoffs: { none: {} },
@@ -55,18 +60,21 @@ export async function GET() {
       }),
       prisma.followUp.count({
         where: {
+          ...scope.followUp,
           dueAt: { lt: now },
           status: { in: ["PENDING", "SNOOZED"] },
         },
       }),
       prisma.appointment.count({
         where: {
+          ...scope.appointment,
           startsAt: { gte: todayIst.start, lte: todayIst.end },
           status: "SCHEDULED",
         },
       }),
       prisma.enquiry.count({
         where: {
+          ...scope.enquiry,
           stage: "WON",
           updatedAt: { gte: monthIst.start, lte: monthIst.end },
         },

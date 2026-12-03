@@ -1,3 +1,4 @@
+import { crmReadScopes } from "@/lib/org-access";
 import { assertLinkedWork } from "@/lib/work-access";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -17,7 +18,8 @@ export async function PATCH(
     const body = await request.json();
     const parsed = quotationPatchSchema.parse(body);
 
-    const existing = await prisma.quotation.findUnique({ where: { id } });
+    const where = { id, AND: [(await crmReadScopes(user)).quotation] };
+    const existing = await prisma.quotation.findUnique({ where });
     if (!existing) {
       return NextResponse.json({ error: "Quotation not found." }, { status: 404 });
     }
@@ -43,7 +45,7 @@ export async function PATCH(
       }
 
       const q = await tx.quotation.update({
-        where: { id },
+        where,
         data,
         include: {
           company: { select: { id: true, name: true } },
@@ -82,9 +84,10 @@ export async function DELETE(
 
   try {
     const { id } = await context.params;
-    const existing = await prisma.quotation.findUniqueOrThrow({ where: { id } });
+    const where = { id, AND: [(await crmReadScopes(user)).quotation] };
+    const existing = await prisma.quotation.findUniqueOrThrow({ where });
     await assertLinkedWork(prisma, user, { enquiryId: existing.enquiryId });
-    await prisma.quotation.delete({ where: { id } });
+    await prisma.quotation.delete({ where });
     return NextResponse.json({ success: true });
   } catch (error) {
     return handleApiError(error);

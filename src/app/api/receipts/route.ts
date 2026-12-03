@@ -1,3 +1,5 @@
+import { crmReadScopes } from "@/lib/org-access";
+import { assertLinkedWork } from "@/lib/work-access";
 import { validateCompanyLinks } from "@/lib/record-links";
 import { createRecordReference } from "@/lib/record-reference";
 import { NextResponse } from "next/server";
@@ -7,16 +9,18 @@ import { receiptSchema } from "@/lib/validators";
 import { handleApiError } from "@/lib/api-helpers";
 
 export async function GET() {
-  const { errorResponse } = await requireAuth("receipts:read");
+  const { user, errorResponse } = await requireAuth("receipts:read");
   if (errorResponse) return errorResponse;
 
   try {
+    const scope = await crmReadScopes(user);
     const receipts = await prisma.receipt.findMany({
+      where: scope.receipt,
       orderBy: { receivedAt: "desc" },
       include: {
         company: { select: { id: true, name: true } },
-        enquiry: { select: { id: true, title: true } },
-        quotation: { select: { id: true, quoteRef: true } },
+        enquiry: { where: scope.enquiry, select: { id: true, title: true } },
+        quotation: { where: scope.quotation, select: { id: true, quoteRef: true } },
         recordedBy: { select: { id: true, name: true } },
       },
     });
@@ -40,6 +44,7 @@ export async function POST(request: Request) {
         : createRecordReference(`RCPT-${new Date().getFullYear()}`);
 
     const receipt = await prisma.$transaction(async (tx) => {
+      await assertLinkedWork(tx, user, parsed);
       await validateCompanyLinks(tx, parsed);
       const created = await tx.receipt.create({
         data: {

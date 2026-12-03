@@ -10,6 +10,8 @@ datasource db {
 model GoogleSheetConnection {
   id             String   @id @default(cuid())
   spreadsheetId  String   @unique
+  ownerId        String?  @unique
+  owner          User?    @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   title          String   @default("Google Sheets")
   enabled        Boolean  @default(true)
   lastSyncedAt   DateTime?
@@ -56,6 +58,25 @@ model GoogleSheetCrmLink {
 
   @@unique([categoryId, recordId])
   @@index([companyId])
+}
+
+enum OrgRole {
+  FOUNDER
+  CEO
+  DIRECTOR
+  GENERAL_MANAGER
+  HR
+  MANAGER
+  EXECUTIVE
+  ASSISTANT_EXECUTIVE
+  TEAM_MEMBER
+}
+
+enum Department {
+  MARKETING
+  ACCOUNTS
+  PRODUCTION
+  ID
 }
 
 enum UserRole {
@@ -177,7 +198,16 @@ model User {
   email        String   @unique
   passwordHash String
   role         UserRole @default(SALES_STAFF)
+  orgRole      OrgRole?
+  department   Department?
+  division     String?
+  reportsToId  String?
+  reportsTo    User? @relation("ReportingLine", fields: [reportsToId], references: [id], onDelete: Restrict)
+  directReports User[] @relation("ReportingLine")
+  assignedSheet GoogleSheetConnection?
+  privateSheetCompanies Company[] @relation("PrivateSheetCompany")
   isActive     Boolean  @default(true)
+  archivedAt   DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -208,6 +238,8 @@ model User {
   assignedTasks     StaffTask[] @relation("StaffTaskAssignee")
   createdTasks      StaffTask[] @relation("StaffTaskCreator")
   taskUpdates       TaskUpdate[]
+
+  @@index([reportsToId])
 }
 
 model StaffTask {
@@ -293,6 +325,8 @@ model Company {
   id              String   @id @default(cuid())
   name            String
   normalizedName  String   @unique
+  sheetOwnerId    String?
+  sheetOwner      User? @relation("PrivateSheetCompany", fields: [sheetOwnerId], references: [id], onDelete: Restrict)
   industry        String?
   city            String?
   address         String?
@@ -329,6 +363,7 @@ model Company {
   @@index([name])
   @@index([city])
   @@index([industry])
+  @@index([sheetOwnerId])
   @@index([assignedStaffId])
 }
 

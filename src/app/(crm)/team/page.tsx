@@ -1,432 +1,148 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Pencil, Plus, ShieldCheck, Trash2, UserCheck, UserX } from "lucide-react";
-import type { UserRole } from "@prisma/client";
+import type { Department, OrgRole, UserRole } from "@prisma/client";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { useAuth } from "@/components/AppShell";
+import { creatableRoles, DEPARTMENT_DIVISIONS, DEPARTMENT_LABELS, ORG_LABELS, ORG_ROLES } from "@/lib/organization";
 import { ROLE_LABELS } from "@/lib/rbac";
-import { formatDate } from "@/lib/utils";
 
-interface TeamUser {
-  id: string;
-  name: string;
-  email: string;
-  role: UserRole;
-  isActive: boolean;
-  createdAt: string;
-}
+type Member = { id: string; name: string; email: string; role: UserRole; orgRole: OrgRole | null; department: Department | null; division: string | null; reportsToId: string | null; reportsTo: { name: string } | null; isActive: boolean };
+const field = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
+const action = "rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
+const empty = { name: "", email: "", password: "", orgRole: "" as OrgRole | "", department: "" as Department | "", reportsToId: "", division: "", legacyRole: "" as UserRole | "" };
 
 export default function TeamPage() {
-  const { user: currentUser } = useAuth();
-  const [users, setUsers] = useState<TeamUser[]>([]);
+  const { user } = useAuth();
+  const [members, setMembers] = useState<Member[]>([]);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [formError, setFormError] = useState("");
+  const [deleting, setDeleting] = useState<Member | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+  const [editing, setEditing] = useState<Member | null>(null);
+  const [form, setForm] = useState(empty);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editingUser, setEditingUser] = useState<TeamUser | null>(null);
-  const [deletingUser, setDeletingUser] = useState<TeamUser | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [role, setRole] = useState<UserRole>("SALES_STAFF");
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-
-  const loadUsers = useCallback(async () => {
-    try {
-      const res = await fetch("/api/users");
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to load team.");
-      setUsers(json.users);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load team.");
-    } finally {
-      setLoading(false);
-    }
+  const roles = user ? creatableRoles(user) : [];
+  const founder = user?.role === "FOUNDER_ADMIN" && (!user.orgRole || user.orgRole === "FOUNDER");
+  const converting = !!editing && !editing.orgRole && founder;
+  const chosenRoles = converting ? ORG_ROLES : roles;
+  const parentDepartment = converting ? members.find(member => member.id === form.reportsToId)?.department : user?.department;
+  const divisions = form.orgRole === "EXECUTIVE" && parentDepartment ? DEPARTMENT_DIVISIONS[parentDepartment] : undefined;
+  const load = useCallback(async () => {
+    const response = await fetch("/api/users", { cache: "no-store" });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Unable to load your team.");
+    setMembers(data.users);
+    setLoading(false);
   }, []);
+  useEffect(() => { if (user) void Promise.resolve().then(load).catch(err => setError(err.message)); }, [user, load]);
 
-  useEffect(() => {
-    void Promise.resolve().then(() => loadUsers());
-  }, [loadUsers]);
-
-  const openCreateModal = () => {
-    setEditingUser(null);
-    setName("");
-    setEmail("");
-    setPassword("");
-    setRole("SALES_STAFF");
-    setFormError(null);
-    setModalOpen(true);
-  };
-
-  const openEditModal = (target: TeamUser) => {
-    setEditingUser(target);
-    setName(target.name);
-    setEmail(target.email);
-    setPassword("");
-    setRole(target.role);
-    setFormError(null);
-    setModalOpen(true);
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitting(true);
-    setFormError(null);
-    try {
-      const isEdit = Boolean(editingUser);
-      const url = editingUser ? `/api/users/${editingUser.id}` : "/api/users";
-      const method = isEdit ? "PATCH" : "POST";
-      const payload = isEdit
-        ? {
-            name,
-            email,
-            ...(editingUser?.id !== currentUser?.id ? { role } : {}),
-            ...(password ? { password } : {}),
-          }
-        : { name, email, password, role };
-
-      const res = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setFormError(
-          json.error || (isEdit ? "Failed to update user." : "Failed to create user.")
-        );
-        return;
-      }
-      setModalOpen(false);
-      setEditingUser(null);
-      setName("");
-      setEmail("");
-      setPassword("");
-      setRole("SALES_STAFF");
-      loadUsers();
-    } catch {
-      setFormError("Network error.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!deletingUser) return;
-    setDeleting(true);
-    setDeleteError(null);
-    try {
-      const res = await fetch(`/api/users/${deletingUser.id}`, {
-        method: "DELETE",
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setDeleteError(json.error || "Failed to delete user.");
-        return;
-      }
-      setDeletingUser(null);
-      loadUsers();
-    } catch {
-      setDeleteError("Network error.");
-    } finally {
-      setDeleting(false);
-    }
-  };
-
-  const toggleActive = async (target: TeamUser) => {
-    const res = await fetch(`/api/users/${target.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isActive: !target.isActive }),
-    });
-    if (res.ok) loadUsers();
-  };
-
-  const updateRole = async (target: TeamUser, newRole: UserRole) => {
-    const res = await fetch(`/api/users/${target.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ role: newRole }),
-    });
-    if (res.ok) loadUsers();
-  };
-
-  if (currentUser && currentUser.role !== "FOUNDER_ADMIN") {
-    return (
-      <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-800">
-        Only Founder / Admin users can manage team roles and accounts.
-      </div>
-    );
+  function start(member?: Member) {
+    setEditing(member || null);
+    setForm(member ? { ...empty, name: member.name, email: member.email, legacyRole: member.role } : { ...empty, orgRole: roles[0] || "" });
+    setFormError("");
+    setOpen(true);
   }
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Team & Role Permissions</h1>
-          <p className="text-sm text-slate-500">
-            Manage OITS CRM staff accounts and enforce role-based access control.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 transition"
-        >
-          <Plus className="h-4 w-4" />
-          Add Team Member
-        </button>
-      </div>
+  async function save(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setFormError("");
+    const response = await fetch(editing ? `/api/users/${editing.id}` : "/api/users", {
+      method: editing ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: form.name, email: form.email, password: form.password || undefined, orgRole: form.orgRole || undefined,
+        department: form.department || undefined, division: form.division || undefined,
+        ...(converting && !form.orgRole && form.legacyRole ? { role: form.legacyRole } : {}), ...(converting && form.orgRole ? { reportsToId: form.reportsToId || null } : {}),
+      }),
+    }).then(async res => ({ ok: res.ok, data: await res.json() })).catch(() => ({ ok: false, data: { error: "Unable to save this account." } }));
+    setBusy(false);
+    if (!response.ok) { setFormError(response.data.error); return; }
+    setOpen(false);
+    await load().catch(err => setError(err.message));
+  }
 
-      {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          {error}
-        </div>
-      )}
+  async function toggle(member: Member) {
+    try {
+      const res = await fetch(`/api/users/${member.id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ isActive: !member.isActive }),
+      });
+      if (!res.ok) throw new Error((await res.json()).error || "Unable to update this account.");
+      setError("");
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : "Unable to update this account."); }
+  }
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
-              <tr>
-                <th className="px-5 py-3.5">Member</th>
-                <th className="px-5 py-3.5">Role</th>
-                <th className="px-5 py-3.5">Status</th>
-                <th className="px-5 py-3.5">Joined</th>
-                <th className="px-5 py-3.5 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loading ? (
-                <tr>
-                  <td colSpan={5} className="px-5 py-8 text-center text-slate-400">
-                    Loading team members...
-                  </td>
-                </tr>
-              ) : (
-                users.map((u) => (
-                  <tr key={u.id} className="hover:bg-slate-50/70">
-                    <td className="px-5 py-3.5">
-                      <div className="font-semibold text-slate-900">{u.name}</div>
-                      <div className="text-xs text-slate-500">{u.email}</div>
-                    </td>
-                    <td className="px-5 py-3.5">
-                      <select
-                        value={u.role}
-                        onChange={(e) => updateRole(u, e.target.value as UserRole)}
-                        disabled={u.id === currentUser?.id}
-                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none disabled:opacity-60"
-                      >
-                        {Object.entries(ROLE_LABELS).map(([k, label]) => (
-                          <option key={k} value={k}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="px-5 py-3.5">
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                          u.isActive
-                            ? "bg-emerald-50 text-emerald-700"
-                            : "bg-slate-100 text-slate-500"
-                        }`}
-                      >
-                        {u.isActive ? (
-                          <UserCheck className="h-3 w-3" />
-                        ) : (
-                          <UserX className="h-3 w-3" />
-                        )}
-                        {u.isActive ? "Active" : "Inactive"}
-                      </span>
-                    </td>
-                    <td className="px-5 py-3.5 text-xs text-slate-500">
-                      {formatDate(u.createdAt)}
-                    </td>
-                    <td className="px-5 py-3.5 text-right">
-                      <div className="inline-flex items-center justify-end gap-1.5">
-                        {u.id !== currentUser?.id && (
-                          <button
-                            type="button"
-                            onClick={() => toggleActive(u)}
-                            className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 transition"
-                          >
-                            {u.isActive ? "Deactivate" : "Activate"}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(u)}
-                          title="Edit member"
-                          aria-label={`Edit ${u.name}`}
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition"
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                        {u.id !== currentUser?.id && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDeleteError(null);
-                              setDeletingUser(u);
-                            }}
-                            title="Delete member"
-                            aria-label={`Delete ${u.name}`}
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+  async function remove() {
+    if (!deleting) return;
+    setBusy(true);
+    setDeleteError("");
+    setNotice("");
+    setError("");
+    try {
+      const response = await fetch(`/api/users/${deleting.id}`, { method: "DELETE" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Unable to delete this account.");
+      setMembers(current => current.filter(member => member.id !== deleting.id));
+      setNotice(result.archived
+        ? `${deleting.name}'s account was archived. Linked records were kept.`
+        : `${deleting.name}'s account was deleted.`);
+      setDeleting(null);
+      await load().catch(err => setError(err.message));
+    } catch (err) { setDeleteError(err instanceof Error ? err.message : "Unable to delete this account."); }
+    finally { setBusy(false); }
+  }
 
-      <Modal
-        open={modalOpen}
-        onClose={() => {
-          setModalOpen(false);
-          setEditingUser(null);
-        }}
-        title={editingUser ? "Edit Team Member" : "Add Team Member"}
-        subtitle={
-          editingUser
-            ? "Update staff account details, role, or password."
-            : "Create a new CRM staff login with role permissions."
-        }
-      >
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Full Name</label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-              required
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Email</label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-              required
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              {editingUser ? "New Password (leave blank to keep current)" : "Temporary Password"}
-            </label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              minLength={6}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-              required={!editingUser}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Role</label>
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value as UserRole)}
-              disabled={editingUser?.id === currentUser?.id}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none disabled:bg-slate-50 disabled:opacity-60"
-            >
-              {Object.entries(ROLE_LABELS).map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {formError && <p className="text-xs font-medium text-rose-600">{formError}</p>}
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => {
-                setModalOpen(false);
-                setEditingUser(null);
-              }}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-            >
-              <ShieldCheck className="h-4 w-4" />
-              {submitting
-                ? editingUser
-                  ? "Saving..."
-                  : "Creating..."
-                : editingUser
-                  ? "Save Changes"
-                  : "Create User"}
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      <Modal
-        open={Boolean(deletingUser)}
-        onClose={() => {
-          if (!deleting) {
-            setDeletingUser(null);
-            setDeleteError(null);
-          }
-        }}
-        title="Delete Team Member"
-        subtitle="This action permanently removes the staff account."
-      >
-        <div className="space-y-4">
-          <p className="text-sm text-slate-600">
-            Are you sure you want to delete{" "}
-            <span className="font-semibold text-slate-900">{deletingUser?.name}</span> (
-            {deletingUser?.email})?
-          </p>
-          {deleteError && <p className="text-xs font-medium text-rose-600">{deleteError}</p>}
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              disabled={deleting}
-              onClick={() => {
-                setDeletingUser(null);
-                setDeleteError(null);
-              }}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={deleting}
-              onClick={handleDelete}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
-            >
-              <Trash2 className="h-4 w-4" />
-              {deleting ? "Deleting..." : "Delete Member"}
-            </button>
-          </div>
-        </div>
-      </Modal>
+  return <div className="space-y-5">
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <h1 className="text-2xl font-bold text-slate-900">Team & Roles</h1>
+      {roles.length > 0 && <button className={`${action} inline-flex items-center gap-2`} onClick={() => start()}><Plus size={16} /> Add Team Member</button>}
+    </header>
+    {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+    {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+    <div className="overflow-x-auto rounded-xl border bg-white">
+      <table className="w-full whitespace-nowrap text-left text-sm">
+        <thead className="bg-slate-50 text-slate-600"><tr>{["Name", "Role", "Department", "Reports To", "Status", "Actions"].map(label => <th key={label} className="p-3">{label}</th>)}</tr></thead>
+        <tbody>{loading && !error && <tr><td colSpan={6} className="p-4 text-slate-500">Loading team members…</td></tr>}{members.map(member => {
+          const canEdit = founder || member.reportsToId === user?.id;
+          return <tr key={member.id} className="border-t">
+            <td className="p-3 font-medium">{member.name}<div className="text-xs font-normal text-slate-500">{member.email}</div></td>
+            <td className="p-3">{member.orgRole ? ORG_LABELS[member.orgRole] : ROLE_LABELS[member.role]}</td>
+            <td className="p-3">{member.department ? DEPARTMENT_LABELS[member.department] : "—"}{member.division && <div className="text-xs text-slate-500">{member.division}</div>}</td>
+            <td className="p-3">{member.reportsTo?.name || "—"}</td>
+            <td className="p-3">{member.isActive ? "Active" : "Inactive"}</td>
+            <td className="space-x-3 p-3">{canEdit && <button aria-label={`Edit ${member.name}`} className="text-indigo-700" onClick={() => start(member)}><Pencil size={16} /></button>}{canEdit && member.id !== user?.id && <button className="text-slate-600 underline" onClick={() => void toggle(member)}>{member.isActive ? "Deactivate" : "Activate"}</button>}{founder && member.id !== user?.id && <button aria-label={`Delete ${member.name}`} className="text-rose-600" onClick={() => { setDeleteError(""); setDeleting(member); }}><Trash2 size={16} /></button>}</td>
+          </tr>;
+        })}</tbody>
+      </table>
     </div>
-  );
+    <Modal open={open} onClose={() => setOpen(false)} title={editing ? "Edit account" : "Add team member"}>
+      <form onSubmit={save} className="space-y-4">
+        <label className="grid gap-1 text-sm">Name<input className={field} required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
+        <label className="grid gap-1 text-sm">Email<input className={field} required type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} /></label>
+        <label className="grid gap-1 text-sm">{editing ? "New password (optional)" : "Password"}<input className={field} required={!editing} minLength={6} type="password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} /></label>
+        {(!editing || converting) && <label className="grid gap-1 text-sm">Role<select className={field} required={!editing} value={form.orgRole} onChange={e => setForm({ ...form, orgRole: e.target.value as OrgRole, department: "", reportsToId: "", division: "" })}><option value="">{converting ? "Keep existing role" : "Choose a role"}</option>{chosenRoles.map(role => <option key={role} value={role}>{ORG_LABELS[role]}</option>)}</select></label>}
+        {converting && !form.orgRole && editing?.id !== user?.id && <label className="grid gap-1 text-sm">Current CRM role<select className={field} value={form.legacyRole} onChange={e => setForm({ ...form, legacyRole: e.target.value as UserRole })}>{Object.entries(ROLE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>}
+        {form.orgRole === "MANAGER" && <label className="grid gap-1 text-sm">Department<select required className={field} value={form.department} onChange={e => setForm({ ...form, department: e.target.value as Department })}><option value="">Choose a department</option>{Object.entries(DEPARTMENT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>}
+        {!editing && form.orgRole && !["FOUNDER", "CEO", "DIRECTOR"].includes(form.orgRole) && <p className="text-sm text-slate-600">Reports to {user?.name}</p>}
+        {converting && form.orgRole && !["FOUNDER", "CEO", "DIRECTOR"].includes(form.orgRole) && <label className="grid gap-1 text-sm">Reports To<select required className={field} value={form.reportsToId} onChange={e => setForm({ ...form, reportsToId: e.target.value, division: "" })}><option value="">Choose a reporting person</option>{members.filter(member => member.isActive && member.id !== editing?.id).map(member => <option key={member.id} value={member.id}>{member.name} · {member.orgRole ? ORG_LABELS[member.orgRole] : ROLE_LABELS[member.role]}</option>)}</select></label>}
+        {divisions && <label className="grid gap-1 text-sm">Division<select className={field} value={form.division} onChange={e => setForm({ ...form, division: e.target.value })}><option value="">Whole department</option>{divisions.map(division => <option key={division}>{division}</option>)}</select></label>}
+        {formError && <p role="alert" className="text-sm text-red-700">{formError}</p>}
+        <button className={action} disabled={busy}>{busy ? "Saving…" : "Save account"}</button>
+      </form>
+    </Modal>
+    <Modal open={!!deleting} onClose={() => { if (!busy) setDeleting(null); }} title="Delete account">
+      <p className="text-sm text-slate-700">Remove {deleting?.name} from Team &amp; Roles? Accounts with linked records are archived and lose sign-in access. Accounts with no linked records are permanently deleted.</p>
+      {deleteError && <p role="alert" className="mt-3 text-sm text-red-700">{deleteError}</p>}
+      <div className="mt-4 flex justify-end gap-3">
+        <button className={field + " w-auto"} disabled={busy} onClick={() => setDeleting(null)}>Cancel</button>
+        <button className="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={busy} onClick={() => void remove()}>{busy ? "Deleting…" : "Delete account"}</button>
+      </div>
+    </Modal>
+  </div>;
 }

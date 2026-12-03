@@ -25,7 +25,8 @@ import {
   Bot,
   PlugZap,
 } from "lucide-react";
-import type { UserRole } from "@prisma/client";
+import type { Department, OrgRole, UserRole } from "@prisma/client";
+import { ORG_LABELS } from "@/lib/organization";
 import { ROLE_LABELS } from "@/lib/rbac";
 import { cn } from "@/lib/utils";
 import {
@@ -39,6 +40,9 @@ export interface AuthUser {
   name: string;
   email: string;
   role: UserRole;
+  orgRole?: OrgRole | null;
+  department?: Department | null;
+  reportsToId?: string | null;
 }
 
 const AuthContext = createContext<{
@@ -116,12 +120,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const navItems = [
     ...NAV_ITEMS,
+    { href: "/sheet-categories", label: "My Sheets", icon: FileSpreadsheet },
+    { href: "/team", label: "Team & Roles", icon: ShieldCheck },
     ...(user?.role === "FOUNDER_ADMIN"
       ? [
           { href: "/client-map", label: "Client Map", icon: MapPinned },
-          { href: "/sheet-categories", label: "Sheet Categories", icon: FileSpreadsheet },
           { href: "/oculix", label: "Oculix AI Pending", icon: Bot },
-          { href: "/team", label: "Team & Roles", icon: ShieldCheck },
         ]
       : []),
   ];
@@ -182,7 +186,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="truncate text-sm font-semibold text-white">{user.name}</div>
               <div className="truncate text-xs text-slate-400">{user.email}</div>
               <div className="mt-1.5 inline-flex items-center rounded-md bg-indigo-500/20 px-2 py-0.5 text-[11px] font-medium text-indigo-300">
-                {ROLE_LABELS[user.role]}
+                {(user.orgRole ? ORG_LABELS[user.orgRole] : ROLE_LABELS[user.role])}
               </div>
             </div>
             <button
@@ -233,7 +237,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
             <div className="text-sm font-bold text-slate-900">OITS CRM</div>
             <div className="text-xs font-medium text-slate-500">
-              {user ? ROLE_LABELS[user.role] : ""}
+              {user ? (user.orgRole ? ORG_LABELS[user.orgRole] : ROLE_LABELS[user.role]) : ""}
             </div>
           </header>
 

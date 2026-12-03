@@ -1,11 +1,12 @@
-import { assertWorkOwner, assertAssignment } from "@/lib/work-access";
+import { crmReadScopes } from "@/lib/org-access";
+import { assertWorkOwner, assertScopedAssignment } from "@/lib/work-access";
 import { validateCompanyLinks } from "@/lib/record-links";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { enquirySchema } from "@/lib/validators";
-import { handleApiError } from "@/lib/api-helpers";
+import { ApiError, handleApiError } from "@/lib/api-helpers";
 
 const patchEnquirySchema = enquirySchema.partial().extend({
   stage: z
@@ -17,26 +18,28 @@ export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { errorResponse } = await requireAuth("enquiries:read");
+  const { user, errorResponse } = await requireAuth("enquiries:read");
   if (errorResponse) return errorResponse;
 
   try {
     const { id } = await context.params;
+    const scope = await crmReadScopes(user);
     const enquiry = await prisma.enquiry.findUnique({
-      where: { id },
+      where: { id, AND: [scope.enquiry] },
       include: {
         company: {
           include: {
-            contacts: true,
-            client: { select: { id: true, clientCode: true, status: true } },
+            contacts: { where: { company: scope.company } },
+            client: { where: scope.client, select: { id: true, clientCode: true, status: true } },
           },
         },
         contact: true,
         owner: { select: { id: true, name: true, email: true, role: true } },
-        client: { select: { id: true, clientCode: true, convertedAt: true } },
-        handoffs: { take: 1, orderBy: { createdAt: "asc" }, select: { client: { select: { id: true, clientCode: true, convertedAt: true } } } },
-        sourceLead: { select: { id: true, source: true, contactName: true } },
+        client: { where: scope.client, select: { id: true, clientCode: true, convertedAt: true } },
+        handoffs: { where: { AND: [scope.handoff, { client: scope.client }] }, take: 1, orderBy: { createdAt: "asc" }, select: { client: { select: { id: true, clientCode: true, convertedAt: true } } } },
+        sourceLead: { where: scope.lead, select: { id: true, source: true, contactName: true } },
         activities: {
+          where: scope.activity,
           orderBy: { occurredAt: "desc" },
           include: {
             staff: { select: { id: true, name: true, role: true } },
@@ -70,15 +73,21 @@ export async function PATCH(
     const body = await request.json();
     const parsed = patchEnquirySchema.parse(body);
 
-    const existing = await prisma.enquiry.findUnique({ where: { id } });
+    const scope = await crmReadScopes(user);
+    const where = { id, AND: [scope.enquiry] };
+    const existing = await prisma.enquiry.findUnique({ where });
     if (!existing) {
       return NextResponse.json({ error: "Enquiry not found." }, { status: 404 });
     }
 
     assertWorkOwner(user, existing.ownerId);
-    assertAssignment(user, parsed.ownerId, existing.ownerId);
+    await assertScopedAssignment(user, parsed.ownerId, existing.ownerId);
 
     const updated = await prisma.$transaction(async (tx) => {
+      if (parsed.companyId && parsed.companyId !== existing.companyId) {
+        const company = await tx.company.findUnique({ where: { id: parsed.companyId, AND: [scope.company] }, select: { id: true } });
+        if (!company) throw new ApiError("Company not found.", 404);
+      }
       await validateCompanyLinks(tx, {
         companyId: parsed.companyId ?? existing.companyId,
         contactId: parsed.contactId === undefined ? existing.contactId : parsed.contactId,
@@ -102,7 +111,7 @@ export async function PATCH(
       if (parsed.ownerId !== undefined) data.ownerId = parsed.ownerId || null;
 
       const enquiry = await tx.enquiry.update({
-        where: { id },
+        where: { ...where, ownerId: existing.ownerId },
         data,
         include: {
           company: {
@@ -110,13 +119,13 @@ export async function PATCH(
               id: true,
               name: true,
               city: true,
-              client: { select: { id: true, clientCode: true } },
+              client: { where: scope.client, select: { id: true, clientCode: true } },
             },
           },
           contact: { select: { id: true, name: true } },
           owner: { select: { id: true, name: true, role: true } },
-          client: { select: { id: true, clientCode: true } },
-          _count: { select: { activities: true } },
+          client: { where: scope.client, select: { id: true, clientCode: true } },
+          _count: { select: { activities: { where: scope.activity } } },
         },
       });
 
@@ -152,12 +161,12 @@ export async function DELETE(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { errorResponse } = await requireAuth("enquiries:delete");
+  const { user, errorResponse } = await requireAuth("enquiries:delete");
   if (errorResponse) return errorResponse;
 
   try {
     const { id } = await context.params;
-    await prisma.enquiry.delete({ where: { id } });
+    await prisma.enquiry.delete({ where: { id, AND: [(await crmReadScopes(user)).enquiry] } });
     return NextResponse.json({ success: true });
   } catch (error) {
     return handleApiError(error);

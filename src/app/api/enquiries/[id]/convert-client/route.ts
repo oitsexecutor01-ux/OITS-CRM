@@ -1,3 +1,5 @@
+import { crmReadScopes } from "@/lib/org-access";
+import { assertScopedAssignment, assertWorkOwner } from "@/lib/work-access";
 import { validateCompanyLinks } from "@/lib/record-links";
 import { createRecordReference } from "@/lib/record-reference";
 import { Prisma } from "@prisma/client";
@@ -19,9 +21,10 @@ export async function POST(
     const body = await request.json();
     const parsed = convertToClientSchema.parse(body);
 
+    const scope = await crmReadScopes(user);
     const result = await prisma.$transaction(async (tx) => {
       const enquiry = await tx.enquiry.findUnique({
-        where: { id },
+        where: { id, AND: [scope.enquiry] },
         include: {
           company: {
             include: {
@@ -30,6 +33,7 @@ export async function POST(
             },
           },
           quotations: {
+            where: scope.quotation,
             orderBy: { createdAt: "desc" },
           },
           client: true,
@@ -38,6 +42,7 @@ export async function POST(
       });
 
       if (!enquiry) throw new ApiError("Enquiry not found.", 404);
+      assertWorkOwner(user, enquiry.ownerId);
       if (enquiry.stage !== "WON") throw new ApiError("Only WON enquiries can be converted.");
       if (enquiry.client || enquiry.handoffs.length > 0) {
         throw new ApiError("This enquiry has already been converted to a client.", 409);
@@ -61,7 +66,7 @@ export async function POST(
           throw new Error("EXISTING_CLIENT_REQUIRED");
         }
         targetClient = await tx.client.findUnique({
-          where: { id: parsed.existingClientId },
+          where: { id: parsed.existingClientId, AND: [scope.client] },
         });
         if (!targetClient) {
           throw new Error("EXISTING_CLIENT_NOT_FOUND");
@@ -91,7 +96,8 @@ export async function POST(
         });
       } else {
         if (enquiry.company.client) {
-          const existingCompanyClient = enquiry.company.client;
+          const existingCompanyClient = await tx.client.findUnique({ where: { id: enquiry.company.client.id, AND: [scope.client] } });
+          if (!existingCompanyClient) throw new ApiError("This company is already registered as a client.", 409);
           const mergedNotes = [
             existingCompanyClient.preservedNotes,
             `--- Converted Enquiry: ${enquiry.title} (${enquiry.service}) ---`,
@@ -140,6 +146,8 @@ export async function POST(
           });
         }
       }
+
+      await assertScopedAssignment(user, parsed.deliveryOwnerId || undefined, user.id, tx);
 
       // Create Delivery Handoff linked to original company, enquiry, and client
       const handoff = await tx.deliveryHandoff.create({

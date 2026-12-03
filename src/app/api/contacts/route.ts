@@ -1,3 +1,4 @@
+import { companyReadScope } from "@/lib/org-access";
 import { assertLinkedWork } from "@/lib/work-access";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
@@ -7,7 +8,7 @@ import { contactSchema } from "@/lib/validators";
 import { handleApiError } from "@/lib/api-helpers";
 
 export async function GET(request: Request) {
-  const { errorResponse } = await requireAuth("contacts:read");
+  const { user, errorResponse } = await requireAuth("contacts:read");
   if (errorResponse) return errorResponse;
 
   try {
@@ -17,7 +18,7 @@ export async function GET(request: Request) {
     const preferredChannel = searchParams.get("preferredChannel")?.trim() || "";
     const consentStatus = searchParams.get("consentStatus")?.trim() || "";
 
-    const where: Prisma.ContactWhereInput = {};
+    const where: Prisma.ContactWhereInput = { company: await companyReadScope(user) };
     if (companyId) where.companyId = companyId;
     if (preferredChannel) {
       where.preferredChannel = preferredChannel as Prisma.EnumPreferredChannelFilter;

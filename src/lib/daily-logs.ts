@@ -1,5 +1,4 @@
 import { z } from "zod";
-import type { UserRole } from "@prisma/client";
 
 export const DAILY_LOG_STATUSES = {
   IN_PROGRESS: "In progress",
@@ -25,7 +24,3 @@ export const dailyLogSchema = z.object({
 }).strict();
 
 export const updateDailyLogSchema = dailyLogSchema.extend({ version: z.number().int().positive() });
-
-export function canManageDailyLog(role: UserRole, userId: string, authorId: string) {
-  return userId === authorId || role === "FOUNDER_ADMIN" || role === "SALES_MANAGER";
-}

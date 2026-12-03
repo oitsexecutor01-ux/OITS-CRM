@@ -1,3 +1,4 @@
+import { crmReadScopes } from "@/lib/org-access";
 import { assertWorkOwner } from "@/lib/work-access";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -18,7 +19,9 @@ export async function PATCH(
     const body = await request.json();
     const parsed = appointmentPatchSchema.parse(body);
 
-    const existing = await prisma.appointment.findUnique({ where: { id } });
+    const scope = await crmReadScopes(user);
+    const where = { id, AND: [scope.appointment] };
+    const existing = await prisma.appointment.findUnique({ where });
     if (!existing) {
       return NextResponse.json({ error: "Appointment not found." }, { status: 404 });
     }
@@ -46,11 +49,11 @@ export async function PATCH(
       if (parsed.endsAt) data.endsAt = parseIstDateTime(parsed.endsAt);
 
       const appt = await tx.appointment.update({
-        where: { id },
+        where: { ...where, assignedStaffId: existing.assignedStaffId },
         data,
         include: {
           company: { select: { id: true, name: true } },
-          enquiry: { select: { id: true, title: true } },
+          enquiry: { where: scope.enquiry, select: { id: true, title: true } },
           assignedStaff: { select: { id: true, name: true } },
         },
       });
@@ -108,12 +111,12 @@ export async function DELETE(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { errorResponse } = await requireAuth("appointments:delete");
+  const { user, errorResponse } = await requireAuth("appointments:delete");
   if (errorResponse) return errorResponse;
 
   try {
     const { id } = await context.params;
-    await prisma.appointment.delete({ where: { id } });
+    await prisma.appointment.delete({ where: { id, AND: [(await crmReadScopes(user)).appointment] } });
     return NextResponse.json({ success: true });
   } catch (error) {
     return handleApiError(error);

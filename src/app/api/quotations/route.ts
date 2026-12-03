@@ -1,3 +1,4 @@
+import { crmReadScopes } from "@/lib/org-access";
 import { assertLinkedWork } from "@/lib/work-access";
 import { validateCompanyLinks } from "@/lib/record-links";
 import { createRecordReference } from "@/lib/record-reference";
@@ -9,7 +10,7 @@ import { quotationSchema } from "@/lib/validators";
 import { handleApiError } from "@/lib/api-helpers";
 
 export async function GET(request: Request) {
-  const { errorResponse } = await requireAuth("quotations:read");
+  const { user, errorResponse } = await requireAuth("quotations:read");
   if (errorResponse) return errorResponse;
 
   try {
@@ -18,7 +19,8 @@ export async function GET(request: Request) {
     const status = searchParams.get("status")?.trim() || "";
     const enquiryId = searchParams.get("enquiryId")?.trim() || "";
 
-    const where: Prisma.QuotationWhereInput = {};
+    const scope = await crmReadScopes(user);
+    const where: Prisma.QuotationWhereInput = { AND: [scope.quotation] };
     if (status) where.status = status as Prisma.EnumQuotationStatusFilter;
     if (enquiryId) where.enquiryId = enquiryId;
     if (search) {

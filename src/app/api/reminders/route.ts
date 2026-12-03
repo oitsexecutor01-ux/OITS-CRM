@@ -1,4 +1,6 @@
+import { crmReadScopes } from "@/lib/org-access";
 import { NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { reminderSchema } from "@/lib/validators";
@@ -18,15 +20,14 @@ export async function GET(request: Request) {
     const status = searchParams.get("status")?.trim() || "";
     const dueOnly = searchParams.get("dueOnly") === "true";
 
-    const where: Record<string, unknown> = {};
-    if (user.role !== "FOUNDER_ADMIN" && user.role !== "SALES_MANAGER") {
-      where.userId = user.id;
-    }
+    const scope = await crmReadScopes(user);
+    const where: Prisma.ReminderWhereInput = { AND: [scope.reminder] };
     if (status) {
-      where.status = status;
+      where.status = status as Prisma.EnumReminderStatusFilter;
     }
     if (dueOnly) {
       where.status = "DELIVERED";
+      where.userId = user.id;
     }
 
     const reminders = await prisma.reminder.findMany({
@@ -40,7 +41,7 @@ export async function GET(request: Request) {
             title: true,
             dueAt: true,
             company: { select: { id: true, name: true } },
-            enquiry: { select: { id: true, title: true } },
+            enquiry: { where: scope.enquiry, select: { id: true, title: true } },
           },
         },
         appointment: {

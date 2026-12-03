@@ -1,3 +1,4 @@
+import { crmReadScopes } from "@/lib/org-access";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
@@ -14,15 +15,16 @@ export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { errorResponse } = await requireAuth("appointments:read");
+  const { user, errorResponse } = await requireAuth("appointments:read");
   if (errorResponse) return errorResponse;
 
   const { id } = await context.params;
+  const scope = await crmReadScopes(user);
   const appt = await prisma.appointment.findUnique({
-    where: { id },
+    where: { id, AND: [scope.appointment] },
     include: {
       company: { select: { name: true } },
-      enquiry: { select: { title: true } },
+      enquiry: { where: scope.enquiry, select: { title: true } },
       assignedStaff: { select: { name: true, email: true } },
     },
   });

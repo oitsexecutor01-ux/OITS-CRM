@@ -1,4 +1,5 @@
-import { assertWorkOwner } from "@/lib/work-access";
+import { crmReadScopes } from "@/lib/org-access";
+import { assertScopedAssignment, assertWorkOwner } from "@/lib/work-access";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
@@ -18,8 +19,10 @@ export async function PATCH(
     const body = await request.json();
     const parsed = handoffUpdateSchema.parse(body);
 
+    const scope = await crmReadScopes(user);
+    const where = { id, AND: [scope.handoff] };
     const existing = await prisma.deliveryHandoff.findUnique({
-      where: { id },
+      where,
       include: { company: true, client: true },
     });
 
@@ -40,6 +43,7 @@ export async function PATCH(
       );
     }
 
+    await assertScopedAssignment(user, parsed.deliveryOwnerId, existing.deliveryOwnerId);
     const updated = await prisma.$transaction(async (tx) => {
       const data: Record<string, unknown> = {};
       if (parsed.status !== undefined) data.status = parsed.status;
@@ -63,7 +67,7 @@ export async function PATCH(
       }
 
       const h = await tx.deliveryHandoff.update({
-        where: { id },
+        where: { ...where, deliveryOwnerId: existing.deliveryOwnerId },
         data,
         include: {
           deliveryOwner: { select: { id: true, name: true } },
