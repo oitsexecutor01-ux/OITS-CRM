@@ -20,6 +20,7 @@ interface ContactRow {
   preferredChannel: "PHONE" | "WHATSAPP" | "EMAIL" | "MEETING";
   consentStatus: "OPTED_IN" | "PENDING" | "OPTED_OUT";
   isPrimary: boolean;
+  lastCall?: { id: string; occurredAt: string; outcome: string | null; summary: string; staff: { id: string; name: string } } | null;
   company: { id: string; name: string; city?: string | null; assignedStaffId: string | null };
 }
 
@@ -280,6 +281,10 @@ export default function ContactsPage() {
                           email={c.email}
                           companyId={c.companyId}
                           contactId={c.id}
+                          trackCallClick
+                          currentUserId={user?.id}
+                          callReadOnly={!user || !hasPermission(user.role, "activities:write") || !canEditWork(user, c.company.assignedStaffId)}
+                          lastCall={c.lastCall}
                           onActionComplete={loadContacts}
                         />
                       </div>

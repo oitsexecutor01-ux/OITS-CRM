@@ -86,7 +86,7 @@ test("CRM lists, direct record and calendar requests, dashboard and reports use 
     };
     return {
       company, enquiry, lead, client, followUp, appointment, reminder,
-      contact: { id, company },
+      contact: { id, company, activities: [] },
       quotation: { id, createdById: id, company, amount: 100, status: "DRAFT", createdAt: date },
       activity: {
         id, staffId: id, company, companyId: id, occurredAt: date, enquiry, enquiryId: id,

@@ -15,12 +15,12 @@ export function googleSheetsConfig() {
   };
 }
 
-async function accessToken(): Promise<string> {
+export async function accessToken(write = false): Promise<string> {
   const { email, configured } = googleSheetsConfig();
   if (!configured) throw new SheetSyncError("Google access is not configured. Complete the service account setup shown below.", 503);
   const now = Math.floor(Date.now() / 1000);
   const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
-  const claims = Buffer.from(JSON.stringify({ iss: email, scope: "https://www.googleapis.com/auth/spreadsheets.readonly", aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600 })).toString("base64url");
+  const claims = Buffer.from(JSON.stringify({ iss: email, scope: `https://www.googleapis.com/auth/spreadsheets${write ? "" : ".readonly"}`, aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600 })).toString("base64url");
   let signature: string;
   try {
     const key = createPrivateKey(process.env.GOOGLE_SHEETS_PRIVATE_KEY!.replace(/\\n/g, "\n"));
@@ -37,7 +37,7 @@ async function accessToken(): Promise<string> {
   return data.access_token;
 }
 
-async function googleGet(path: string, token: string) {
+export async function googleGet(path: string, token: string) {
   const response = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${path}`, {
     cache: "no-store", headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30000),
   });

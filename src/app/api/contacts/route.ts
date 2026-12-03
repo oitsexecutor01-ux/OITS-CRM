@@ -42,10 +42,14 @@ export async function GET(request: Request) {
       orderBy: [{ isPrimary: "desc" }, { createdAt: "desc" }],
       include: {
         company: { select: { id: true, name: true, city: true, assignedStaffId: true } },
+        activities: {
+          where: { type: "CALL" }, orderBy: [{ occurredAt: "desc" }, { id: "desc" }], take: 1,
+          select: { id: true, occurredAt: true, outcome: true, summary: true, staff: { select: { id: true, name: true } } },
+        },
       },
     });
 
-    return NextResponse.json({ contacts });
+    return NextResponse.json({ contacts: contacts.map(({ activities, ...contact }) => ({ ...contact, lastCall: activities[0] || null })) });
   } catch (error) {
     return handleApiError(error);
   }

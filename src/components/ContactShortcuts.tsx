@@ -13,6 +13,10 @@ interface ContactShortcutsProps {
   contactId?: string;
   enquiryId?: string;
   onActionComplete?: () => void;
+  trackCallClick?: boolean;
+  currentUserId?: string;
+  callReadOnly?: boolean;
+  lastCall?: { id: string; occurredAt: string; outcome: string | null; summary: string; staff: { id: string; name: string } } | null;
 }
 
 export function ContactShortcuts({
@@ -24,6 +28,10 @@ export function ContactShortcuts({
   contactId,
   enquiryId,
   onActionComplete,
+  trackCallClick = false,
+  currentUserId,
+  callReadOnly = false,
+  lastCall,
 }: ContactShortcutsProps) {
   const [modalMode, setModalMode] = useState<"CALL" | "WHATSAPP" | "EMAIL" | null>(null);
   const [waTemplate, setWaTemplate] = useState("");
@@ -32,6 +40,42 @@ export function ContactShortcuts({
   const [useAiCall, setUseAiCall] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  const [recordingCall, setRecordingCall] = useState(false);
+  const [callActivityId, setCallActivityId] = useState<string | null>(null);
+  const [callResult, setCallResult] = useState("");
+  const [sheetNotice, setSheetNotice] = useState<{ status: string; message: string } | null>(null);
+  const [callError, setCallError] = useState<string | null>(null);
+
+  const startTrackedCall = async () => {
+    if (recordingCall || !contactId) return;
+    setRecordingCall(true);
+    setCallError(null);
+    setSheetNotice(null);
+    try {
+      const res = await fetch(`/api/contacts/${contactId}/call`, { method: "POST" });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Could not save call.");
+      setCallActivityId(json.activity.id);
+      setCallResult("");
+      openModal("CALL");
+      setSheetNotice(json.sheet);
+      onActionComplete?.();
+    } catch (error) {
+      setCallError(error instanceof Error ? error.message : "Could not save call. Try again.");
+    } finally { setRecordingCall(false); }
+  };
+
+  const retrySheet = async () => {
+    setRecordingCall(true);
+    try {
+      const res = await fetch(`/api/contacts/${contactId}/call`, { method: "PUT" });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Sheet retry failed.");
+      setSheetNotice(json.sheet);
+    } catch { setSheetNotice({ status: "FAILED", message: "Sheet retry failed. Try again shortly." }); }
+    finally { setRecordingCall(false); }
+  };
 
   const targetPhone = whatsappNumber || phone || "";
 
@@ -94,6 +138,19 @@ export function ContactShortcuts({
         return;
       }
 
+      if (modalMode === "CALL" && trackCallClick && callActivityId) {
+        const res = await fetch(`/api/contacts/${contactId}/call`, {
+          method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ activityId: callActivityId, outcome: callResult, remark: messageBody }),
+        });
+        const json = await res.json();
+        if (!res.ok) { setFeedback(json.error || "Could not save call result."); return; }
+        setSheetNotice(json.sheet);
+        setModalMode(null);
+        onActionComplete?.();
+        return;
+      }
+
       // Log Call or Email interaction outcome
       const res = await fetch("/api/activities", {
         method: "POST",
@@ -127,12 +184,13 @@ export function ContactShortcuts({
         {(phone || whatsappNumber) && (
           <button
             type="button"
-            onClick={() => openModal("CALL")}
-            className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-100 transition"
+            onClick={() => trackCallClick && contactId ? void startTrackedCall() : openModal("CALL")}
+            disabled={recordingCall || callReadOnly}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${lastCall ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100" : "border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100"}`}
             title="Call or AI Call & Log Outcome"
           >
             <Phone className="h-3 w-3" />
-            Call
+            {recordingCall ? "Saving…" : lastCall ? "Call again" : "Call"}
           </button>
         )}
         {targetPhone && (
@@ -159,6 +217,23 @@ export function ContactShortcuts({
         )}
       </div>
 
+      {lastCall && <div className="mt-2 space-y-0.5 text-[11px] text-slate-600">
+        <p className="font-semibold text-emerald-700">Last call: {new Date(lastCall.occurredAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })} IST</p>
+        <p>{lastCall.outcome?.replaceAll("_", " ") || "Result pending"} · {lastCall.staff.name}</p>
+        <p className="max-w-sm whitespace-pre-wrap break-words">{lastCall.summary}</p>
+        {trackCallClick && !callReadOnly && <div className="flex flex-wrap gap-3">
+          {lastCall.staff.id === currentUserId && <button type="button" disabled={recordingCall} className="font-semibold text-indigo-700 underline" onClick={() => {
+            openModal("CALL"); setCallActivityId(lastCall.id); setCallResult(lastCall.outcome || "");
+            setMessageBody(lastCall.outcome ? lastCall.summary : "");
+          }}>Update last result</button>}
+          <button type="button" disabled={recordingCall} className="font-semibold text-indigo-700 underline" onClick={() => void retrySheet()}>Sync latest call to Sheet</button>
+        </div>}
+      </div>}
+      {callError && <p role="alert" className="mt-1 text-xs text-rose-600">{callError}</p>}
+      {sheetNotice && <div role="status" className={`mt-1 text-[11px] ${sheetNotice.status === "FAILED" ? "text-amber-700" : "text-slate-500"}`}>
+        {sheetNotice.message}
+        {sheetNotice.status === "FAILED" && <button type="button" disabled={recordingCall} onClick={() => void retrySheet()} className="ml-2 font-semibold underline disabled:opacity-50">Retry Sheet update</button>}
+      </div>}
       <Modal
         open={Boolean(modalMode)}
         onClose={() => setModalMode(null)}
@@ -176,6 +251,18 @@ export function ContactShortcuts({
         }
       >
         <form onSubmit={handleSubmit} className="space-y-4">
+          {modalMode === "CALL" && trackCallClick && <>
+            {sheetNotice && <p className="text-xs text-amber-700">{sheetNotice.message}</p>}
+            <p className="text-xs text-slate-500">Call attempt saved. Dial below, then save the result and remark after the call.</p>
+            {!useAiCall && <label className="block text-xs font-semibold text-slate-700">Call result *
+              <select required value={callResult} onChange={e => setCallResult(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm">
+                <option value="">Select result after calling</option>
+                <option value="CONNECTED">Connected</option>
+                <option value="REJECTED">Rejected</option>
+                <option value="NOT_CONNECTED">Not Connected</option>
+              </select>
+            </label>}
+          </>}
           {modalMode === "CALL" && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-xs">
               <a
@@ -228,7 +315,7 @@ export function ContactShortcuts({
                 ? "Message Body *"
                 : useAiCall
                 ? "AI Call Objective *"
-                : "Interaction Summary *"}
+                : modalMode === "CALL" && trackCallClick ? "Call remark" : "Interaction Summary *"}
             </label>
             <textarea
               rows={3}
@@ -240,11 +327,11 @@ export function ContactShortcuts({
                   : "Summarize what was discussed..."
               }
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-              required
+              required={!(modalMode === "CALL" && trackCallClick && !useAiCall)}
             />
           </div>
 
-          {!useAiCall && modalMode !== "WHATSAPP" && (
+          {!useAiCall && modalMode !== "WHATSAPP" && !(modalMode === "CALL" && trackCallClick) && (
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
                 Outcome / Next Step
@@ -285,7 +372,7 @@ export function ContactShortcuts({
                 ? "Send WhatsApp"
                 : useAiCall
                 ? "Start AI Call"
-                : "Log Outcome"}
+                : modalMode === "CALL" && trackCallClick ? "Save Call Result" : "Log Outcome"}
             </button>
           </div>
         </form>
