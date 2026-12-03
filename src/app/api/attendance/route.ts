@@ -24,7 +24,7 @@ export async function GET(request: Request) {
     };
     const [records, current, todayRecord, staff] = await Promise.all([
       prisma.attendance.findMany({ where, orderBy: [{ workDate: "desc" }, { checkInAt: "desc" }], include: { user: { select: person } } }),
-      prisma.attendance.findFirst({ where: { userId: user.id, checkOutAt: null } }),
+      prisma.attendance.findFirst({ where: { userId: user.id, workDate: today, checkOutAt: null } }),
       prisma.attendance.findUnique({ where: { userId_workDate: { userId: user.id, workDate: today } } }),
       team ? prisma.user.findMany({ select: person, orderBy: { name: "asc" } }) : Promise.resolve([]),
     ]);
@@ -41,14 +41,15 @@ export async function POST(request: Request) {
     const { user, errorResponse } = await requireAuth();
     if (errorResponse) return errorResponse;
     const input = attendanceActionSchema.parse(await request.json());
-    const now = new Date();
-    const workDate = attendanceDate(now);
     const record = await prisma.$transaction(async (tx) => {
       // Serialize all attendance writes for this user, including requests across midnight.
       await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.id} FOR UPDATE`;
-      const open = await tx.attendance.findFirst({ where: { userId: user.id, checkOutAt: null } });
+      const now = new Date();
+      const workDate = attendanceDate(now);
+      // Previous days without checkout remain visible as missing checkout in history.
+      const open = await tx.attendance.findFirst({ where: { userId: user.id, workDate, checkOutAt: null } });
       if (input.action === "CHECK_IN") {
-        if (open) throw new ApiError("You are already checked in. Check out of your open attendance first.", 409);
+        if (open) throw new ApiError("You are already checked in today.", 409);
         const existing = await tx.attendance.findUnique({ where: { userId_workDate: { userId: user.id, workDate } } });
         if (existing) throw new ApiError("Attendance is already completed for today.", 409);
         return tx.attendance.create({ data: {
@@ -56,7 +57,7 @@ export async function POST(request: Request) {
           checkInLatitude: input.latitude, checkInLongitude: input.longitude, checkInAccuracy: input.accuracy,
         } });
       }
-      if (!open) throw new ApiError("Check in before checking out.", 409);
+      if (!open) throw new ApiError("Check in today before checking out.", 409);
       if (now < open.checkInAt) throw new ApiError("Server time is earlier than your check-in. Please try again.", 409);
       return tx.attendance.update({ where: { id: open.id }, data: {
         checkOutAt: now, checkOutLatitude: input.latitude,

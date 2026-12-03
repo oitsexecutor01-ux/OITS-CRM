@@ -29,8 +29,8 @@ const control = "rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm t
 function time(value: string) {
   return new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 }
-function duration(record: Attendance) {
-  if (!record.checkOutAt) return "In progress";
+function duration(record: Attendance, today: string) {
+  if (!record.checkOutAt) return record.workDate < today ? "—" : "In progress";
   const minutes = Math.max(0, Math.floor((Date.parse(record.checkOutAt) - Date.parse(record.checkInAt)) / 60000));
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
@@ -90,6 +90,19 @@ export default function AttendancePage() {
 
   useEffect(() => { if (user) void load(); }, [user, load]);
 
+  useEffect(() => {
+    if (!user) return;
+    const refresh = () => { if (!inFlight.current) void load(); };
+    const timer = window.setInterval(() => {
+      if (!loading && data && attendanceDate() !== data.today) refresh();
+    }, 1000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [user, data, loading, load]);
+
   const mark = async (action: "CHECK_IN" | "CHECK_OUT") => {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -116,21 +129,21 @@ export default function AttendancePage() {
   const today = data?.todayRecord;
   const completed = data?.records.filter((record) => record.checkOutAt) ?? [];
   const totalMinutes = completed.reduce((sum, record) => sum + Math.floor((Date.parse(record.checkOutAt!) - Date.parse(record.checkInAt)) / 60000), 0);
+  const missingCheckouts = data?.records.filter((record) => !record.checkOutAt && record.workDate < data.today).length ?? 0;
 
   return <div className="space-y-6">
     <div><h1 className="text-2xl font-bold text-slate-900">Staff Attendance</h1><p className="mt-1 text-sm text-slate-500">Check in and out with your current location. All times are in India Standard Time.</p></div>
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div><h2 className="flex items-center gap-2 font-semibold text-slate-900"><Clock3 className="h-5 w-5 text-indigo-600" />My attendance today</h2>
-          <p className="mt-2 text-sm text-slate-600">{loading ? "Loading attendance…" : !data ? "Attendance unavailable. Refresh to retry." : current ? `Checked in: ${time(current.checkInAt)}` : today ? `Completed · ${duration(today)}` : "Ready to check in"}</p>
-          {current && data && current.workDate !== data.today && <p className="mt-2 text-sm text-amber-700">Open attendance from {current.workDate}. Check out to close this record before a new check-in.</p>}
+          <p className="mt-2 text-sm text-slate-600">{loading ? "Loading attendance…" : !data ? "Attendance unavailable. Refresh to retry." : current ? `Checked in: ${time(current.checkInAt)}` : today ? `Completed · ${duration(today, data.today)}` : "Ready to check in"}</p>
         </div>
         <div className="flex gap-2">
           <button type="button" disabled={busy || loading || !data || !!current || !!today} onClick={() => void mark("CHECK_IN")} className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-40">Check In</button>
           <button type="button" disabled={busy || loading || !current} onClick={() => void mark("CHECK_OUT")} className="rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-40">Check Out</button>
         </div>
       </div>
-      <p className="mt-4 text-xs text-slate-500">Allow location when prompted. Coordinates and GPS accuracy are saved only when you check in or out. One attendance record per day; worked hours include breaks.</p>
+      <p className="mt-4 text-xs text-slate-500">Allow location when prompted. Coordinates and GPS accuracy are saved only when you check in or out. One attendance record per IST day; worked hours include breaks. A missed checkout is marked in history and does not block the next day’s check-in.</p>
       {today && <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 sm:grid-cols-2">
         <div><p className="mb-2 text-xs font-semibold text-slate-500">CHECK-IN · {time(today.checkInAt)}</p><Location latitude={today.checkInLatitude} longitude={today.checkInLongitude} accuracy={today.checkInAccuracy} /></div>
         {today.checkOutAt && <div><p className="mb-2 text-xs font-semibold text-slate-500">CHECK-OUT · {time(today.checkOutAt)}</p><Location latitude={today.checkOutLatitude} longitude={today.checkOutLongitude} accuracy={today.checkOutAccuracy} /></div>}
@@ -146,6 +159,7 @@ export default function AttendancePage() {
         {teamAccess && scope === "team" && <label className="grid gap-1 text-xs font-medium text-slate-500">Staff<select value={staffId} onChange={(e) => setStaffId(e.target.value)} className={control} disabled={busy}><option value="">All staff</option>{data?.staff.map((staff) => <option key={staff.id} value={staff.id}>{staff.name}</option>)}</select></label>}
         <button type="button" onClick={() => void load()} disabled={busy || loading} className={control}>Refresh</button>
       </div>
+      {!loading && missingCheckouts > 0 && <p role="status" className="border-b border-amber-100 bg-amber-50 px-5 py-3 text-sm text-amber-800">{missingCheckouts} missing checkout {missingCheckouts === 1 ? "record" : "records"} for the selected month{scope === "team" ? " and staff" : ""}. See the dates and staff names below. Hours are unavailable for these records.</p>}
       <div className="overflow-x-auto"><table className="w-full text-left text-sm">
         <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr>{["Date / Staff", "Check In", "Check-in Location", "Check Out", "Check-out Location", "Hours"].map((title) => <th key={title} className="whitespace-nowrap px-5 py-3">{title}</th>)}</tr></thead>
         <tbody className="divide-y divide-slate-100">{loading ? <tr><td colSpan={6} className="p-8 text-center text-slate-400">Loading attendance…</td></tr> : data?.records.length ? data.records.map((record) => <tr key={record.id}>
@@ -154,7 +168,7 @@ export default function AttendancePage() {
           <td className="px-5 py-4"><Location latitude={record.checkInLatitude} longitude={record.checkInLongitude} accuracy={record.checkInAccuracy} /></td>
           <td className="whitespace-nowrap px-5 py-4">{record.checkOutAt ? time(record.checkOutAt) : <span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700">{record.workDate < data.today ? "Missing checkout" : "Checked in"}</span>}</td>
           <td className="px-5 py-4"><Location latitude={record.checkOutLatitude} longitude={record.checkOutLongitude} accuracy={record.checkOutAccuracy} /></td>
-          <td className="whitespace-nowrap px-5 py-4">{duration(record)}</td>
+          <td className="whitespace-nowrap px-5 py-4">{duration(record, data.today)}</td>
         </tr>) : <tr><td colSpan={6} className="p-8 text-center text-slate-400">{error ? "Attendance could not be loaded." : "No attendance records for this month."}</td></tr>}</tbody>
       </table></div>
     </section>

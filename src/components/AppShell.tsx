@@ -205,7 +205,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider value={{ user, loading, refreshUser }}>
       <div className="flex min-h-screen bg-slate-50">
         {/* Desktop Sidebar */}
-        <aside className="hidden w-64 shrink-0 lg:block">{SidebarContent}</aside>
+        <aside className="hidden w-64 shrink-0 lg:sticky lg:top-0 lg:block lg:h-dvh lg:self-start">
+          {SidebarContent}
+        </aside>
 
         {/* Mobile Drawer */}
         {mobileOpen && (

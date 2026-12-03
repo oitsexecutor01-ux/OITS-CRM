@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Lock, Mail, ArrowRight } from "lucide-react";
+import { InstallApp } from "@/components/Pwa";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -99,6 +100,7 @@ export default function LoginPage() {
           </button>
         </form>
 
+        <InstallApp />
       </div>
     </div>
   );

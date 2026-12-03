@@ -25,13 +25,14 @@ test("attendance API enforces identity, read access and check-in/out transitions
   const stub = (target: object, key: string, value: unknown) => { const original = Reflect.get(target, key); Reflect.set(target, key, value); restores.push(() => { Reflect.set(target, key, original); }); };
   const person = { id: "staff", name: "Staff", email: "staff@example.invalid", role: "SALES_STAFF", isActive: true };
   let record: Record<string, unknown> | null = null;
+  const history: Array<Record<string, unknown>> = [];
   let writes = 0;
   let lastWhere: unknown;
   let locks = 0;
   const tx = {
     $queryRaw: async () => { locks++; return [{ id: person.id }]; },
     attendance: {
-      findFirst: async () => record && !record.checkOutAt ? record : null,
+      findFirst: async ({ where }: { where: Record<string, unknown> }) => [...history, ...(record ? [record] : [])].find((row) => row.userId === where.userId && row.workDate === where.workDate && !row.checkOutAt) ?? null,
       findUnique: async () => record?.workDate === attendanceDate() ? record : null,
       create: async ({ data }: { data: Record<string, unknown> }) => { writes++; record = { id: "attendance", ...data, checkOutAt: null }; return record; },
       update: async ({ data }: { data: Record<string, unknown> }) => { writes++; record = { ...record, ...data }; return record; },
@@ -39,7 +40,10 @@ test("attendance API enforces identity, read access and check-in/out transitions
   };
   stub(prisma.user, "findUnique", async () => person);
   stub(prisma.user, "findMany", async () => [person]);
-  stub(prisma.attendance, "findMany", async ({ where }: { where: unknown }) => { lastWhere = where; return record ? [record] : []; });
+  stub(prisma.attendance, "findMany", async ({ where }: { where: { userId?: string; workDate: { startsWith: string } } }) => {
+    lastWhere = where;
+    return [...history, ...(record ? [record] : [])].filter((row) => (!where.userId || row.userId === where.userId) && String(row.workDate).startsWith(where.workDate.startsWith));
+  });
   stub(prisma.attendance, "findFirst", tx.attendance.findFirst);
   stub(prisma.attendance, "findUnique", tx.attendance.findUnique);
   stub(prisma, "$transaction", async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx));
@@ -80,9 +84,25 @@ test("attendance API enforces identity, read access and check-in/out transitions
     assert.equal((await get("scope=team&userId=other&month=2026-11")).status, 200);
     assert.deepEqual(lastWhere, { userId: "other", workDate: { startsWith: "2026-11-" } });
     record = { id: "old", userId: "staff", workDate: "2026-01-01", checkInAt: new Date("2026-01-01T04:00:00Z"), checkOutAt: null };
+    history.push(record);
+    record = null;
+    const beforeCheckIn = await (await get()).json();
+    assert.equal(beforeCheckIn.current, null);
+    assert.equal(beforeCheckIn.todayRecord, null);
+    assert.equal((await post("CHECK_OUT")).status, 409);
+    assert.equal(history[0].checkOutAt, null);
+    assert.equal((await post("CHECK_IN")).status, 201);
+    assert.equal(record!.workDate, attendanceDate());
     assert.equal((await post("CHECK_IN")).status, 409);
+    const afterCheckIn = await (await get()).json();
+    assert.equal(afterCheckIn.current.workDate, attendanceDate());
     assert.equal((await post("CHECK_OUT")).status, 200);
-    assert.equal(record!.workDate, "2026-01-01");
+    assert.equal(record!.workDate, attendanceDate());
+    assert.equal(history[0].checkOutAt, null);
+    const oldMonth = await (await get("scope=team&userId=staff&month=2026-01")).json();
+    assert.equal(oldMonth.records[0].id, "old");
+    assert.equal(oldMonth.records[0].checkOutAt, null);
+    assert.equal(oldMonth.current, null);
     assert(locks >= 8);
     person.isActive = false;
     assert.equal((await post("CHECK_IN")).status, 401);
