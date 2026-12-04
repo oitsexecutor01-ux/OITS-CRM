@@ -1,3 +1,4 @@
+import { assertLinkedWork } from "@/lib/work-access";
 import { crmReadScopes } from "@/lib/org-access";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -108,9 +109,12 @@ export async function PATCH(
 
     if (parsed.location) data.company = { update: { ...parsed.location, locationUpdatedById: user.id, locationUpdatedAt: new Date() } };
 
-    const updated = await prisma.client.update({
-      where: { id, AND: [(await crmReadScopes(user)).client] },
-      data,
+    const updated = await prisma.$transaction(async (tx) => {
+      await assertLinkedWork(tx, user, { clientId: id });
+      return tx.client.update({
+        where: { id, AND: [(await crmReadScopes(user, tx)).client] },
+        data,
+      });
     });
 
     return NextResponse.json({ client: updated });

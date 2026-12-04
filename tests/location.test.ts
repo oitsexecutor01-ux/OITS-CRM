@@ -41,6 +41,7 @@ test("authenticated client routes persist location and filter/sort nearby result
   });
   stub(prisma.company, "findUnique", async () => ({ id: "company", name: "Test", client: null, contacts: [] }));
   stub(prisma.company, "update", async (args: { data: unknown }) => { writes++; saved = args.data; return {}; });
+  stub(prisma.client, "findUnique", async () => ({ id: "client", companyId: "company", convertedById: "admin" }));
   stub(prisma.client, "create", async () => ({ id: "client", service: "Website", clientCode: "TEST" }));
   stub(prisma.client, "update", async (args: { data: { company: { update: unknown } } }) => { writes++; saved = args.data.company.update; return { id: "client" }; });
   stub(prisma.activity, "create", async () => ({}));
