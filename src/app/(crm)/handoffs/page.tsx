@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ClipboardCheck,
@@ -83,25 +83,31 @@ export default function HandoffsPage() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const searchSequence = useRef(0);
   const loadHandoffs = useCallback(async () => {
+    const sequence = ++searchSequence.current;
     try {
       const params = new URLSearchParams();
       if (search.trim()) params.set("search", search.trim());
       if (statusFilter) params.set("status", statusFilter);
       const res = await fetch(`/api/handoffs?${params.toString()}`);
       const json = await res.json();
+      if (sequence !== searchSequence.current) return;
       setHandoffs(json.handoffs || []);
     } finally {
-      setLoading(false);
+      if (sequence === searchSequence.current) setLoading(false);
     }
   }, [search, statusFilter]);
 
   useEffect(() => {
-    void Promise.resolve().then(() => loadHandoffs());
+    let active = true;
+    const sequence = searchSequence;
+    void Promise.resolve().then(() => { if (active) return loadHandoffs(); });
     fetch("/api/users")
       .then((r) => (r.ok ? r.json() : { users: [] }))
       .then((d) => setStaff(d.users || []))
       .catch(() => {});
+    return () => { active = false; sequence.current++; };
   }, [loadHandoffs]);
 
   const openUpdate = (h: HandoffRow) => {
@@ -156,7 +162,8 @@ export default function HandoffsPage() {
         <div className="relative">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <input
-            type="text"
+            type="search"
+            aria-label="Search handoffs"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search client code, company, scope, quote ref..."

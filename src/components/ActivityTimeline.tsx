@@ -1,5 +1,8 @@
 "use client";
 
+import { SearchBox } from "@/components/SearchBox";
+import { matchesSearch } from "@/lib/search";
+
 import { useState } from "react";
 import {
   Phone,
@@ -64,6 +67,7 @@ export function ActivityTimeline({
   onActivityAdded,
   canWrite = true,
 }: ActivityTimelineProps) {
+  const [search, setSearch] = useState("");
   const [type, setType] = useState<"CALL" | "WHATSAPP" | "EMAIL" | "MEETING" | "NOTE">("CALL");
   const [summary, setSummary] = useState("");
   const [outcome, setOutcome] = useState("");
@@ -108,6 +112,7 @@ export function ActivityTimeline({
     }
   };
 
+  const visibleActivities = activities.filter(activity => matchesSearch(search, activity.type, activity.summary, activity.outcome, activity.fromStage, activity.toStage, activity.staff.name, activity.contact?.name, activity.enquiry?.title, formatDateTime(activity.occurredAt)));
   return (
     <div className="space-y-5">
       {canWrite && (
@@ -183,13 +188,15 @@ export function ActivityTimeline({
         </form>
       )}
 
-      {activities.length === 0 ? (
+      <SearchBox value={search} onChange={setSearch} label="Search activity history" placeholder="Notes, outcome, activity type, contact or staff…" />
+
+      {visibleActivities.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-sm text-slate-500">
-          No activities recorded yet.
+          {search ? "No activities match your search." : "No activities recorded yet."}
         </div>
       ) : (
         <div className="space-y-3">
-          {activities.map((activity) => {
+          {visibleActivities.map((activity) => {
             const Icon = ICON_MAP[activity.type] || FileText;
             const colorClass = COLOR_MAP[activity.type] || COLOR_MAP.NOTE;
             return (

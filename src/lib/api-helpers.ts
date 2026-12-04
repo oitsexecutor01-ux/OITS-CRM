@@ -26,6 +26,17 @@ export function handleApiError(error: unknown) {
     );
   }
 
+  // Prisma's external module can remain cached in a running Next.js process
+  // after generation. Distinguish this from a missing database column (P2022).
+  if (error instanceof Prisma.PrismaClientValidationError &&
+    /Unknown (?:argument|field) [`'"](?:workflowStep|workflowRecordId|workflowOriginStep|workflowOriginRecordId)[`'"]/.test(error.message)) {
+    console.error("[CRM Client Restart Required]:", error);
+    return NextResponse.json(
+      { error: "Calendar update needs a CRM server restart. Stop the running server, then run npm run dev and refresh this page.", code: "CLIENT_RESTART_REQUIRED" },
+      { status: 503 }
+    );
+  }
+
   if (
     (error instanceof Prisma.PrismaClientInitializationError &&
       ["P1001", "P1002", "P1017"].includes(error.errorCode ?? "")) ||
@@ -40,6 +51,13 @@ export function handleApiError(error: unknown) {
   }
 
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    if (error.code === "P2028") {
+      console.error("[CRM Transaction Unavailable]:", error);
+      return NextResponse.json(
+        { error: "The database transaction could not finish. Please try again.", code: "TRANSACTION_UNAVAILABLE" },
+        { status: 503 }
+      );
+    }
     if (["P2021", "P2022"].includes(error.code)) {
       console.error("[CRM Database Schema Pending]: Apply pending updates and restart the server.", error);
       return NextResponse.json(

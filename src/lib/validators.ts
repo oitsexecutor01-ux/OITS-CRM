@@ -1,4 +1,5 @@
-import { profileContactSchema } from "./profile-contact";
+import { MAX_SERVICE_TEXT } from "./service-catalog";
+import { MAX_PROFILE_CONTACTS, profileContacts, profileContactKey, profileContactSchema } from "./profile-contact";
 import { locationSchema } from "./location";
 import { DEPARTMENTS, ORG_ROLES } from "./organization";
 import { z } from "zod";
@@ -79,6 +80,7 @@ export const contactSchema = z.object({
 });
 
 export const leadSchema = z.object({
+  service: z.string().trim().max(MAX_SERVICE_TEXT).optional(),
   companyName: z.string().trim().min(2, "Company name is required").max(160),
   contactName: z.string().trim().min(2, "Contact name is required").max(120),
   jobTitle: z.string().trim().max(120).optional().nullable(),
@@ -100,8 +102,9 @@ export const leadSchema = z.object({
 });
 
 export const convertLeadSchema = z.object({
+  contactId: z.string().trim().optional().nullable(),
   title: z.string().trim().min(2, "Enquiry title is required").max(180),
-  service: z.string().trim().min(2, "Service is required").max(120),
+  service: z.string().trim().min(2, "Service is required").max(MAX_SERVICE_TEXT),
   requirement: z.string().trim().min(2, "Requirement is required").max(4000),
   quotedAmount: z.coerce.number().min(0).optional().nullable(),
   currency: z.string().trim().min(3).max(5).default("INR"),
@@ -112,7 +115,7 @@ export const convertLeadSchema = z.object({
 
 export const enquirySchema = z.object({
   title: z.string().trim().min(2, "Title is required").max(180),
-  service: z.string().trim().min(2, "Service is required").max(120),
+  service: z.string().trim().min(2, "Service is required").max(MAX_SERVICE_TEXT),
   requirement: z.string().trim().min(2, "Requirement is required").max(4000),
   quotedAmount: z.coerce.number().min(0).optional().nullable(),
   currency: z.string().trim().min(3).max(5).default("INR"),
@@ -154,6 +157,8 @@ export const convertToClientSchema = z.object({
 });
 
 export const createClientSchema = z.object({
+  contacts: z.array(profileContactSchema).max(MAX_PROFILE_CONTACTS, `Add up to ${MAX_PROFILE_CONTACTS} contacts per entry`).optional(),
+  primaryContactIndex: z.number().int().min(0).optional(),
   contact: profileContactSchema.optional().nullable(),
   website: companySchema.shape.website,
   location: locationSchema.optional(),
@@ -162,19 +167,30 @@ export const createClientSchema = z.object({
   companyName: z.string().trim().max(160).optional().nullable(),
   industry: z.string().trim().max(100).optional().nullable(),
   city: z.string().trim().max(100).optional().nullable(),
-  service: z.string().trim().min(2, "Service is required").max(160),
+  service: z.string().trim().min(2, "Service is required").max(MAX_SERVICE_TEXT),
   agreedScope: z.string().trim().max(4000).optional().nullable(),
   acceptedQuoteRef: z.string().trim().max(120).optional().nullable(),
   quotedAmount: z.coerce.number().min(0).optional().nullable(),
   kickoffDate: optionalDateSchema.optional().nullable(),
   targetDeliveryDate: optionalDateSchema.optional().nullable(),
   preservedNotes: z.string().trim().max(2000).optional().nullable(),
+}).superRefine((profile, ctx) => {
+  const contacts = profileContacts(profile);
+  if (profile.primaryContactIndex !== undefined && profile.primaryContactIndex >= contacts.length) {
+    ctx.addIssue({ code: "custom", path: ["primaryContactIndex"], message: "Choose a primary contact from the contacts in this form" });
+  }
+  const keys = new Set<string>();
+  contacts.forEach((contact, index) => {
+    const key = profileContactKey(contact);
+    if (keys.has(key)) ctx.addIssue({ code: "custom", path: ["contacts", index], message: `Contact ${index + 1} repeats another contact. Remove the duplicate block.` });
+    keys.add(key);
+  });
 });
 
 export const updateClientSchema = z.object({
   location: locationSchema.optional(),
   status: z.string().trim().max(40).optional(),
-  service: z.string().trim().min(2).max(160).optional(),
+  service: z.string().trim().min(2).max(MAX_SERVICE_TEXT).optional(),
   agreedScope: z.string().trim().max(4000).optional().nullable(),
   acceptedQuoteRef: z.string().trim().max(120).optional().nullable(),
   kickoffDate: optionalDateSchema.optional().nullable(),
@@ -349,7 +365,7 @@ export const oculixReviewSchema = z.object({
   matchedContactId: z.string().trim().optional().nullable(),
   companyName: z.string().trim().max(160).optional().nullable(),
   contactName: z.string().trim().max(120).optional().nullable(),
-  service: z.string().trim().max(160).optional().nullable(),
+  service: z.string().trim().max(MAX_SERVICE_TEXT).optional().nullable(),
   requirement: z.string().trim().max(2000).optional().nullable(),
   confirmed: z.boolean().optional(),
 });

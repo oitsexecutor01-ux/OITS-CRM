@@ -1,4 +1,5 @@
-import { saveProfileContact } from "@/lib/profile-contact";
+import { moveWorkflowWork } from "@/lib/workflow-work";
+import { saveProfileContact, primaryProfileContact } from "@/lib/profile-contact";
 import { crmReadScopes } from "@/lib/org-access";
 import { assertWorkOwner, assertScopedAssignment, assertLinkedWork } from "@/lib/work-access";
 import { Prisma } from "@prisma/client";
@@ -58,7 +59,7 @@ export async function POST(
       // A scanned profile identifies its selected person; a shared phone number
       // must not substitute another primary/branch contact during conversion.
       const profile = savedSalesProfile(lead.profile);
-      let contact = profile?.contact ? await saveProfileContact(tx, company.id, {
+      let contact = parsed.contactId ? await tx.contact.findUnique({ where: { id: parsed.contactId, companyId: company.id } }) : profile && primaryProfileContact(profile) ? await saveProfileContact(tx, company.id, {
         name: lead.contactName, jobTitle: lead.jobTitle, email: lead.email,
         phone: lead.phone, whatsappNumber: lead.whatsappNumber,
       }) : await tx.contact.findFirst({
@@ -71,6 +72,8 @@ export async function POST(
           ],
         },
       });
+
+      if (parsed.contactId && !contact) throw new ApiError("Contact must belong to the selected company.");
 
       if (!contact) {
         const existingContactsCount = await tx.contact.count({
@@ -110,6 +113,8 @@ export async function POST(
         },
       });
 
+      await moveWorkflowWork(tx, "LEADS", lead.id, "ENQUIRY", enquiry.id, company.id);
+
       // Preserve lead outreach activities on the new enquiry & company
       if (lead.activities.length > 0) {
         await tx.activity.updateMany({
@@ -148,7 +153,7 @@ export async function POST(
       });
 
       return { lead: updatedLead, enquiry, company, contact };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000, maxWait: 10000 });
 
     return NextResponse.json(result, { status: 201 });
   } catch (error) {

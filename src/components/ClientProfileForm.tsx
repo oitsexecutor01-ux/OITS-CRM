@@ -1,8 +1,11 @@
 "use client";
+import { ServicePicker } from "@/components/ServicePicker";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { FormScanner } from "@/components/FormScanner";
-import { PROFILE_SCAN_FIELDS, matchScannedCompany, type ScanValues } from "@/lib/form-scan";
+import { ProfileContactsForm } from "@/components/ProfileContactsForm";
+import { newContactDraft, prepareProfileContacts } from "@/lib/profile-contact-draft";
+import { CONTACT_SCAN_FIELDS, PROFILE_SCAN_FIELDS, matchScannedCompany, type ScanValues } from "@/lib/form-scan";
 import { Plus } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { LocationFields, emptyLocation, locationDraft } from "@/components/ClientLocation";
@@ -20,11 +23,8 @@ export function ClientProfileForm({ destination = "clients", onSaved }: { destin
   const [companyId, setCompanyId] = useState("");
   const [companyName, setCompanyName] = useState("");
   const [industry, setIndustry] = useState("");
-  const [contactName, setContactName] = useState("");
-  const [jobTitle, setJobTitle] = useState("");
-  const [phone, setPhone] = useState("");
-  const [whatsappNumber, setWhatsappNumber] = useState("");
-  const [email, setEmail] = useState("");
+  const [contactDrafts, setContactDrafts] = useState(() => [newContactDraft()]);
+  const [primaryContactId, setPrimaryContactId] = useState("");
   const [website, setWebsite] = useState("");
   const [service, setService] = useState("");
   const [acceptedQuoteRef, setAcceptedQuoteRef] = useState("");
@@ -56,7 +56,8 @@ export function ClientProfileForm({ destination = "clients", onSaved }: { destin
     setLocation({ ...emptyLocation });
     setCompanyName("");
     setIndustry("");
-    setContactName(""); setJobTitle(""); setPhone(""); setWhatsappNumber(""); setEmail(""); setWebsite("");
+    const initialContact = newContactDraft();
+    setContactDrafts([initialContact]); setPrimaryContactId(initialContact.id); setWebsite("");
     setService("");
     setAcceptedQuoteRef("");
     setQuotedAmount("");
@@ -70,6 +71,10 @@ export function ClientProfileForm({ destination = "clients", onSaved }: { destin
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    let people;
+    try { people = prepareProfileContacts(contactDrafts, primaryContactId); }
+    catch (error) { setStep(1); setFormError(error instanceof Error ? error.message : "Check the contact details."); return; }
+    if (!service.trim()) { setStep(1); setFormError("Select at least one service."); return; }
     if (step === 1) {
       const existing = companies.find((c) => c.id === companyId);
       if (location.address === "" && location.latitude === "") setLocation(mode === "EXISTING_COMPANY" && existing ? locationDraft(existing) : { ...location });
@@ -86,7 +91,7 @@ export function ClientProfileForm({ destination = "clients", onSaved }: { destin
         body: JSON.stringify({
           location: validated.data,
           website: website || null,
-          contact: [contactName, jobTitle, phone, whatsappNumber, email].some(value => value.trim()) ? { name: contactName, jobTitle: jobTitle || null, phone: phone || null, whatsappNumber: whatsappNumber || null, email: email || null } : null,
+          ...people,
           mode,
           companyId: mode === "EXISTING_COMPANY" ? companyId : null,
           companyName: mode === "NEW_COMPANY" ? companyName : null,
@@ -123,11 +128,6 @@ export function ClientProfileForm({ destination = "clients", onSaved }: { destin
       setCompanyName(scan.companyName);
     }
     if (scan.industry) setIndustry(scan.industry);
-    if (scan.contactName) setContactName(scan.contactName);
-    if (scan.jobTitle) setJobTitle(scan.jobTitle);
-    if (scan.phone) setPhone(scan.phone);
-    if (scan.whatsappNumber) setWhatsappNumber(scan.whatsappNumber);
-    if (scan.email) setEmail(scan.email);
     if (scan.website) setWebsite(scan.website);
     if (scan.service) setService(scan.service);
     if (scan.requirement) setAgreedScope(scan.requirement);
@@ -137,7 +137,6 @@ export function ClientProfileForm({ destination = "clients", onSaved }: { destin
     if (scan.targetDeliveryDate) setTargetDeliveryDate(scan.targetDeliveryDate);
     setLocation(current => ({ ...current, ...Object.fromEntries(["address", "city", "state", "postalCode", "country"].filter(key => scan[key as keyof ScanValues]).map(key => [key, scan[key as keyof ScanValues]])) }));
   };
-  const hasContact = [contactName, jobTitle, phone, whatsappNumber, email].some(value => value.trim());
   const nonClientCompanies = companies.filter((c) => !c.client);
   return <>
     <button type="button" onClick={openCreate} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"><Plus className="h-4 w-4" />{destination === "data" ? "Add Data" : "Add Client"}</button>
@@ -148,7 +147,7 @@ export function ClientProfileForm({ destination = "clients", onSaved }: { destin
         subtitle="Step 1: Client details · Step 2: Full location"
       >
         <form onSubmit={handleCreate} className="space-y-4">
-          <FormScanner fields={PROFILE_SCAN_FIELDS} companies={nonClientCompanies} values={{ companyName: mode === "EXISTING_COMPANY" ? companies.find(c => c.id === companyId)?.name : companyName, industry, contactName, jobTitle, phone, whatsappNumber, email, website, ...location, service, requirement: agreedScope, quotedAmount, acceptedQuoteRef, kickoffDate, targetDeliveryDate }} onApply={applyScan} />
+          <FormScanner fields={PROFILE_SCAN_FIELDS.filter(field => !CONTACT_SCAN_FIELDS.includes(field))} companies={nonClientCompanies} values={{ companyName: mode === "EXISTING_COMPANY" ? companies.find(c => c.id === companyId)?.name : companyName, industry, website, ...location, service, requirement: agreedScope, quotedAmount, acceptedQuoteRef, kickoffDate, targetDeliveryDate }} onApply={applyScan} />
           <div className="flex gap-2 text-xs font-semibold"><span className={step === 1 ? "text-indigo-700" : "text-slate-400"}>1. Client Details</span><span>→</span><span className={step === 2 ? "text-indigo-700" : "text-slate-400"}>2. Full Location</span></div>
           {step === 1 ? <>
 
@@ -220,28 +219,11 @@ export function ClientProfileForm({ destination = "clients", onSaved }: { destin
             </div>
           )}
 
-          <fieldset className="rounded-xl border border-slate-200 p-3">
-            <legend className="px-1 text-xs font-semibold text-slate-700">Contact details (optional)</legend>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="text-xs font-semibold text-slate-700">Contact name{hasContact ? " *" : ""}<input value={contactName} required={hasContact} minLength={2} maxLength={120} onChange={e => setContactName(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal" /></label>
-              <label className="text-xs font-semibold text-slate-700">Designation<input value={jobTitle} maxLength={120} onChange={e => setJobTitle(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal" /></label>
-              <label className="text-xs font-semibold text-slate-700">Phone<input type="tel" value={phone} maxLength={40} onChange={e => setPhone(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal" /></label>
-              <label className="text-xs font-semibold text-slate-700">WhatsApp<input type="tel" value={whatsappNumber} maxLength={40} onChange={e => setWhatsappNumber(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal" /></label>
-              <label className="text-xs font-semibold text-slate-700">Email<input type="email" value={email} onChange={e => setEmail(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal" /></label>
-              <label className="text-xs font-semibold text-slate-700">Website<input value={website} maxLength={255} onChange={e => setWebsite(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal" /></label>
-            </div>
-          </fieldset>
+          <label className="block text-xs font-semibold text-slate-700">Company website<input value={website} maxLength={255} onChange={e => setWebsite(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal" /></label>
+          <ProfileContactsForm contacts={contactDrafts} primaryId={primaryContactId} onChange={setContactDrafts} onPrimaryChange={setPrimaryContactId} />
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Service *</label>
-              <input
-                type="text"
-                value={service}
-                onChange={(e) => setService(e.target.value)}
-                placeholder="e.g. CRM Implementation"
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-                required
-              />
+              <ServicePicker value={service} onChange={setService} />
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">

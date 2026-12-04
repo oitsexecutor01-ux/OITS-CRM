@@ -72,6 +72,7 @@ export async function POST(request: Request) {
         city: parsed.city || null,
         industry: parsed.industry || null,
         source: parsed.source,
+        ...(parsed.service !== undefined ? { profile: { service: parsed.service } } : {}),
         status: parsed.status ?? "NEW",
         notes: parsed.notes || null,
         assignedStaffId: parsed.assignedStaffId || user.id,

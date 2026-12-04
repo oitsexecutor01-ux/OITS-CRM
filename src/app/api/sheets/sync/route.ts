@@ -19,7 +19,10 @@ export async function POST(request: Request) {
     }
     return NextResponse.json(await syncGoogleSheet(connectionId));
   } catch (error) {
-    if (error instanceof SheetSyncError) return NextResponse.json({ error: error.message }, { status: error.status });
+    if (error instanceof SheetSyncError) {
+      if (error.code === "SYNC_IN_PROGRESS") return NextResponse.json({ status: "RUNNING", message: error.message }, { status: 202 });
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    }
     return handleApiError(error);
   }
 }

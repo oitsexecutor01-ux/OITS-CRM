@@ -1,5 +1,8 @@
 "use client";
 
+import { SearchBox } from "@/components/SearchBox";
+import { matchesSearch } from "@/lib/search";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Clock3, MapPin } from "lucide-react";
 import { useAuth } from "@/components/AppShell";
@@ -59,6 +62,7 @@ function captureLocation(): Promise<GeolocationPosition> {
 export default function AttendancePage() {
   const { user } = useAuth();
   const teamAccess = !!user && canReadTeamAttendance(user);
+  const [search, setSearch] = useState("");
   const [month, setMonth] = useState(() => attendanceDate().slice(0, 7));
   const [scope, setScope] = useState("mine");
   const [staffId, setStaffId] = useState("");
@@ -131,6 +135,7 @@ export default function AttendancePage() {
   const totalMinutes = completed.reduce((sum, record) => sum + Math.floor((Date.parse(record.checkOutAt!) - Date.parse(record.checkInAt)) / 60000), 0);
   const missingCheckouts = data?.records.filter((record) => !record.checkOutAt && record.workDate < data.today).length ?? 0;
 
+  const visibleRecords = (data?.records || []).filter(record => matchesSearch(search, record.user?.name, record.workDate, time(record.checkInAt), record.checkOutAt ? time(record.checkOutAt) : record.workDate < (data?.today || "") ? "Missing checkout" : "Checked in"));
   return <div className="space-y-6">
     <div><h1 className="text-2xl font-bold text-slate-900">Staff Attendance</h1><p className="mt-1 text-sm text-slate-500">Check in and out with your current location. All times are in India Standard Time.</p></div>
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
@@ -160,16 +165,17 @@ export default function AttendancePage() {
         <button type="button" onClick={() => void load()} disabled={busy || loading} className={control}>Refresh</button>
       </div>
       {!loading && missingCheckouts > 0 && <p role="status" className="border-b border-amber-100 bg-amber-50 px-5 py-3 text-sm text-amber-800">{missingCheckouts} missing checkout {missingCheckouts === 1 ? "record" : "records"} for the selected month{scope === "team" ? " and staff" : ""}. See the dates and staff names below. Hours are unavailable for these records.</p>}
+      <SearchBox value={search} onChange={setSearch} label="Search attendance" placeholder="Staff name, date, time or checkout status…" className="m-5" />
       <div className="overflow-x-auto"><table className="w-full text-left text-sm">
         <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr>{["Date / Staff", "Check In", "Check-in Location", "Check Out", "Check-out Location", "Hours"].map((title) => <th key={title} className="whitespace-nowrap px-5 py-3">{title}</th>)}</tr></thead>
-        <tbody className="divide-y divide-slate-100">{loading ? <tr><td colSpan={6} className="p-8 text-center text-slate-400">Loading attendance…</td></tr> : data?.records.length ? data.records.map((record) => <tr key={record.id}>
+        <tbody className="divide-y divide-slate-100">{loading ? <tr><td colSpan={6} className="p-8 text-center text-slate-400">Loading attendance…</td></tr> : visibleRecords.length ? visibleRecords.map((record) => <tr key={record.id}>
           <td className="whitespace-nowrap px-5 py-4"><div className="font-semibold text-slate-900">{record.workDate}</div><div className="text-xs text-slate-500">{record.user?.name}</div></td>
           <td className="whitespace-nowrap px-5 py-4">{time(record.checkInAt)}</td>
           <td className="px-5 py-4"><Location latitude={record.checkInLatitude} longitude={record.checkInLongitude} accuracy={record.checkInAccuracy} /></td>
-          <td className="whitespace-nowrap px-5 py-4">{record.checkOutAt ? time(record.checkOutAt) : <span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700">{record.workDate < data.today ? "Missing checkout" : "Checked in"}</span>}</td>
+          <td className="whitespace-nowrap px-5 py-4">{record.checkOutAt ? time(record.checkOutAt) : <span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700">{record.workDate < (data?.today || "") ? "Missing checkout" : "Checked in"}</span>}</td>
           <td className="px-5 py-4"><Location latitude={record.checkOutLatitude} longitude={record.checkOutLongitude} accuracy={record.checkOutAccuracy} /></td>
-          <td className="whitespace-nowrap px-5 py-4">{duration(record, data.today)}</td>
-        </tr>) : <tr><td colSpan={6} className="p-8 text-center text-slate-400">{error ? "Attendance could not be loaded." : "No attendance records for this month."}</td></tr>}</tbody>
+          <td className="whitespace-nowrap px-5 py-4">{duration(record, data?.today || "")}</td>
+        </tr>) : <tr><td colSpan={6} className="p-8 text-center text-slate-400">{error ? "Attendance could not be loaded." : search ? "No attendance records match your search." : "No attendance records for this month."}</td></tr>}</tbody>
       </table></div>
     </section>
   </div>;

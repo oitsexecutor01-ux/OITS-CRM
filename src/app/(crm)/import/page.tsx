@@ -1,5 +1,8 @@
 "use client";
 
+import { SearchBox } from "@/components/SearchBox";
+import { matchesSearch, searchIndexedRows } from "@/lib/search";
+
 import { useCallback, useEffect, useState } from "react";
 import {
   FileSpreadsheet,
@@ -63,6 +66,7 @@ function normalizeConsent(val: string): "OPTED_IN" | "PENDING" | "OPTED_OUT" | "
 }
 
 export default function ImportPage() {
+  const [search, setSearch] = useState("");
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [fileName, setFileName] = useState("");
   const [headers, setHeaders] = useState<string[]>([]);
@@ -197,6 +201,9 @@ export default function ImportPage() {
     }
   };
 
+  const visiblePreviewRows = searchIndexedRows(previewRows, search, row => [row.companyName, row.contactName, row.phone, row.email, row.city, row.industry, row.source, row.rowNumber, row.action, row.validationErrors, row.duplicateReasons]);
+  const visibleHistory = history.filter(row => matchesSearch(search, row.fileName, row.importedBy.name, row.importedBy.email, row.createdAt));
+  const visibleResults = report?.rowResults.filter(row => matchesSearch(search, row.rowNumber, row.companyName, row.outcome, row.reason)) || [];
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -324,6 +331,9 @@ export default function ImportPage() {
         </div>
       )}
 
+      <SearchBox value={search} onChange={setSearch} label="Search imports" placeholder="Company, contact, phone, file name, uploader or row result…" />
+      {step === 3 && <p className="text-xs text-slate-500">Showing {visiblePreviewRows.length} of {previewRows.length} preview rows. Search changes the display only; import processes all reviewed rows.</p>}
+
       {/* Step 3: Editable Preview & Duplicate Review */}
       {step === 3 && (
         <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
@@ -372,7 +382,8 @@ export default function ImportPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {previewRows.map((row, idx) => (
+                {visiblePreviewRows.length === 0 && <tr><td colSpan={8} className="p-6 text-center text-slate-500">No preview rows match your search.</td></tr>}
+                {visiblePreviewRows.map(({ row, index: idx }) => (
                   <tr key={row.rowNumber} className="hover:bg-slate-50/70">
                     <td className="px-3 py-2 text-slate-400">{row.rowNumber}</td>
                     <td className="px-3 py-2">
@@ -500,7 +511,8 @@ export default function ImportPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {report.rowResults.map((r) => (
+                {visibleResults.length === 0 && <tr><td colSpan={4} className="p-6 text-center text-slate-500">No result rows match your search.</td></tr>}
+                {visibleResults.map((r) => (
                   <tr key={r.rowNumber}>
                     <td className="px-4 py-2">{r.rowNumber}</td>
                     <td className="px-4 py-2 font-medium text-slate-900">{r.companyName}</td>
@@ -520,7 +532,7 @@ export default function ImportPage() {
           <History className="h-4 w-4 text-slate-500" />
           <h2 className="text-base font-semibold text-slate-900">Import History</h2>
         </div>
-        {history.length === 0 ? (
+        {visibleHistory.length === 0 ? (
           <p className="text-sm text-slate-500">No imports recorded yet.</p>
         ) : (
           <div className="overflow-x-auto">
@@ -537,7 +549,7 @@ export default function ImportPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {history.map((b) => (
+                {visibleHistory.map((b) => (
                   <tr key={b.id}>
                     <td className="px-4 py-2.5 font-semibold text-slate-900">{b.fileName}</td>
                     <td className="px-4 py-2.5 text-slate-600">{b.importedBy.name}</td>

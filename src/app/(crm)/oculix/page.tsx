@@ -1,4 +1,8 @@
 "use client";
+import { ServicePicker } from "@/components/ServicePicker";
+
+import { SearchBox } from "@/components/SearchBox";
+import { matchesSearch } from "@/lib/search";
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -37,6 +41,7 @@ interface PendingRecord {
 export default function OculixPendingPage() {
   const router = useRouter();
   const { user } = useAuth();
+  const [search, setSearch] = useState("");
   const [records, setRecords] = useState<PendingRecord[]>([]);
   const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
   const [statusFilter, setStatusFilter] = useState("PENDING");
@@ -48,7 +53,7 @@ export default function OculixPendingPage() {
   const [matchedCompanyId, setMatchedCompanyId] = useState("");
   const [companyName, setCompanyName] = useState("");
   const [contactName, setContactName] = useState("");
-  const [service, setService] = useState("CRM Implementation");
+  const [service, setService] = useState("");
   const [requirement, setRequirement] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -108,7 +113,7 @@ export default function OculixPendingPage() {
     setMatchedCompanyId(rec.matchedCompanyId || "");
     setCompanyName(rec.companyName || "");
     setContactName(rec.senderName || "");
-    setService("CRM / Software Services");
+    setService("");
     setRequirement(rec.summary);
     setConfirmed(false);
     setFormError(null);
@@ -154,6 +159,8 @@ export default function OculixPendingPage() {
       setSubmitting(false);
     }
   };
+
+  const visibleRows = records.filter(row => matchesSearch(search, row.senderName, row.companyName, row.phone, row.email, row.summary, row.outcome, row.channel, row.status));
 
   return (
     <div className="space-y-6">
@@ -201,16 +208,18 @@ export default function OculixPendingPage() {
         ))}
       </div>
 
+      <SearchBox value={search} onChange={setSearch} label="Search oculix" placeholder="Name, company, phone, email or summary…" />
+
       {loading ? (
         <div className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white" />
-      ) : records.length === 0 ? (
+      ) : visibleRows.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-14 text-center">
           <Bot className="mx-auto h-10 w-10 text-slate-300" />
-          <p className="mt-2 text-sm font-medium text-slate-700">No pending AI records</p>
+          <p className="mt-2 text-sm font-medium text-slate-700">{search ? "No AI records match your search." : "No AI records in this view."}</p>
         </div>
       ) : (
         <div className="space-y-3">
-          {records.map((rec) => (
+          {visibleRows.map((rec) => (
             <div
               key={rec.id}
               className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-3"
@@ -370,15 +379,7 @@ export default function OculixPendingPage() {
             {destination !== "LEAD" && (
               <>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Service
-                  </label>
-                  <input
-                    type="text"
-                    value={service}
-                    onChange={(e) => setService(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-                  />
+                  <ServicePicker value={service} onChange={setService} />
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">

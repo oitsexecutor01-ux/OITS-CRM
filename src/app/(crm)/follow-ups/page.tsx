@@ -1,4 +1,9 @@
 "use client";
+import { FollowUpReassign } from "@/components/FollowUpReassign";
+import { WORKFLOW_STEPS, WORKFLOW_LABELS } from "@/lib/workflow-calendar";
+
+import { SearchBox } from "@/components/SearchBox";
+import { matchesSearch } from "@/lib/search";
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -28,6 +33,7 @@ interface FollowUpRow {
   company: { id: string; name: string };
   enquiry?: { id: string; title: string; stage: string } | null;
   assignedTo: { id: string; name: string };
+  updatedAt: string; canManage?: boolean; reassignMembers?: { id: string; name: string }[];
 }
 
 const VIEWS = [
@@ -40,12 +46,14 @@ const VIEWS = [
 
 export default function FollowUpsPage() {
   const searchParams = useSearchParams();
+  const [stepFilter, setStepFilter] = useState(searchParams.get("step") || "");
   const initialView = (searchParams.get("view") || "TODAY").toUpperCase();
   const { user } = useAuth();
   const canWrite = user ? hasPermission(user.role, "followups:write") : false;
 
   const [view, setView] = useState(initialView);
   const [assignedToId, setAssignedToId] = useState("");
+  const [search, setSearch] = useState("");
   const [followUps, setFollowUps] = useState<FollowUpRow[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
@@ -76,6 +84,7 @@ export default function FollowUpsPage() {
   const loadFollowUps = useCallback(async () => {
     try {
       const params = new URLSearchParams();
+      if (stepFilter) params.set("step", stepFilter);
       params.set("view", view);
       if (assignedToId) params.set("assignedToId", assignedToId);
       const res = await fetch(`/api/follow-ups?${params.toString()}`);
@@ -85,7 +94,7 @@ export default function FollowUpsPage() {
     } finally {
       setLoading(false);
     }
-  }, [view, assignedToId]);
+  }, [view, assignedToId, stepFilter]);
 
   useEffect(() => {
     void Promise.resolve().then(() => loadFollowUps());
@@ -195,8 +204,15 @@ export default function FollowUpsPage() {
     loadFollowUps();
   };
 
+  const visibleRows = followUps.filter(row => matchesSearch(search, row.title, row.notes, row.company.name, row.enquiry?.title, row.assignedTo.name, row.status, row.dueAt));
+
   return (
     <div className="space-y-6">
+      <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">Workflow step
+        <select aria-label="Filter by workflow step" value={stepFilter} onChange={e => setStepFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+          <option value="">All steps</option>{WORKFLOW_STEPS.map(step => <option key={step} value={step}>{WORKFLOW_LABELS[step]}</option>)}
+        </select>
+      </label>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Follow-up Management</h1>
@@ -251,9 +267,11 @@ export default function FollowUpsPage() {
         </select>
       </div>
 
+      <SearchBox value={search} onChange={setSearch} label="Search follow-ups" placeholder="Title, company, enquiry or staff…" />
+
       {loading ? (
         <div className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white" />
-      ) : followUps.length === 0 ? (
+      ) : visibleRows.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-14 text-center">
           <CalendarClock className="mx-auto h-10 w-10 text-slate-300" />
           <p className="mt-2 text-sm font-medium text-slate-700">
@@ -262,7 +280,7 @@ export default function FollowUpsPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {followUps.map((item) => {
+          {visibleRows.map((item) => {
             const isOverdue =
               item.status !== "COMPLETED" && new Date(item.dueAt).getTime() < nowMs;
             return (
@@ -325,8 +343,9 @@ export default function FollowUpsPage() {
                   {item.notes && <p className="text-xs text-slate-500">{item.notes}</p>}
                 </div>
 
-                {canWrite && canEditWork(user, item.assignedTo.id) && item.status !== "COMPLETED" && (
+                {canWrite && (item.canManage ?? canEditWork(user, item.assignedTo.id)) && item.status !== "COMPLETED" && (
                   <div className="flex flex-wrap items-center gap-2">
+                    <FollowUpReassign item={item} onUpdated={() => { void loadFollowUps(); }} />
                     <button
                       type="button"
                       onClick={() => handleComplete(item.id)}

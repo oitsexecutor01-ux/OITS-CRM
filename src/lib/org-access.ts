@@ -33,7 +33,7 @@ export async function crmReadScopes(user: OrgAccount, db: Prisma.TransactionClie
     ],
   } : {};
   const followUp: Prisma.FollowUpWhereInput = ownerIds ? {
-    company: sheetCompany, OR: [{ assignedToId: ownerIds }, { createdById: ownerIds }],
+    assignedToId: ownerIds,
   } : {};
   const appointment: Prisma.AppointmentWhereInput = ownerIds ? {
     assignedStaffId: ownerIds,

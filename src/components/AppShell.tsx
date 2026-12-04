@@ -1,5 +1,6 @@
 "use client";
 
+import { canManageServiceCatalog } from "@/lib/service-catalog";
 import { useState, createContext, useContext, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -120,6 +121,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const navItems = [
     ...NAV_ITEMS,
+    ...(canManageServiceCatalog(user) ? [{ href: "/services", label: "Categories & Services", icon: FileText }] : []),
     { href: "/sheet-categories", label: "My Sheets", icon: FileSpreadsheet },
     { href: "/team", label: "Team & Roles", icon: ShieldCheck },
     ...(user?.role === "FOUNDER_ADMIN"

@@ -47,7 +47,7 @@ export async function processDueReminders(): Promise<number> {
 
     for (const reminder of dueReminders) {
       const claimed = await prisma.reminder.updateMany({
-        where: { id: reminder.id, status: "PENDING", remindAt: reminder.remindAt },
+        where: { id: reminder.id, status: "PENDING", remindAt: reminder.remindAt, userId: reminder.userId, updatedAt: reminder.updatedAt },
         data: {
           status: "DELIVERED",
           deliveredAt: new Date(),

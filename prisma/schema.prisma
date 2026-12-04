@@ -410,6 +410,7 @@ model Contact {
   enquiries    Enquiry[]
   activities   Activity[]
   appointments Appointment[]
+  followUps    FollowUp[]
   handoffs     DeliveryHandoff[]
   whatsAppMessages WhatsAppMessage[]
   aiCalls          AiCallRecord[]
@@ -594,6 +595,15 @@ model FollowUp {
   @@index([assignedToId, status])
   @@index([companyId])
   @@index([enquiryId])
+  workflowStep           String?
+  workflowRecordId       String?
+  workflowOriginStep     String?
+  workflowOriginRecordId String?
+  contactId             String?
+  contact               Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
+
+  @@index([workflowStep, workflowRecordId])
+
 }
 
 model Appointment {
@@ -627,6 +637,13 @@ model Appointment {
   @@index([assignedStaffId, startsAt])
   @@index([companyId])
   @@index([enquiryId])
+  workflowStep           String?
+  workflowRecordId       String?
+  workflowOriginStep     String?
+  workflowOriginRecordId String?
+
+  @@index([workflowStep, workflowRecordId])
+
 }
 
 model Reminder {
@@ -860,4 +877,12 @@ model IntegrationLog {
   createdAt  DateTime @default(now())
 
   @@index([provider, createdAt])
+}
+
+// Shared business catalogue. Version prevents two administrators overwriting edits.
+model ServiceCatalog {
+  id         String @id @default("main")
+  categories Json
+  version    Int @default(1)
+  updatedAt  DateTime @updatedAt
 }

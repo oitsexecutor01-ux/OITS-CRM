@@ -81,28 +81,28 @@ export function FormScanner({ fields, values, onApply, companies }: {
   const hasText = Boolean(sides.front.text.trim() || sides.back.text.trim());
   const companyMatch = companies && review.companyName ? matchScannedCompany(companies, review.companyName) : undefined;
   return <section className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <div><span className="text-sm font-semibold text-indigo-900">Fill from a card or document</span><p className="text-xs text-slate-500">Scan Front / Back, review details, then apply to this form.</p></div>
-      <button type="button" onClick={() => { if (open) cancel(); setOpen(value => !value); }} className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white">{open ? <X size={15} /> : <ScanLine size={15} />}{open ? "Close scanner" : "Scan / Upload"}</button>
+    <div className="flex items-center justify-between gap-2">
+      <span className="min-w-0 truncate text-xs font-semibold text-indigo-900">Scan card / document</span>
+      <button type="button" onClick={() => { if (open) cancel(); setOpen(value => !value); }} className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white">{open ? <X size={15} /> : <ScanLine size={15} />}{open ? "Close scanner" : "Scan / Upload"}</button>
     </div>
     {notice && <p role="status" className="mt-2 text-xs font-medium text-emerald-700">{notice}</p>}
     {open && <div className="mt-3 space-y-3">
-      <p className="text-xs text-slate-600">Scan one side or both. JPG, PNG or WebP · up to 10 MB each. Image text is read on this device; internet is needed to load the scanner.</p>
-      <label className="block text-xs text-slate-600">Text language <select disabled={busy} value={language} onChange={e => setLanguage(e.target.value as ScanLanguage)} className="ml-1 rounded-lg border border-slate-200 bg-white p-2"><option value="eng">English</option><option value="eng+tam">Tamil + English</option></select></label>
-      <div className="grid gap-3 sm:grid-cols-2">{(["front", "back"] as const).map(side => <div key={side} className="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
-        <div className="flex items-center justify-between"><h3 className="text-xs font-bold uppercase text-slate-700">{side === "front" ? "Front" : "Back"}</h3><span className="text-[11px] text-slate-500">{workingSide === side ? "Reading…" : sides[side].text ? "Scanned" : "Optional"}</span></div>
-        {sides[side].preview && <>
-          {/* Local object URLs do not use the Next.js image optimizer. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={sides[side].preview} alt={`${side} of selected card or document`} className="mx-auto h-28 max-w-full object-contain" />
-        </>}
-        <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={busy} onClick={() => { inputSide.current = side; camera.current?.click(); }} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-2 text-xs font-semibold disabled:opacity-50"><Camera size={14} />Photo {side}</button>
-          <button type="button" disabled={busy} onClick={() => { inputSide.current = side; upload.current?.click(); }} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-2 text-xs font-semibold disabled:opacity-50"><Upload size={14} />Upload {side}</button>
-          {sides[side].preview && <button type="button" disabled={busy} onClick={() => { const next = { ...sides, [side]: { preview: "", text: "", confidence: null } }; setSides(next); detect(next); setError(""); }} className="text-xs text-rose-700 disabled:opacity-50">Remove</button>}
-        </div>
-        {sides[side].confidence !== null && sides[side].confidence! < 65 && <p className="text-xs text-amber-700">Hard to read. Retake this side or correct its extracted text.</p>}
-      </div>)}</div>
+      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        <select aria-label="Scan text language" disabled={busy} value={language} onChange={e => setLanguage(e.target.value as ScanLanguage)} className="shrink-0 rounded-lg border border-slate-200 bg-white p-2 text-xs"><option value="eng">English</option><option value="eng+tam">Tamil + English</option></select>
+        {(["front", "back"] as const).map(side => <div key={side} className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1">
+          <span className="mr-1 text-xs font-semibold capitalize text-slate-700">{side}</span>
+          <button type="button" disabled={busy} aria-label={`Take ${side} photo`} title={`Take ${side} photo`} onClick={() => { inputSide.current = side; camera.current?.click(); }} className="rounded-md p-1.5 text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"><Camera size={16} /></button>
+          <button type="button" disabled={busy} aria-label={`Upload ${side} image`} title={`Upload ${side} image`} onClick={() => { inputSide.current = side; upload.current?.click(); }} className="rounded-md p-1.5 text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"><Upload size={16} /></button>
+        </div>)}
+      </div>
+      {(sides.front.preview || sides.back.preview) && <div className="grid grid-cols-2 gap-2">{(["front", "back"] as const).filter(side => sides[side].preview).map(side => <div key={side} className="space-y-1 rounded-lg border border-slate-200 bg-white p-2">
+        <div className="flex items-center justify-between gap-1"><span className="text-[11px] font-semibold capitalize">{side}{workingSide === side ? " · Reading…" : sides[side].text ? " · Scanned" : ""}</span><button type="button" disabled={busy} aria-label={`Remove ${side} image`} onClick={() => { const next = { ...sides, [side]: { preview: "", text: "", confidence: null } }; setSides(next); detect(next); setError(""); }} className="p-1 text-rose-700 disabled:opacity-50"><X size={13} /></button></div>
+        {/* Local object URLs do not use the Next.js image optimizer. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={sides[side].preview} alt={`${side} of selected card or document`} className="mx-auto h-20 max-w-full object-contain" />
+        {sides[side].confidence !== null && sides[side].confidence! < 65 && <p className="text-[11px] text-amber-700">Hard to read. Retake or correct the text.</p>}
+      </div>)}</div>}
+      <details className="text-[11px] text-slate-500"><summary className="cursor-pointer">Scan tips</summary><p className="mt-1">One side or both · JPG, PNG, WebP · 10 MB each. Text is read on this device; internet is needed to load the scanner.</p></details>
       <input ref={upload} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" aria-label="Upload image to scan" onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; void read(file, inputSide.current); }} />
       <input ref={camera} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="hidden" aria-label="Take photo to scan" onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; void read(file, inputSide.current); }} />
       {busy && <div className="flex items-center justify-between gap-2"><p role="status" aria-live="polite" className="text-xs font-semibold text-indigo-700">{workingSide}: {progress || "Starting scanner…"}</p><button type="button" onClick={cancel} className="text-xs font-semibold text-rose-700">Cancel scan</button></div>}

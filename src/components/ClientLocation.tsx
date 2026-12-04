@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { isIndianPin } from "@/lib/pincode";
 import { INDIA_CITIES, INDIA_STATES } from "@/lib/india-locations";
 import { getCurrentCoordinates, hasCoordinates, type LocationCompany } from "@/lib/location";
 
@@ -23,7 +24,41 @@ export function LocationFields({ value, onChange }: { value: LocationDraft; onCh
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [enterCustomCity, setEnterCustomCity] = useState(false);
+  const [pinStatus, setPinStatus] = useState({ pin: "", text: "" });
+  const pinEdited = useRef(false);
+  const latest = useRef({ value, onChange });
+  useEffect(() => { latest.current = { value, onChange }; }, [value, onChange]);
   const isIndia = value.country.trim().toLowerCase() === "india";
+  const pin = value.postalCode.trim();
+  useEffect(() => {
+    if (!isIndia || !isIndianPin(pin)) return;
+    const controller = new AbortController();
+    const original = latest.current.value;
+    // Existing profiles and complete scanned addresses keep their saved city/state.
+    if (!pinEdited.current && original.city && original.state) return;
+    const timer = setTimeout(async () => {
+      setPinStatus({ pin, text: "Finding city and state…" });
+      try {
+        const response = await fetch(`/api/pincode?pin=${pin}`, { signal: controller.signal });
+        const json = await response.json();
+        if (!response.ok) throw new Error(json.error || "PIN lookup unavailable. Enter city and state manually.");
+        if (controller.signal.aborted) return;
+        const current = latest.current;
+        if (current.value.postalCode.trim() !== pin || current.value.country.trim().toLowerCase() !== "india") return;
+        // Preserve edits made while the lookup was pending and all unrelated fields.
+        if (current.value.city !== original.city || current.value.state !== original.state) {
+          setPinStatus({ pin, text: "Your city/state edits were kept. Confirm they match this PIN." });
+          return;
+        }
+        current.onChange({ ...current.value, city: json.location.city, state: json.location.state });
+        setEnterCustomCity(false);
+        setPinStatus({ pin, text: "City/district and state filled from PIN. Confirm your city or town below." });
+      } catch (error) {
+        if (!controller.signal.aborted) setPinStatus({ pin, text: error instanceof Error ? error.message : "PIN lookup unavailable. Enter city and state manually." });
+      }
+    }, 400);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [pin, isIndia]);
   const cities = INDIA_CITIES[value.state] || [];
   const customCity = enterCustomCity || (value.city !== "" && !cities.includes(value.city));
   const fieldClass = "mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal";
@@ -41,6 +76,10 @@ export function LocationFields({ value, onChange }: { value: LocationDraft; onCh
     <div className="rounded-xl bg-indigo-50 p-3 text-xs text-indigo-800"><p>Capture GPS while at the client premises, or enter the client coordinates manually.</p><button type="button" disabled={busy} onClick={locate} className="mt-2 rounded-lg bg-indigo-600 px-3 py-2 font-semibold text-white disabled:opacity-50">{busy ? "Getting location…" : "Set Current Location"}</button><p role="status" className="mt-2">{message}</p></div>
     <div className="grid grid-cols-2 gap-3">
       <label className="col-span-2 text-xs font-semibold text-slate-700">Full address *<input required value={value.address} onChange={(e) => onChange({ ...value, address: e.target.value })} className={fieldClass} /></label>
+      <label className="col-span-2 text-xs font-semibold text-slate-700">{isIndia ? "PIN code" : "Postal code"}
+        <input value={value.postalCode} inputMode={isIndia ? "numeric" : "text"} autoComplete="postal-code" maxLength={isIndia ? 6 : 20} placeholder={isIndia ? "Enter 6-digit PIN to fill city and state" : "Postal code"} onChange={e => { pinEdited.current = true; onChange({ ...value, postalCode: isIndia ? e.target.value.replace(/\D/g, "").slice(0, 6) : e.target.value }); }} className={fieldClass} />
+        {isIndia && pinStatus.pin === pin && <p role="status" className="mt-1 text-xs font-normal text-slate-500">{pinStatus.text}</p>}
+      </label>
       <label className="text-xs font-semibold text-slate-700">State / Union territory{isIndia ? " *" : ""}
         {isIndia ? <select required value={value.state} onChange={(e) => { onChange({ ...value, state: e.target.value, city: "" }); setEnterCustomCity(false); }} className={fieldClass}>
           <option value="">Select state</option>
@@ -56,7 +95,7 @@ export function LocationFields({ value, onChange }: { value: LocationDraft; onCh
         </select></label>
         {customCity && <label className="mt-2 block">City / town name *<input required value={value.city} onChange={(e) => onChange({ ...value, city: e.target.value })} placeholder="Enter city or town" className={fieldClass} /></label>}</> : <label>City *<input required value={value.city} onChange={(e) => onChange({ ...value, city: e.target.value })} className={fieldClass} /></label>}
       </div>
-      {([['postalCode', 'Postal code', false], ['country', 'Country', true], ['latitude', 'Latitude', true], ['longitude', 'Longitude', true]] as const).map(([key, label, required]) => <label key={key} className="text-xs font-semibold text-slate-700">{label}{required ? ' *' : ''}<input required={required} type={key === 'latitude' || key === 'longitude' ? 'number' : 'text'} step="any" min={key === 'latitude' ? -90 : key === 'longitude' ? -180 : undefined} max={key === 'latitude' ? 90 : key === 'longitude' ? 180 : undefined} value={value[key]} onChange={(e) => onChange({ ...value, [key]: e.target.value })} className={fieldClass} /></label>)}
+      {([['country', 'Country', true], ['latitude', 'Latitude', true], ['longitude', 'Longitude', true]] as const).map(([key, label, required]) => <label key={key} className="text-xs font-semibold text-slate-700">{label}{required ? ' *' : ''}<input required={required} type={key === 'latitude' || key === 'longitude' ? 'number' : 'text'} step="any" min={key === 'latitude' ? -90 : key === 'longitude' ? -180 : undefined} max={key === 'latitude' ? 90 : key === 'longitude' ? 180 : undefined} value={value[key]} onChange={(e) => onChange({ ...value, [key]: e.target.value })} className={fieldClass} /></label>)}
     </div>
     {hasCoordinates(point) && <LocationMap company={point} name="Client preview" />}
   </div>;

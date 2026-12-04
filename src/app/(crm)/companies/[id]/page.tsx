@@ -1,5 +1,8 @@
 "use client";
 
+import { SearchBox } from "@/components/SearchBox";
+import { matchesSearch } from "@/lib/search";
+
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -67,6 +70,7 @@ export default function CompanyDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const { user } = useAuth();
+  const [search, setSearch] = useState("");
   const canDeleteContact = user ? hasPermission(user.role, "contacts:delete") : false;
   const canDeleteCompany = user ? hasPermission(user.role, "companies:delete") : false;
 
@@ -212,8 +216,11 @@ export default function CompanyDetailPage() {
     );
   }
 
+  const visibleContacts = company.contacts.filter(contact => matchesSearch(search, contact.name, contact.jobTitle, contact.email, contact.phone, contact.whatsappNumber));
+  const visibleEnquiries = company.enquiries.filter(enquiry => matchesSearch(search, enquiry.title, enquiry.service, enquiry.stage));
   return (
     <div className="space-y-6">
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
           <Link
@@ -277,6 +284,8 @@ export default function CompanyDetailPage() {
 
       <CompanyLocationCard company={company} onSaved={loadCompany} />
 
+      <SearchBox value={search} onChange={setSearch} label="Search this company" placeholder="Search this company’s contacts, phones, emails or enquiries…" />
+
       <div className="grid gap-6 lg:grid-cols-5">
         <div className="space-y-6 lg:col-span-2">
           {/* Contacts */}
@@ -284,7 +293,7 @@ export default function CompanyDetailPage() {
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-semibold text-slate-900">
-                Contacts ({company.contacts.length})
+                Contacts ({visibleContacts.length})
               </h2>
               {canWriteContact && (
                 <button
@@ -298,11 +307,11 @@ export default function CompanyDetailPage() {
               )}
             </div>
 
-            {company.contacts.length === 0 ? (
-              <p className="mt-4 text-sm text-slate-500">No contacts added yet.</p>
+            {visibleContacts.length === 0 ? (
+              <p className="mt-4 text-sm text-slate-500">{search ? "No contacts match your search." : "No contacts added yet."}</p>
             ) : (
               <div className="mt-4 space-y-3">
-                {company.contacts.map((contact) => (
+                {visibleContacts.map((contact) => (
                   <div
                     key={contact.id}
                     id={`contact-${contact.id}`}
@@ -405,7 +414,7 @@ export default function CompanyDetailPage() {
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-semibold text-slate-900">
-                Enquiries ({company.enquiries.length})
+                Enquiries ({visibleEnquiries.length})
               </h2>
               <Link
                 href="/enquiries"
@@ -415,11 +424,11 @@ export default function CompanyDetailPage() {
                 Pipeline
               </Link>
             </div>
-            {company.enquiries.length === 0 ? (
-              <p className="mt-4 text-sm text-slate-500">No enquiries for this company.</p>
+            {visibleEnquiries.length === 0 ? (
+              <p className="mt-4 text-sm text-slate-500">{search ? "No enquiries match your search." : "No enquiries for this company."}</p>
             ) : (
               <div className="mt-4 space-y-2.5">
-                {company.enquiries.map((enq) => {
+                {visibleEnquiries.map((enq) => {
                   const stageMeta = ENQUIRY_STAGES.find((s) => s.key === enq.stage);
                   return (
                     <Link

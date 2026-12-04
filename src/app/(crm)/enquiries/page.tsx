@@ -1,8 +1,11 @@
 "use client";
+import { ServicePicker } from "@/components/ServicePicker";
+import { DashboardCalendar } from "@/components/DashboardCalendar";
+import { WorkflowActions } from "@/components/WorkflowActions";
 
 import type { EnquiryStage } from "@prisma/client";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -16,6 +19,7 @@ import {
   BriefcaseBusiness,
   GripVertical,
 } from "lucide-react";
+import { CompanyContactSelect } from "@/components/CompanyContactSelect";
 import { FormScanner } from "@/components/FormScanner";
 import { ENQUIRY_SCAN_FIELDS, matchScannedCompany } from "@/lib/form-scan";
 import { Modal } from "@/components/Modal";
@@ -79,12 +83,15 @@ export default function EnquiriesPage() {
   const [stage, setStage] = useState<EnquiryRow["stage"]>("NEW");
   const [expectedDecisionDate, setExpectedDecisionDate] = useState("");
   const [companyId, setCompanyId] = useState("");
+  const [contactId, setContactId] = useState("");
   const [ownerId, setOwnerId] = useState("");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const searchSequence = useRef(0);
   const loadEnquiries = useCallback(async () => {
+    const sequence = ++searchSequence.current;
     try {
       const params = new URLSearchParams();
       if (search.trim()) params.set("search", search.trim());
@@ -92,17 +99,22 @@ export default function EnquiriesPage() {
       if (ownerFilter) params.set("ownerId", ownerFilter);
       const res = await fetch(`/api/enquiries?${params.toString()}`);
       const json = await res.json();
+      if (sequence !== searchSequence.current) return;
       if (!res.ok) throw new Error(json.error || "Unable to load enquiries.");
       setEnquiries(json.enquiries || []);
     } catch (error) {
+      if (sequence !== searchSequence.current) return;
       setActionError(error instanceof Error ? error.message : "Unable to load enquiries.");
     } finally {
-      setLoading(false);
+      if (sequence === searchSequence.current) setLoading(false);
     }
   }, [search, stageFilter, ownerFilter]);
 
   useEffect(() => {
-    void Promise.resolve().then(() => loadEnquiries());
+    let active = true;
+    const sequence = searchSequence;
+    void Promise.resolve().then(() => { if (active) return loadEnquiries(); });
+    return () => { active = false; sequence.current++; };
   }, [loadEnquiries]);
 
   useEffect(() => {
@@ -126,6 +138,7 @@ export default function EnquiriesPage() {
     setStage("NEW");
     setExpectedDecisionDate("");
     setCompanyId(companies[0]?.id || "");
+    setContactId("");
     setOwnerId(user?.id || "");
     setNotes("");
     setFormError(null);
@@ -149,6 +162,7 @@ export default function EnquiriesPage() {
           stage,
           expectedDecisionDate: expectedDecisionDate || null,
           companyId,
+          contactId: contactId || null,
           ownerId: ownerId || null,
           notes: notes || null,
         }),
@@ -258,7 +272,8 @@ export default function EnquiriesPage() {
         <div className="relative">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <input
-            type="text"
+            type="search"
+            aria-label="Search enquiries"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search title, service, company..."
@@ -382,6 +397,7 @@ export default function EnquiriesPage() {
                           )}
                         </div>
 
+                        {!enq.client && enq.stage !== "REPEAT" && <div className="mt-2"><WorkflowActions step="ENQUIRY" recordId={enq.id} /></div>}
                         {enq.stage === "REPEAT" && <Link href="/leads" className="mt-2 block text-xs font-semibold text-indigo-600">Repeat sent to Leads →</Link>}
                         {enq.stage === "WON" && (
                           <div className="mt-2">
@@ -438,6 +454,7 @@ export default function EnquiriesPage() {
                           {enq.title}
                         </Link>
                         <div className="text-xs text-slate-500">{enq.service}</div>
+                        {!enq.client && enq.stage !== "REPEAT" && <WorkflowActions step="ENQUIRY" recordId={enq.id} />}
                       </td>
                       <td className="px-5 py-3.5">
                         <Link
@@ -482,6 +499,8 @@ export default function EnquiriesPage() {
         </div>
       )}
 
+      <DashboardCalendar step="ENQUIRY" />
+
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
@@ -491,6 +510,7 @@ export default function EnquiriesPage() {
         <form onSubmit={handleCreate} className="space-y-4">
           <FormScanner fields={ENQUIRY_SCAN_FIELDS} companies={companies} values={{ companyName: companies.find(c => c.id === companyId)?.name, title, service, requirement, quotedAmount, expectedDecisionDate }} onApply={scan => {
             if (scan.companyName) {
+              setContactId("");
               const match = matchScannedCompany(companies, scan.companyName);
               if (!match) { setCompanyId(""); setFormError("Scanned company has no unique match. Select an existing company below, or add it in Data first."); }
               else { setCompanyId(match.id); setFormError(null); }
@@ -505,7 +525,7 @@ export default function EnquiriesPage() {
             <label className="mb-1 block text-xs font-semibold text-slate-700">Company *</label>
             <select
               value={companyId}
-              onChange={(e) => setCompanyId(e.target.value)}
+              onChange={(e) => { setCompanyId(e.target.value); setContactId(""); }}
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
               required
             >
@@ -517,6 +537,7 @@ export default function EnquiriesPage() {
               ))}
             </select>
           </div>
+          <CompanyContactSelect companyId={companyId} value={contactId} onChange={setContactId} />
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
@@ -532,15 +553,7 @@ export default function EnquiriesPage() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Service *</label>
-              <input
-                type="text"
-                value={service}
-                onChange={(e) => setService(e.target.value)}
-                placeholder="e.g. Web Application"
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-                required
-              />
+              <ServicePicker value={service} onChange={setService} />
             </div>
           </div>
           <div>

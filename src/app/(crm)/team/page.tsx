@@ -1,5 +1,8 @@
 "use client";
 
+import { SearchBox } from "@/components/SearchBox";
+import { matchesSearch } from "@/lib/search";
+
 import { useCallback, useEffect, useState } from "react";
 import type { Department, OrgRole, UserRole } from "@prisma/client";
 import { Pencil, Plus, Trash2 } from "lucide-react";
@@ -15,6 +18,7 @@ const empty = { name: "", email: "", password: "", orgRole: "" as OrgRole | "", 
 
 export default function TeamPage() {
   const { user } = useAuth();
+  const [search, setSearch] = useState("");
   const [members, setMembers] = useState<Member[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -101,6 +105,7 @@ export default function TeamPage() {
     finally { setBusy(false); }
   }
 
+  const visibleMembers = members.filter(member => matchesSearch(search, member.name, member.email, member.orgRole ? ORG_LABELS[member.orgRole] : ROLE_LABELS[member.role], member.department ? DEPARTMENT_LABELS[member.department] : "", member.division, member.reportsTo?.name, member.isActive ? "Active" : "Inactive"));
   return <div className="space-y-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-2xl font-bold text-slate-900">Team & Roles</h1>
@@ -108,10 +113,11 @@ export default function TeamPage() {
     </header>
     {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
     {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+    <SearchBox value={search} onChange={setSearch} label="Search team" placeholder="Name, email, role, department or reporting person…" />
     <div className="overflow-x-auto rounded-xl border bg-white">
       <table className="w-full whitespace-nowrap text-left text-sm">
         <thead className="bg-slate-50 text-slate-600"><tr>{["Name", "Role", "Department", "Reports To", "Status", "Actions"].map(label => <th key={label} className="p-3">{label}</th>)}</tr></thead>
-        <tbody>{loading && !error && <tr><td colSpan={6} className="p-4 text-slate-500">Loading team members…</td></tr>}{members.map(member => {
+        <tbody>{loading && !error && <tr><td colSpan={6} className="p-4 text-slate-500">Loading team members…</td></tr>}{visibleMembers.map(member => {
           const canEdit = founder || member.reportsToId === user?.id;
           return <tr key={member.id} className="border-t">
             <td className="p-3 font-medium">{member.name}<div className="text-xs font-normal text-slate-500">{member.email}</div></td>
@@ -121,7 +127,7 @@ export default function TeamPage() {
             <td className="p-3">{member.isActive ? "Active" : "Inactive"}</td>
             <td className="space-x-3 p-3">{canEdit && <button aria-label={`Edit ${member.name}`} className="text-indigo-700" onClick={() => start(member)}><Pencil size={16} /></button>}{canEdit && member.id !== user?.id && <button className="text-slate-600 underline" onClick={() => void toggle(member)}>{member.isActive ? "Deactivate" : "Activate"}</button>}{founder && member.id !== user?.id && <button aria-label={`Delete ${member.name}`} className="text-rose-600" onClick={() => { setDeleteError(""); setDeleting(member); }}><Trash2 size={16} /></button>}</td>
           </tr>;
-        })}</tbody>
+        })}{!loading && !error && visibleMembers.length === 0 && <tr><td colSpan={6} className="p-6 text-center text-slate-500">No team members match your search.</td></tr>}</tbody>
       </table>
     </div>
     <Modal open={open} onClose={() => setOpen(false)} title={editing ? "Edit account" : "Add team member"}>

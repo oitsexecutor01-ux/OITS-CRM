@@ -1,3 +1,4 @@
+import { moveWorkflowWork } from "@/lib/workflow-work";
 import { savedSalesProfile } from "@/lib/sales-flow";
 import { crmReadScopes } from "@/lib/org-access";
 import { assertScopedAssignment, assertWorkOwner } from "@/lib/work-access";
@@ -151,6 +152,8 @@ export async function POST(
         }
       }
 
+      await moveWorkflowWork(tx, "ENQUIRY", enquiry.id, "CLIENTS", targetClient.id, targetClient.companyId);
+
       await assertScopedAssignment(user, parsed.deliveryOwnerId || undefined, user.id, tx);
 
       // Create Delivery Handoff linked to original company, enquiry, and client
@@ -203,7 +206,7 @@ export async function POST(
       });
 
       return { client: targetClient, handoff };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000, maxWait: 10000 });
 
     return NextResponse.json(result, { status: 201 });
   } catch (error) {

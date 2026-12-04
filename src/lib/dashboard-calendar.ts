@@ -6,6 +6,9 @@ export type CalendarEvent = {
   id: string; kind: "followUp" | "appointment" | "task"; title: string;
   date: string; startsAt: string | null; endsAt?: string; status: string;
   description: string | null; context: string | null; location?: string | null;
+  workflowStep?: string | null; workflowRecordId?: string | null; workflowOriginStep?: string | null;
+  version?: string; contactName?: string | null; assignedToId?: string;
+  canManage?: boolean; reassignMembers?: { id: string; name: string }[];
   assignedTo: CalendarPerson; createdBy: CalendarPerson; hasDueDate?: boolean;
 };
 export const CALENDAR_TYPES = {

@@ -261,7 +261,7 @@ Sheet headers:
 Record ID | Company ID | Name | Branch | Contact Name | Designation | Phone | Email | City | Address
 ```
 
-Repeat Company ID for every contact of the same company. IDs are scoped to the sheet owner, including across tabs. Each row needs a unique permanent Record ID within its tab. When the Company ID column exists, fill it on every row. Keep both IDs unchanged after sync. Existing name-only sheets remain supported; adding IDs to linked rows preserves the existing company/contact/client. Conflicting IDs on previously shared companies fail without merging unrelated records.
+Repeat Company ID for contacts belonging to the same company. Company ID is optional and scoped to the sheet owner, including across tabs. Each row needs a unique permanent Record ID within its tab. Blank Company IDs use name-based matching for new rows and preserve the company identity of previously linked rows. Changing Company ID relinks that sheet row to the selected company, contact and client; the previous CRM records and their history are retained. Existing legacy companies can adopt the same Company ID without blocking the sync. Same-name, same-number duplicate contacts reuse the earliest exact match; different contact names remain separate.
 
 Branch rows store City and Address on the branch instead of replacing the company's main address. Optional Branch City and Branch Address override these columns. Branch names are matched without case/spacing differences within a company. Designation (also Job Title or Role) describes the client contact; it never changes CRM account permissions. Company and Contacts pages support manual branch/contact entry. Contacts and client details show branch information.
 
@@ -281,7 +281,7 @@ npx prisma db execute --file prisma/updates/20261204_sales_flow.sql --schema pri
 npx prisma generate
 ```
 
-Data reads follow the owner's reporting tree and company visibility. Moves require ownership or existing management rights. Sales staff can convert their own Won enquiries; unrelated teams cannot access or convert records.
+Data reads follow the owner's reporting tree and company visibility. Data promotion is allowed for the owner and their reporting superiors, preserving the original Executive as lead owner and recording the acting superior in history. Sales staff can convert their own Won enquiries; unrelated teams cannot access or convert records.
 
 
 Local development now applies the additive sales-flow update before starting Next.js, then regenerates Prisma. Restart an already running dev server using `npm run dev`. To apply the update separately, run `npm run db:update:sales-flow`; this command uses the same `.env.local`/`.env` precedence as Next.js. If Neon is unreachable, startup stops with an actionable error. No reset or deletion is performed. Missing-table/column requests return a setup-pending 503 response, and the Data page offers Retry instead of displaying an empty-data message.
@@ -294,3 +294,55 @@ Data / Add Client, Lead editing, Lead-to-Enquiry, new Enquiry, Enquiry editing a
 Images are recognized in the browser with Tesseract.js 6.0.1, loaded on demand from jsDelivr; its worker downloads the OCR core and language models. No paid API key is required. Internet is required to load those resources, and downloads may take time on the first scan. English and Tamil + English are available. Supported input: JPG, PNG, WebP, up to 10 MB and 40 megapixels per side. PDF/HEIC files should be supplied as a supported screenshot/photo. Extraction is conservative and works best with clearly printed text and field labels; review and correct uncertain values. Current profile amounts are INR, so foreign-currency amounts are not automatically mapped.
 
 Scanned contact details can be reviewed/edited in the optional contact section of Data / Add Client. Saving creates or reuses a company-local contact with pending consent; existing contact details are not overwritten. A Data record preserves the selected contact through Lead conversion, rather than substituting a different primary contact. Website details are saved on the company. No extra database migration is required for scanning beyond the existing CRM schema.
+
+
+### Multiple people in Data / Add Client
+
+The profile form now has repeatable Contact 01, Contact 02, etc. blocks with name, designation, phone, WhatsApp and email, plus Add another contact, Remove and Primary contact controls. Each contact has its own Front / Back scanner; applying a scan changes only that person. The company scanner handles company/location/service fields separately. Removing a draft never deletes an already saved CRM contact. Empty optional blocks are skipped, partial contacts require a name, and exact duplicate people are rejected; different people may share a company phone. Up to 20 contacts can be submitted per entry.
+
+Saving creates/reuses one company and its contacts in one transaction. The selected person becomes the company primary and is preserved in the Data record, so Go to Lead still uses that person even if the company's primary later changes. Data cards offer a contact picker for Call / WhatsApp / Email; this picker does not change the saved Lead primary. New Enquiry and Lead-to-Enquiry forms provide company-scoped contact selection. Conversion preserves all company contacts and rejects contact IDs from another company. Add Client also supports multiple people and stores the selected primary contact. Legacy single-contact payloads remain supported; no database migration is needed for this change.
+
+
+### Search across CRM pages
+
+Record lists have text search above their results, including appointments (list and calendar), follow-ups, reminders, attendance history, team accounts, AI Pending, report tables, imports and integration history. Company/client details include searches for their linked contacts and deals, and activity timelines have a separate history search. Dashboard search covers recent activity; Sheets provides separate connection/category-directory and paginated-row searches. The retired Quotations URL still redirects to the searchable enquiry pipeline.
+
+Date, month, status, owner and team visibility filters remain in effect. Attendance/report summary totals stay unchanged when searching their rows. Import preview search only filters the display; edits retain original row indexes and import still processes all reviewed rows. Clearing submitted Tasks/Daily Logs searches also clears the active filter. Existing server-search pages reject stale responses when queries change quickly. Data search now includes company, contacts, contact methods, location, service, scope, quote reference and owner; integration searches run before history limits and preserve message ownership/global-log restrictions.
+
+
+### Step calendars and scheduling
+
+Data, Leads, Enquiry and Clients each have their own calendar below the records. Use a record's **Schedule** action to create a follow-up (blue) or appointment (green), choose its company contact and an active assignee in your reporting team. Dates and reminders use IST. Calendar details support completion, rescheduling and downward reassignment; appointments can also be cancelled. Main Follow-ups and Appointments pages include a workflow-step filter and reassignment.
+
+Scheduling visibility follows the assigned member's reporting chain, including on the dashboard and reminders. A previous creator does not retain access after their item is reassigned outside their reporting subtree. Source record permissions are checked separately before creating work; assigning an item does not transfer the company or source record. Pending work follows Data → Lead → Enquiry → Client and Enquiry → Repeat Lead atomically, preserving its creator, contact, assignee, original step and completed history. Work without a step link remains on the main scheduling pages/dashboard; existing enquiry-linked work is backfilled by the update.
+
+Before starting this version, apply the additive update against the same database used by Next.js (including any `.env.local` override), regenerate Prisma, then restart the dev server:
+
+```sh
+npm run db:update:sales-flow
+npx prisma generate
+npm run dev
+```
+
+`npm run dev` also runs both additive updates before starting; no data reset is performed.
+
+### Shared categories and services
+
+Founder, CEO, Director, General Manager and HR manage the shared catalogue from
+Dashboard → Categories & Services (`/services`). Other signed-in staff can read
+and select options but cannot change the catalogue, including through the API.
+The initial six categories and 46 options match the supplied screenshots.
+
+`npm run db:update:sales-flow` now includes
+`prisma/updates/20261204_service_catalog.sql`; `npm run dev` runs it automatically
+through predev. Restart an existing dev server after applying the schema so its
+Prisma client picks up ServiceCatalog. The update seeds once and never replaces
+administrator edits on subsequent runs.
+
+Forms use a shared checkbox picker. Selections are saved as category-qualified,
+newline-separated text in the existing service/profile fields so Data → Lead →
+Enquiry → Client conversions and older records continue to work. Existing,
+scanned, hidden or renamed service snapshots stay selected until explicitly
+unchecked. Hiding categories/services removes them from new choices while
+preserving saved records. A catalogue version check rejects concurrent edits
+with 409; reload and reapply your changes in that case.

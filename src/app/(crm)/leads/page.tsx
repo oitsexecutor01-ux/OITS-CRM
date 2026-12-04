@@ -1,4 +1,7 @@
 "use client";
+import { ServicePicker } from "@/components/ServicePicker";
+import { DashboardCalendar } from "@/components/DashboardCalendar";
+import { WorkflowActions } from "@/components/WorkflowActions";
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -13,6 +16,7 @@ import {
   Phone,
   Mail,
 } from "lucide-react";
+import { CompanyContactSelect } from "@/components/CompanyContactSelect";
 import { FormScanner } from "@/components/FormScanner";
 import { LEAD_SCAN_FIELDS, ENQUIRY_SCAN_FIELDS } from "@/lib/form-scan";
 import { Modal } from "@/components/Modal";
@@ -25,6 +29,7 @@ import { LEAD_SOURCES, formatDateTime } from "@/lib/utils";
 
 interface LeadRow {
   id: string;
+  companyId?: string | null;
   companyName: string;
   contactName: string;
   jobTitle?: string | null;
@@ -87,6 +92,7 @@ export default function LeadsPage() {
   const [status, setStatus] = useState<LeadRow["status"]>("NEW");
   const [assignedStaffId, setAssignedStaffId] = useState("");
   const [notes, setNotes] = useState("");
+  const [leadServices, setLeadServices] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -96,6 +102,7 @@ export default function LeadsPage() {
 
   // Convert to Enquiry modal
   const [convertLead, setConvertLead] = useState<LeadRow | null>(null);
+  const [enqContactId, setEnqContactId] = useState("");
   const [enqTitle, setEnqTitle] = useState("");
   const [enqService, setEnqService] = useState("");
   const [enqReq, setEnqReq] = useState("");
@@ -166,6 +173,7 @@ export default function LeadsPage() {
     setStatus(leadPipelineStage(l.status) as LeadRow["status"]);
     setAssignedStaffId(l.assignedStaffId || "");
     setNotes(l.notes || "");
+    setLeadServices(savedSalesProfile(l.profile)?.service || "");
     setFormError(null);
     setModalOpen(true);
   };
@@ -182,6 +190,7 @@ export default function LeadsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           companyName,
+          service: leadServices,
           contactName,
           jobTitle: jobTitle || null,
           phone: phone || null,
@@ -226,6 +235,7 @@ export default function LeadsPage() {
 
   const openConvert = (lead: LeadRow) => {
     setConvertLead(lead);
+    setEnqContactId("");
     setEnqTitle(`${lead.companyName} — New Enquiry`);
     const profile = savedSalesProfile(lead.profile);
     setEnqService(profile?.service || "");
@@ -245,6 +255,7 @@ export default function LeadsPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          contactId: enqContactId || null,
           title: enqTitle,
           service: enqService,
           requirement: enqReq,
@@ -296,7 +307,8 @@ export default function LeadsPage() {
         <div className="relative">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <input
-            type="text"
+            type="search"
+            aria-label="Search leads"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search company, contact, phone..."
@@ -347,6 +359,7 @@ export default function LeadsPage() {
                 <p className="text-xs text-slate-500">{lead.source} · {lead.assignedStaff?.name || "Unassigned"}</p>
                 {canWrite && canEditWork(user, lead.assignedStaffId) && <select aria-label={`Stage for ${lead.companyName}`} value={leadPipelineStage(lead.status)} disabled={movingId !== null} onChange={(event) => { void moveLead(lead, event.target.value as LeadRow["status"]); }} className="w-full rounded-lg border border-slate-200 p-2 text-xs">{LEAD_PIPELINE.map((stage) => <option key={stage.key} value={stage.key}>{stage.label}</option>)}</select>}
                 <div className="flex flex-wrap gap-2">
+                  <WorkflowActions step="LEADS" recordId={lead.id} />
                   <button type="button" onClick={() => { void openOutreach(lead); }} className="text-xs font-semibold text-slate-600">Outreach</button>
                   {canWrite && canEditWork(user, lead.assignedStaffId) && <button type="button" onClick={() => openEdit(lead)} className="text-xs font-semibold text-indigo-600">Edit</button>}
                   {canConvert && canEditWork(user, lead.assignedStaffId) && <button type="button" onClick={() => openConvert(lead)} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white">Go to Enquiry →</button>}
@@ -494,6 +507,7 @@ export default function LeadsPage() {
                     </td>
                     <td className="px-5 py-3.5 text-right">
                       <div className="inline-flex items-center gap-1.5">
+                        {lead.status !== "CONVERTED" && <WorkflowActions step="LEADS" recordId={lead.id} />}
                         <button
                           type="button"
                           onClick={() => openOutreach(lead)}
@@ -532,6 +546,8 @@ export default function LeadsPage() {
         </div>
       </div>
       )}
+
+      <DashboardCalendar step="LEADS" />
 
       {/* Add/Edit Lead Modal */}
       <Modal
@@ -683,6 +699,7 @@ export default function LeadsPage() {
               </select>
             </div>
           </div>
+          <ServicePicker value={leadServices} onChange={setLeadServices} required={false} />
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">Notes</label>
             <textarea
@@ -742,6 +759,7 @@ export default function LeadsPage() {
         }
       >
         <form onSubmit={handleConvert} className="space-y-4">
+          {convertLead?.companyId && <CompanyContactSelect companyId={convertLead.companyId} value={enqContactId} onChange={setEnqContactId} emptyLabel={`Use lead contact: ${convertLead.contactName}`} />}
           <FormScanner fields={ENQUIRY_SCAN_FIELDS.filter(field => field !== "companyName")} values={{ title: enqTitle, service: enqService, requirement: enqReq, quotedAmount: enqAmount, expectedDecisionDate: enqDate }} onApply={scan => {
             if (scan.title) setEnqTitle(scan.title);
             if (scan.service) setEnqService(scan.service);
@@ -762,14 +780,7 @@ export default function LeadsPage() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Service *</label>
-            <input
-              type="text"
-              value={enqService}
-              onChange={(e) => setEnqService(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-              required
-            />
+            <ServicePicker value={enqService} onChange={setEnqService} />
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">

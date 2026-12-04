@@ -8,6 +8,8 @@ import { formatIstTime, getIstDateKey } from "@/lib/timezone";
 import { ORG_LABELS } from "@/lib/organization";
 import { ROLE_LABELS } from "@/lib/rbac";
 import { Modal } from "@/components/Modal";
+import { WorkflowEventControls } from "@/components/WorkflowEventControls";
+import { WORKFLOW_CHANGED, WORKFLOW_LABELS, type WorkflowStep } from "@/lib/workflow-calendar";
 import { StaffTaskDetail } from "@/components/StaffTaskDetail";
 
 const control = "inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40";
@@ -17,7 +19,7 @@ function timing(event: CalendarEvent) {
   return event.startsAt ? `${formatIstTime(event.startsAt)}${event.endsAt ? ` – ${formatIstTime(event.endsAt)}` : ""}` : event.hasDueDate ? "Due today" : "Assigned today · No due date";
 }
 
-export function DashboardCalendar() {
+export function DashboardCalendar({ step }: { step?: WorkflowStep } = {}) {
   const today = getIstDateKey();
   const [month, setMonth] = useState(today.slice(0, 7));
   const [day, setDay] = useState(today);
@@ -25,18 +27,23 @@ export function DashboardCalendar() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
-  const [filters, setFilters] = useState({ followUp: true, appointment: true, task: true });
+  const [filters, setFilters] = useState({ followUp: true, appointment: true, task: !step });
   const [selected, setSelected] = useState<CalendarEvent | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
-    fetch(`/api/dashboard/calendar?month=${month}`, { cache: "no-store", signal: controller.signal })
+    fetch(`/api/dashboard/calendar?month=${month}${step ? `&step=${step}` : ""}`, { cache: "no-store", signal: controller.signal })
       .then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error || "Unable to load calendar."); return data; })
       .then(data => { if (active) { setEvents(data.events); setError(""); } })
       .catch(err => { if (active) { setError(err.message || "Unable to load calendar."); setEvents([]); } })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; controller.abort(); };
-  }, [month, refresh]);
+  }, [month, refresh, step]);
+  useEffect(() => {
+    const changed = () => { setLoading(true); setSelected(null); setRefresh(value => value + 1); };
+    window.addEventListener(WORKFLOW_CHANGED, changed);
+    return () => window.removeEventListener(WORKFLOW_CHANGED, changed);
+  }, []);
   function changeMonth(value: string) {
     if (value === month) { setDay(value === today.slice(0, 7) ? today : `${value}-01`); return; }
     setLoading(true); setEvents([]); setSelected(null); setMonth(value); setDay(value === today.slice(0, 7) ? today : `${value}-01`);
@@ -46,9 +53,9 @@ export function DashboardCalendar() {
   const daily = visible.filter(event => event.date === day);
   const grouped = new Map<string, CalendarEvent[]>();
   for (const event of visible) grouped.set(event.date, [...(grouped.get(event.date) || []), event]);
-  return <section aria-label="Team calendar" className="rounded-2xl border border-slate-200 bg-white shadow-2xs">
+  return <section aria-label={step ? `${WORKFLOW_LABELS[step]} calendar` : "Team calendar"} className="rounded-2xl border border-slate-200 bg-white shadow-2xs">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4 sm:p-5">
-      <div><h2 className="flex items-center gap-2 text-base font-bold text-slate-900"><CalendarDays size={19} className="text-indigo-600" />Team Calendar</h2><p className="mt-1 text-xs text-slate-500">Follow-ups, appointments & assigned work · IST</p></div>
+      <div><h2 className="flex items-center gap-2 text-base font-bold text-slate-900"><CalendarDays size={19} className="text-indigo-600" />{step ? `${WORKFLOW_LABELS[step]} Calendar` : "Team Calendar"}</h2><p className="mt-1 text-xs text-slate-500">{step ? "Follow-ups & appointments · IST" : "Follow-ups, appointments & assigned work · IST"}</p></div>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className={control} onClick={() => changeMonth(today.slice(0, 7))}>Today</button>
         <button type="button" aria-label="Previous month" className={control} disabled={month === "2000-01"} onClick={() => changeMonth(shiftMonth(month, -1))}><ChevronLeft size={16} /></button>
@@ -57,7 +64,7 @@ export function DashboardCalendar() {
         <button type="button" aria-label="Refresh calendar" disabled={loading} className={control} onClick={reload}><RefreshCw size={15} /></button>
       </div>
     </div>
-    <div className="flex flex-wrap gap-2 px-4 py-3 sm:px-5">{Object.entries(CALENDAR_TYPES).map(([key, type]) => {
+    <div className="flex flex-wrap gap-2 px-4 py-3 sm:px-5">{Object.entries(CALENDAR_TYPES).filter(([key]) => !step || key !== "task").map(([key, type]) => {
       const kind = key as CalendarEvent["kind"];
       return <button type="button" key={kind} aria-pressed={filters[kind]} onClick={() => setFilters(value => ({ ...value, [kind]: !value[kind] }))} className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold ${filters[kind] ? type.style : "border-slate-200 bg-white text-slate-400"}`}><span className={`h-2 w-2 rounded-full ${type.dot}`} />{type.label}<span>{events.filter(event => event.kind === kind).length}</span></button>;
     })}</div>
@@ -85,10 +92,13 @@ export function DashboardCalendar() {
         <h3 className="text-lg font-semibold text-slate-900">{selected.title}</h3><p className={`inline-block rounded-lg border px-3 py-1 text-xs font-semibold ${CALENDAR_TYPES[selected.kind].style}`}>{selected.status.replaceAll("_", " ")}</p>
         <p>{dateLabel(selected.date)} · {timing(selected)} IST</p>
         {selected.context && <p className="font-medium text-indigo-700">{selected.context}</p>}
+        {selected.contactName && <p>Contact: {selected.contactName}</p>}
+        {selected.workflowOriginStep && <p className="text-xs text-slate-500">Created in: {WORKFLOW_LABELS[selected.workflowOriginStep as WorkflowStep] || selected.workflowOriginStep}</p>}
         {selected.location && <p>Location: {selected.location}</p>}
         <p>Assigned to: {personLabel(selected.assignedTo)}</p><p>Assigned by: {personLabel(selected.createdBy)}</p>
         {selected.description && <p className="whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-4">{selected.description}</p>}
-        <Link href={selected.kind === "followUp" ? "/follow-ups?view=ALL" : "/appointments?view=ALL"} className="inline-flex rounded-lg bg-indigo-600 px-4 py-2 font-semibold text-white">Manage {CALENDAR_TYPES[selected.kind].label} →</Link>
+        <WorkflowEventControls key={`${selected.kind}-${selected.id}-${selected.version}`} event={selected} onUpdated={reload} />
+        <Link href={selected.kind === "followUp" ? `/follow-ups?view=ALL${step ? `&step=${step}` : ""}` : `/appointments?view=ALL${step ? `&step=${step}` : ""}`} className="inline-flex rounded-lg bg-indigo-600 px-4 py-2 font-semibold text-white">Manage {CALENDAR_TYPES[selected.kind].label} →</Link>
       </div>}
     </Modal>
   </section>;

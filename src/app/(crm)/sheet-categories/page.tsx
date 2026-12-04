@@ -1,6 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { SearchBox } from "@/components/SearchBox";
+import { matchesSearch } from "@/lib/search";
+
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ExternalLink, FileSpreadsheet, Pencil, RefreshCw, Search, ShieldCheck, Trash2 } from "lucide-react";
 import { Modal } from "@/components/Modal";
@@ -8,7 +11,7 @@ import { useAuth } from "@/components/AppShell";
 import { type SheetRecord } from "@/lib/google-sheets-data";
 
 interface Category { id: string; sheetId: number; name: string; rowCount: number; removedCount: number; sourceRemoved: boolean }
-interface Connection { id: string; spreadsheetId: string; title: string; enabled: boolean; lastSyncedAt: string | null; lastError: string | null; ownerId: string | null; owner: { name: string } | null; canManage: boolean; categories: Category[] }
+interface Connection { id: string; spreadsheetId: string; title: string; enabled: boolean; isSyncing?: boolean; lastSyncedAt: string | null; lastError: string | null; ownerId: string | null; owner: { name: string } | null; canManage: boolean; categories: Category[] }
 interface Status { config: { configured: boolean; email: string }; connections: Connection[]; assignees: { id: string; name: string }[] }
 interface RecordsPage { columns: string[]; records: Array<SheetRecord & { crm?: { companyId: string | null; contactId: string | null; clientId: string | null } | null }>; total: number; pageSize: number; sourceRemoved: boolean }
 const inputClass = "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
@@ -30,10 +33,15 @@ export default function SheetCategoriesPage() {
   const [scope, setScope] = useState<"mine" | "team">("mine");
   const [selected, setSelected] = useState("");
   const [records, setRecords] = useState<RecordsPage | null>(null);
+  const [directorySearch, setDirectorySearch] = useState("");
   const [search, setSearch] = useState("");
   const [removed, setRemoved] = useState(false);
   const [page, setPage] = useState(1);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const [pendingSyncId, setPendingSyncId] = useState("");
+  const pendingSyncRef = useRef("");
+  const syncing = !!status?.connections.some(connection => connection.isSyncing);
   const [recordsLoading, setRecordsLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -43,11 +51,22 @@ export default function SheetCategoriesPage() {
   const [editLink, setEditLink] = useState("");
   const [dialogError, setDialogError] = useState("");
   const loadStatus = useCallback(async () => {
+    const tracking = pendingSyncRef.current;
     const next: Status = await fetch("/api/sheets", { cache: "no-store" }).then(readResponse);
     setStatus(next);
+    if (tracking && pendingSyncRef.current === tracking) {
+      const connection = next.connections.find(item => item.id === tracking);
+      if (connection && !connection.isSyncing) {
+        pendingSyncRef.current = ""; setPendingSyncId("");
+        if (connection.lastError) { setError(connection.lastError); setNotice(""); }
+        else if (connection.lastSyncedAt) setNotice("Spreadsheet sync completed. Your data is up to date.");
+        else setNotice("The previous sync stopped. Click Sync now to retry.");
+      }
+    }
 
   }, []);
   const connections = status?.connections.filter(connection => scope === "mine" ? connection.ownerId === user?.id || (connection.ownerId === null && user?.role === "FOUNDER_ADMIN") : !!connection.ownerId && connection.ownerId !== user?.id) || [];
+  const visibleConnections = connections.filter(connection => matchesSearch(directorySearch, connection.title, connection.owner?.name, connection.categories.map(category => category.name)));
   const availableCategories = connections.flatMap(connection => connection.categories);
   const selectedCategory = availableCategories.find(category => category.id === selected) || availableCategories.find(category => !category.sourceRemoved);
   const categoryId = selectedCategory?.id || "";
@@ -55,9 +74,9 @@ export default function SheetCategoriesPage() {
   useEffect(() => {
     if (!signedIn) return;
     void Promise.resolve().then(loadStatus).catch(error => setError(error.message));
-    const timer = setInterval(() => { void loadStatus().then(() => setRevision(value => value + 1)).catch(error => setError(error.message)); }, 30000);
+    const timer = setInterval(() => { void loadStatus().then(() => setRevision(value => value + 1)).catch(error => setError(error.message)); }, syncing || pendingSyncId ? 5000 : 30000);
     return () => clearInterval(timer);
-  }, [signedIn, loadStatus]);
+  }, [signedIn, loadStatus, syncing, pendingSyncId]);
   useEffect(() => {
     if (!signedIn || !categoryId) return;
     const controller = new AbortController();
@@ -73,10 +92,12 @@ export default function SheetCategoriesPage() {
   }, [signedIn, categoryId, search, removed, page, revision]);
 
   async function action(fn: () => Promise<void>) {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true); setError(""); setNotice("");
     try { await fn(); await loadStatus(); setRevision(value => value + 1); }
     catch (error) { setError(error instanceof Error ? error.message : "Request failed."); }
-    finally { setBusy(false); }
+    finally { busyRef.current = false; setBusy(false); }
   }
 
   async function saveSheet(remove: boolean) {
@@ -121,11 +142,12 @@ export default function SheetCategoriesPage() {
         {status?.config.email && !status.config.configured && <p className="mt-2 text-amber-800">The service account private key is still missing from the server configuration.</p>}
         <p className="mt-2">Name tabs Hospital, Schools, etc. Use row 1 for unique column headers and include <strong>Record ID</strong>. Give each data row a unique, permanent ID, such as H001 or S001. Other columns can vary between tabs.</p>
         <p className="mt-2">Each data row creates or links a Company, Contact and Client. Name, Phone, Email, City and Address fill the matching CRM fields. Tab names become industry/category tags. Optional Contact Person, Service and Notes columns fill those details.</p>
-        <p className="mt-2">For multiple contacts, use: <strong>Record ID | Company ID | Name | Branch | Contact Name | Designation | Phone | Email | City | Address</strong>. Repeat the same Company ID for all contacts/branches of one company in your sheet connection. Give each contact row a different Record ID. Company ID must be filled on every row when that column is present. Branch rows store City and Address on the branch; optional Branch City and Branch Address columns override them. Designation (or Role) is the client person’s job title, separate from CRM staff access.</p>
-        <p className="mt-2">Keep Company ID and Record ID unchanged. Sheet edits update the linked records; CRM fields stay as entered until that field changes in the Sheet. Removed rows are marked here and their CRM records are retained. Synced staff records follow your reporting permissions.</p>
+        <p className="mt-2">For multiple contacts, use: <strong>Record ID | Company ID | Name | Branch | Contact Name | Designation | Phone | Email | City | Address</strong>. Repeat the same Company ID for all contacts/branches of one company in your sheet connection. Give each contact row a different Record ID. Company ID is optional; blank IDs use name-based matching or retain the existing company link. Branch rows store City and Address on the branch; optional Branch City and Branch Address columns override them. Designation (or Role) is the client person’s job title, separate from CRM staff access.</p>
+        <p className="mt-2">Keep Record ID unchanged. Changing Company ID relinks that row while preserving the previous CRM history. Sheet edits update the linked records; CRM fields stay as entered until that field changes in the Sheet. Removed rows are marked here and their CRM records are retained. Synced staff records follow your reporting permissions.</p>
       </div>
     </section>}
-    {!status ? <p className="text-sm text-slate-500">Loading connections…</p> : !connections.length ? <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-slate-500">No spreadsheets in this view.</div> : connections.map(connection => <section key={connection.id} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+    <SearchBox value={directorySearch} onChange={setDirectorySearch} label="Search sheet connections" placeholder="Spreadsheet, category or owner…" />
+    {!status ? <p className="text-sm text-slate-500">Loading connections…</p> : !visibleConnections.length ? <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-slate-500">{directorySearch ? "No spreadsheets match your search." : "No spreadsheets in this view."}</div> : visibleConnections.map(connection => <section key={connection.id} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
       <div className="flex flex-wrap items-center justify-between gap-3"><div>
         <h2 className="font-semibold">{connection.title}{scope === "team" && connection.owner ? ` · ${connection.owner.name}` : ""}</h2>
         <p className="text-xs text-slate-500">{connection.enabled ? "Automatic sync enabled" : "Sync paused"} · Last synced: {connection.lastSyncedAt ? new Date(connection.lastSyncedAt).toLocaleString() : "Not synced yet"}</p>
@@ -140,10 +162,11 @@ export default function SheetCategoriesPage() {
         {connection.canManage && <button className={inputClass} disabled={busy} onClick={() => void action(async () => {
           await fetch("/api/sheets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ spreadsheet: connection.spreadsheetId, enabled: !connection.enabled }) }).then(readResponse);
         })}>{connection.enabled ? "Pause" : "Connect"}</button>}
-        {connection.canManage && <button className={`${buttonClass} inline-flex items-center gap-2`} disabled={busy || !connection.enabled || !status.config.configured} onClick={() => void action(async () => {
+        {connection.canManage && <button className={`${buttonClass} inline-flex items-center gap-2`} disabled={busy || connection.isSyncing || pendingSyncId === connection.id || !connection.enabled || !status.config.configured} onClick={() => void action(async () => {
           const result = await fetch("/api/sheets/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ connectionId: connection.id }) }).then(readResponse);
-          setNotice(`Synced ${result.categories} categories and ${result.rows} rows.`);
-        })}><RefreshCw className={`h-4 w-4 ${busy ? "animate-spin" : ""}`} />{busy ? "Working…" : "Sync now"}</button>}
+          if (result.status === "RUNNING") { pendingSyncRef.current = connection.id; setPendingSyncId(connection.id); setNotice(result.message); }
+          else { pendingSyncRef.current = ""; setPendingSyncId(""); setNotice(`Synced ${result.categories} categories and ${result.rows} rows.`); }
+        })}><RefreshCw className={`h-4 w-4 ${busy || connection.isSyncing || pendingSyncId === connection.id ? "animate-spin" : ""}`} />{connection.isSyncing || pendingSyncId === connection.id ? "Syncing…" : busy ? "Working…" : "Sync now"}</button>}
       </div></div>
       {connection.lastError && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{connection.lastError}</p>}
       {!connection.categories.length && <p className="text-sm text-slate-500">Categories will appear after the first successful sync, including empty tabs.</p>}
@@ -167,7 +190,7 @@ export default function SheetCategoriesPage() {
     {selectedCategory && <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4"><h2 className="font-semibold">{selectedCategory?.name || "Category"}</h2><div className="flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={removed} onChange={event => { setRemoved(event.target.checked); setPage(1); }} />Include removed rows</label>
-        <label className="flex items-center gap-2"><Search className="h-4 w-4 text-slate-400" /><input aria-label="Search category" placeholder="Search category…" value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} className={inputClass} /></label>
+        <label className="flex items-center gap-2"><Search className="h-4 w-4 text-slate-400" /><input type="search" aria-label="Search category" placeholder="Search category…" value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} className={inputClass} /></label>
       </div></div>
       {records?.sourceRemoved && <p className="bg-amber-50 p-3 text-sm text-amber-800">This tab was removed from Google Sheets. Its last synced data is retained below.</p>}
       {!records || recordsLoading ? <p className="p-6 text-sm text-slate-500">Loading data…</p> : !records.records.length ? <p className="p-6 text-sm text-slate-500">{search ? "No matching rows." : "No rows to display. Add data in Google Sheets, then sync."}</p> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="bg-slate-50 text-slate-500"><tr>{records.columns.map(column => <th key={column} className="whitespace-nowrap px-4 py-3 font-medium">{column}</th>)}<th className="px-4 py-3">CRM records</th><th className="px-4 py-3">Status</th></tr></thead><tbody>{records.records.map(record => <tr key={record.recordId} className="border-t border-slate-100">{records.columns.map(column => <td key={column} className="max-w-sm whitespace-pre-wrap break-words px-4 py-3">{record.cells[column] || "—"}</td>)}<td className="whitespace-nowrap px-4 py-3 text-xs"><div className="flex gap-3 text-indigo-600">{record.crm?.companyId && <Link href={`/companies/${record.crm.companyId}`}>Company</Link>}{record.crm?.contactId && <Link href={record.crm.companyId ? `/companies/${record.crm.companyId}#contact-${record.crm.contactId}` : "/contacts"}>Contact</Link>}{record.crm?.clientId && <Link href={`/clients/${record.crm.clientId}`}>Client</Link>}{!record.crm && <span className="text-slate-500">Sync to link</span>}</div></td><td className="whitespace-nowrap px-4 py-3 text-xs">{record.sourceRemoved || records.sourceRemoved ? "Source removed" : "Synced"}</td></tr>)}</tbody></table></div>}

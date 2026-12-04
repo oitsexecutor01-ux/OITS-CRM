@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { WORKFLOW_STEPS } from "@/lib/workflow-calendar";
+import { canManageScheduledWork } from "@/lib/workflow-work";
 import { crmReadScopes } from "@/lib/org-access";
 import { assertLinkedWork, assertScopedAssignment } from "@/lib/work-access";
 import { validateCompanyLinks } from "@/lib/record-links";
@@ -24,6 +27,8 @@ export async function GET(request: Request) {
 
     const scope = await crmReadScopes(user);
     const where: Prisma.AppointmentWhereInput = { AND: [scope.appointment] };
+    const step = searchParams.get("step");
+    if (step) where.workflowStep = z.enum(WORKFLOW_STEPS).parse(step);
     if (assignedStaffId) where.assignedStaffId = assignedStaffId;
 
     if (month && /^\d{4}-\d{2}$/.test(month)) {
@@ -58,6 +63,7 @@ export async function GET(request: Request) {
       ? await prisma.user.findMany({ where: { archivedAt: null }, select: teamUserSelect }) : [];
     return NextResponse.json({ appointments: appointments.map(appt => ({
       ...appt,
+      canManage: canManageScheduledWork(user, appt.assignedStaffId, members),
       reassignMembers: appt.status === "SCHEDULED"
         ? appointmentAssignees(user, appt.assignedStaffId, members).map(member => ({ id: member.id, name: member.name })) : [],
     })) });
@@ -104,6 +110,7 @@ export async function POST(request: Request) {
           reminderMinutesBefore: parsed.reminderMinutesBefore,
           companyId: parsed.companyId,
           enquiryId: parsed.enquiryId || null,
+          ...(parsed.enquiryId ? { workflowStep: "ENQUIRY", workflowRecordId: parsed.enquiryId, workflowOriginStep: "ENQUIRY", workflowOriginRecordId: parsed.enquiryId } : {}),
           contactId: parsed.contactId || null,
           assignedStaffId,
           createdById: user.id,

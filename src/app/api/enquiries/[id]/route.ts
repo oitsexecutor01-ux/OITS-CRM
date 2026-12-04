@@ -152,7 +152,7 @@ export async function PATCH(
 
       if (enquiry.stage === "REPEAT") await ensureRepeatLead(tx, enquiry, user.id);
       return enquiry;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000, maxWait: 10000 });
 
     return NextResponse.json({ enquiry: updated });
   } catch (error) {

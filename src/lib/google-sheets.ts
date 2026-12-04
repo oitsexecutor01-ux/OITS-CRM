@@ -5,7 +5,7 @@ import { mergeSheetRecords, parseSheetRows, SHEETS_INTERVAL_MS, type SheetRecord
 import { mapSheetCrmFields, syncSheetCrmRecord } from "./google-sheets-crm";
 
 export class SheetSyncError extends Error {
-  constructor(message: string, public status = 400) { super(message); }
+  constructor(message: string, public status = 400, public code?: string) { super(message); }
 }
 
 export function googleSheetsConfig() {
@@ -65,15 +65,61 @@ export async function googleGet(path: string, token: string) {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
+// Fetch Google data before opening a transaction. CRM row writes can require
+// several remote DB round trips; allow a bounded budget proportional to rows.
+export async function runSheetTransaction<T>(rows: number, work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  const timeout = Math.min(300000, Math.max(180000, rows * 10000));
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await prisma.$transaction(work, { timeout, maxWait: 10000 });
+    } catch (error) {
+      // These errors roll back the transaction, so a fresh attempt cannot
+      // duplicate a partly committed sync. Never retry validation/access errors.
+      if (attempt === 0 && error instanceof Prisma.PrismaClientKnownRequestError && ["P2028", "P2034"].includes(error.code)) continue;
+      throw error;
+    }
+  }
+}
+
+export function sheetSyncFailure(error: unknown): SheetSyncError {
+  if (error instanceof SheetSyncError) return error;
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    if (["P2028", "P2024"].includes(error.code)) return new SheetSyncError("Database timed out while saving this sheet. Existing data was preserved. Please try Sync now again.", 503);
+    if (error.code === "P2034") return new SheetSyncError("Another update interrupted this sync. Existing data was preserved. Please try Sync now again.", 409);
+    if (["P2021", "P2022"].includes(error.code)) return new SheetSyncError("Database update pending. Restart the CRM server to complete setup, then try Sync now again.", 503);
+    if (["P1001", "P1002", "P1017"].includes(error.code)) return new SheetSyncError("Database connection is temporarily unavailable. Existing data was preserved. Please try again shortly.", 503);
+  }
+  if (error instanceof Prisma.PrismaClientInitializationError) return new SheetSyncError("Database connection is temporarily unavailable. Existing data was preserved. Please try again shortly.", 503);
+  return new SheetSyncError("Sync failed. Existing data was preserved. Check the server and try again.", 502);
+}
+
+export const SHEET_LEASE_MS = 90000;
+
 interface Tab { sheetId: number; title: string; index: number; sheetType: string }
 export async function syncGoogleSheet(connectionId: string) {
   const token = randomUUID();
   const now = new Date();
   const claimed = await prisma.googleSheetConnection.updateMany({
     where: { id: connectionId, enabled: true, OR: [{ lockUntil: null }, { lockUntil: { lt: now } }] },
-    data: { lockToken: token, lockUntil: new Date(now.getTime() + 15 * 60 * 1000), lastAttemptAt: now },
+    data: { lockToken: token, lockUntil: new Date(now.getTime() + SHEET_LEASE_MS), lastAttemptAt: now },
   });
-  if (!claimed.count) throw new SheetSyncError("Sync is already running, or this connection is paused.", 409);
+  if (!claimed.count) {
+    const connection = await prisma.googleSheetConnection.findUniqueOrThrow({ where: { id: connectionId } });
+    if (connection.enabled === false) throw new SheetSyncError("This connection is paused. Click Connect before syncing.", 409, "SYNC_PAUSED");
+    throw new SheetSyncError("Sync is already running. The status will update automatically.", 409, "SYNC_IN_PROGRESS");
+  }
+  // Renew only our own lease. A crashed/restarted worker becomes recoverable
+  // after 90 seconds; a second live worker cannot take over an active sync.
+  let renewing = false;
+  const heartbeat = setInterval(() => {
+    if (renewing) return;
+    renewing = true;
+    void prisma.googleSheetConnection.updateMany({
+      where: { id: connectionId, lockToken: token, enabled: true },
+      data: { lockUntil: new Date(Date.now() + SHEET_LEASE_MS) },
+    }).catch(error => { console.error("[Google Sheets Lease Renewal Failed]:", error); }).finally(() => { renewing = false; });
+  }, 30000);
+  heartbeat.unref?.();
   try {
     const connection = await prisma.googleSheetConnection.findUniqueOrThrow({ where: { id: connectionId } });
     const bearer = await accessToken();
@@ -97,12 +143,7 @@ export async function syncGoogleSheet(connectionId: string) {
       try { mapSheetCrmFields(record, snapshot.tab.title); }
       catch (error) { throw new SheetSyncError(`${snapshot.tab.title}: ${error instanceof Error ? error.message : "Invalid CRM fields."}`); }
     }
-    const result = await prisma.$transaction(async tx => {
-      const owned = await tx.googleSheetConnection.updateMany({
-        where: { id: connectionId, lockToken: token, lockUntil: { gt: syncedAt }, enabled: true },
-        data: { title: metadata.properties.title, lastSyncedAt: syncedAt, lastError: null, lockToken: null, lockUntil: null },
-      });
-      if (!owned.count) throw new SheetSyncError("Sync lease expired. Please retry.", 409);
+    const result = await runSheetTransaction(snapshots.reduce((sum, snapshot) => sum + snapshot.records.length, 0), async tx => {
       await tx.googleSheetCategory.updateMany({ where: { connectionId }, data: { sourceRemoved: true } });
       await tx.googleSheetCrmLink.updateMany({ where: { category: { connectionId } }, data: { sourceRemoved: true } });
       let rows = 0;
@@ -127,14 +168,24 @@ export async function syncGoogleSheet(connectionId: string) {
         }
         rows += snapshot.records.length;
       }
+      // Commit ownership is checked last: holding this row lock throughout the
+      // import would block heartbeats and status polling for several minutes.
+      const owned = await tx.googleSheetConnection.updateMany({
+        where: { id: connectionId, lockToken: token, lockUntil: { gt: new Date() }, enabled: true },
+        data: { title: metadata.properties.title, lastSyncedAt: syncedAt, lastError: null, lockToken: null, lockUntil: null },
+      });
+      if (!owned.count) throw new SheetSyncError("Sync lease expired. Please retry.", 409);
       return { categories: snapshots.length, rows };
-    }, { timeout: 60000 });
+    });
     return result;
   } catch (error) {
-    const message = error instanceof SheetSyncError ? error.message : "Sync failed. Existing data was preserved. Check the server and try again.";
-    await prisma.googleSheetConnection.updateMany({ where: { id: connectionId, lockToken: token }, data: { lastError: message, lockToken: null, lockUntil: null } });
-    if (error instanceof SheetSyncError) throw error;
-    throw new SheetSyncError(message, 502);
+    const failure = sheetSyncFailure(error);
+    console.error("[Google Sheets Sync Failed]:", error);
+    // A failed error/lease write must not hide the original actionable cause.
+    await prisma.googleSheetConnection.updateMany({ where: { id: connectionId, lockToken: token }, data: { lastError: failure.message, lockToken: null, lockUntil: null } }).catch(() => {});
+    throw failure;
+  } finally {
+    clearInterval(heartbeat);
   }
 }
 

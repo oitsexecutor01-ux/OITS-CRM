@@ -1,4 +1,6 @@
 "use client";
+import { DashboardCalendar } from "@/components/DashboardCalendar";
+import { WorkflowActions } from "@/components/WorkflowActions";
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -115,8 +117,8 @@ export default function ClientsPage() {
       <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2">
         <div className="relative">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-          <input
-            type="text"
+          <input aria-label="Search clients"
+            type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search client code, company, quote ref, service..."
@@ -171,10 +173,10 @@ export default function ClientsPage() {
           {clients.map((client) => {
             const latestHandoff = client.handoffs?.[0];
             return (
+              <div key={client.id} className="rounded-2xl border border-slate-200 bg-white">
               <Link
-                key={client.id}
                 href={`/clients/${client.id}`}
-                className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs hover:border-emerald-300 transition"
+                className="flex flex-col justify-between rounded-2xl p-5 hover:bg-emerald-50/30 transition"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
@@ -219,12 +221,15 @@ export default function ClientsPage() {
                   <span>{client._count.activities} activities</span>
                 </div>
               </Link>
+              <div className="px-5 pb-4"><WorkflowActions step="CLIENTS" recordId={client.id} /></div>
+              </div>
             );
           })}
         </div>
       )}
 
 
+      <DashboardCalendar step="CLIENTS" />
     </div>
   );
 }

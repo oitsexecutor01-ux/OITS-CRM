@@ -150,3 +150,46 @@ test("a reminder claimed by another worker does not send again", async () => {
   await processDueReminders();
   assert.equal(fetchMock.mock.callCount(), 0);
 });
+
+test("closed database transactions return a retryable error instead of generic 500", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const response = handleApiError(new Prisma.PrismaClientKnownRequestError(
+    "Transaction API error: Transaction not found", { code: "P2028", clientVersion: "6" }
+  ));
+  assert.equal(response.status, 503);
+  const body = await response.json();
+  assert.equal(body.code, "TRANSACTION_UNAVAILABLE");
+  assert.match(body.error, /try again/i);
+});
+
+
+test("reminders read before reassignment cannot be claimed for the previous member", async () => {
+  const due = new Date();
+  const version = new Date(+due - 1000);
+  stub(prisma.reminder, "findMany", async () => [{ id: "reassigned", userId: "previous", updatedAt: version, remindAt: due, user: { email: "old@example.invalid", pushSubscriptions: [] } }]);
+  const claim = mock.fn(async (args: { where: { userId?: string; updatedAt?: Date } }) => {
+    assert.equal(args.where.userId, "previous");
+    assert.equal(args.where.updatedAt, version);
+    // The live row now belongs to the new member and has a different version.
+    return { count: 0 };
+  });
+  stub(prisma.reminder, "updateMany", claim);
+  const outgoing = mock.method(globalThis, "fetch", async () => new Response());
+  assert.equal(await processDueReminders(), 0);
+  assert.equal(claim.mock.callCount(), 1);
+  assert.equal(outgoing.mock.callCount(), 0);
+});
+
+test("stale Prisma workflow clients return a specific restart instruction", async (t) => {
+  t.mock.method(console, "error", () => {});
+  for (const message of ["Unknown argument `workflowStep`. Available options are marked with ?.", "Unknown field `workflowRecordId` for select statement on model FollowUp."]) {
+    const response = handleApiError(new Prisma.PrismaClientValidationError(message, { clientVersion: "6" }));
+    assert.equal(response.status, 503);
+    const data = await response.json();
+    assert.equal(data.code, "CLIENT_RESTART_REQUIRED");
+    assert.match(data.error, /npm run dev/);
+  }
+  // A programming error unrelated to the generated workflow fields must not
+  // be mislabeled as a client setup problem.
+  assert.equal(handleApiError(new Prisma.PrismaClientValidationError("Unknown argument `unrelatedField`.", { clientVersion: "6" })).status, 500);
+});

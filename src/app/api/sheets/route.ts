@@ -17,7 +17,7 @@ export async function GET() {
     const [connections, assignees] = await Promise.all([
       prisma.googleSheetConnection.findMany({
         where, orderBy: { createdAt: "asc" }, select: {
-          id: true, spreadsheetId: true, title: true, enabled: true, lastSyncedAt: true, lastError: true,
+          id: true, spreadsheetId: true, title: true, enabled: true, lastSyncedAt: true, lastError: true, lockUntil: true,
           ownerId: true, owner: { select: { name: true } },
           categories: { orderBy: { position: "asc" }, select: { id: true, sheetId: true, name: true, rowCount: true, removedCount: true, sourceRemoved: true, lastSyncedAt: true } },
         },
@@ -30,7 +30,7 @@ export async function GET() {
     const config = googleSheetsConfig();
     const ownerIds = connections.flatMap(connection => connection.ownerId ? [connection.ownerId] : []);
     return NextResponse.json({
-      connections: connections.map(connection => ({ ...connection, canManage: canManageConnection(user, connection.ownerId, ownerIds) })),
+      connections: connections.map(connection => ({ ...connection, isSyncing: !!connection.enabled && !!connection.lockUntil && connection.lockUntil > new Date(), canManage: canManageConnection(user, connection.ownerId, ownerIds) })),
       assignees, config,
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) { return handleApiError(error); }
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
     });
     if (existing && canManageConnection(user, existing.ownerId, ownerIds)) {
       const connection = await prisma.googleSheetConnection.update({
-        where: { id: existing.id }, data: { enabled: input.enabled, ...(input.enabled ? { lastAttemptAt: null } : {}) },
+        where: { id: existing.id }, data: { enabled: input.enabled, ...(input.enabled ? { lastAttemptAt: null } : { lockToken: null, lockUntil: null }) },
       });
       return NextResponse.json({ connection });
     }

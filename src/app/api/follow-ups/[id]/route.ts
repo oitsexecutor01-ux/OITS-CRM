@@ -1,5 +1,7 @@
 import { crmReadScopes } from "@/lib/org-access";
-import { assertWorkOwner } from "@/lib/work-access";
+import { canManageScheduledWork } from "@/lib/workflow-work";
+import { orgNodeSelect } from "@/lib/org-access";
+import { ApiError } from "@/lib/api-helpers";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
@@ -30,7 +32,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Follow-up not found." }, { status: 404 });
     }
 
-    assertWorkOwner(user, existing.assignedToId);
+    if (!canManageScheduledWork(user, existing.assignedToId, await prisma.user.findMany({ select: orgNodeSelect }))) throw new ApiError("This work is read-only.", 403);
 
     const updated = await prisma.$transaction(async (tx) => {
       if (parsed.action === "COMPLETE") {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Plus, Search, Phone, Mail, MessageSquare, Users, Pencil, Trash2 } from "lucide-react";
 import { Modal } from "@/components/Modal";
@@ -54,7 +54,9 @@ export default function ContactsPage() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const searchSequence = useRef(0);
   const loadContacts = useCallback(async () => {
+    const sequence = ++searchSequence.current;
     try {
       const params = new URLSearchParams();
       if (search.trim()) params.set("search", search.trim());
@@ -62,14 +64,18 @@ export default function ContactsPage() {
       if (consentFilter) params.set("consentStatus", consentFilter);
       const res = await fetch(`/api/contacts?${params.toString()}`);
       const json = await res.json();
+      if (sequence !== searchSequence.current) return;
       setContacts(json.contacts || []);
     } finally {
-      setLoading(false);
+      if (sequence === searchSequence.current) setLoading(false);
     }
   }, [search, channelFilter, consentFilter]);
 
   useEffect(() => {
-    void loadContacts();
+    let active = true;
+    const sequence = searchSequence;
+    void Promise.resolve().then(() => { if (active) return loadContacts(); });
+    return () => { active = false; sequence.current++; };
   }, [loadContacts]);
 
   useEffect(() => {
@@ -182,7 +188,8 @@ export default function ContactsPage() {
         <div className="relative">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <input
-            type="text"
+            type="search"
+            aria-label="Search contacts"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search name, company, email, phone..."

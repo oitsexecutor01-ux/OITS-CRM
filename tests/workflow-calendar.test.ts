@@ -1,0 +1,135 @@
+import "./helpers/next-request-context";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { test } from "node:test";
+import type { OrgRole } from "@prisma/client";
+import { prisma } from "../src/lib/prisma";
+import { SESSION_COOKIE_NAME, signSessionToken } from "../src/lib/auth";
+import { POST as schedule } from "../src/app/api/workflow/work/route";
+import { PATCH as manage } from "../src/app/api/workflow/work/[kind]/[id]/route";
+import { GET as calendar } from "../src/app/api/dashboard/calendar/route";
+import { moveWorkflowWork } from "../src/lib/workflow-work";
+import { WORKFLOW_STEPS, type WorkflowStep } from "../src/lib/workflow-calendar";
+
+const require = createRequire(import.meta.url);
+const { workAsyncStorage } = require("next/dist/server/app-render/work-async-storage.external");
+const { workUnitAsyncStorage } = require("next/dist/server/app-render/work-unit-async-storage.external");
+// Heterogeneous in-memory Prisma rows include hydrated relation fixtures.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Row = Record<string, any>;
+function matches(row: Row, where: Row): boolean {
+  return Object.entries(where).every(([key, value]) => {
+    if (value === undefined) return true;
+    if (key === "AND") return value.every((part: Row) => matches(row, part));
+    if (key === "OR") return value.some((part: Row) => matches(row, part));
+    if (value instanceof Date) return +row[key] === +value;
+    if (value === null || typeof value !== "object") return row[key] === value;
+    if ("in" in value) return value.in.includes(row[key]);
+    if ("gte" in value || "lt" in value) return (!value.gte || row[key] >= value.gte) && (!value.lt || row[key] < value.lt);
+    return !!row[key] && matches(row[key], value);
+  });
+}
+const person = (id: string, orgRole: OrgRole, reportsToId: string | null) => ({ id, name: id, email: `${id}@example.invalid`, role: "SALES_STAFF" as const, orgRole, reportsToId, isActive: true, archivedAt: null });
+
+test("four step calendars isolate records and teams; upper levels schedule, reassign, reschedule and complete with reminder ownership", async t => {
+  const users = [person("founder", "FOUNDER", null), person("executive1", "EXECUTIVE", "founder"), person("executive2", "EXECUTIVE", "founder"),
+    person("ae1", "ASSISTANT_EXECUTIVE", "executive2"), person("ae2", "ASSISTANT_EXECUTIVE", "executive2"), person("outside", "ASSISTANT_EXECUTIVE", "executive1"),
+    { ...person("inactive", "ASSISTANT_EXECUTIVE", "executive2"), isActive: false }];
+  let actor = users[2];
+  const company = { id: "company", name: "Client Company", sheetOwnerId: "ae1", assignedStaffId: "ae1" };
+  const contacts = [{ id: "contact", name: "Contact A", companyId: company.id }];
+  const sources = {
+    dataRecord: [{ id: "DATA", ownerId: "ae1", companyId: company.id, company, leadId: null }],
+    lead: [{ id: "LEADS", assignedStaffId: "ae1", companyId: company.id, companyName: company.name, company, convertedEnquiryId: null, status: "NEW" }],
+    enquiry: [{ id: "ENQUIRY", ownerId: "ae1", companyId: company.id, company, client: null, contactId: "contact", stage: "NEW" }],
+    client: [{ id: "CLIENTS", convertedById: "ae1", companyId: company.id, company, sourceEnquiryId: null, primaryContactId: "contact" }],
+  };
+  const work: Record<"followUp" | "appointment", Row[]> = { followUp: [], appointment: [] };
+  const reminders: Row[] = [];
+  const logs: Row[] = [];
+  let clock = Date.parse("2026-12-04T10:00:00Z");
+  const stub = (target: object, key: string, replacement: unknown) => {
+    const original = Reflect.get(target, key); Reflect.set(target, key, replacement); t.after(() => { Reflect.set(target, key, original); });
+  };
+  stub(prisma.user, "findUnique", async () => actor);
+  stub(prisma.user, "findMany", async () => users);
+  stub(prisma.contact, "findMany", async () => contacts);
+  stub(prisma, "$transaction", async (fn: (tx: typeof prisma) => unknown) => fn(prisma));
+  for (const [model, rows] of Object.entries(sources)) stub(Reflect.get(prisma, model), "findFirst", async ({ where }: Row) => rows.find(row => matches(row, where)) || null);
+  const hydrate = (row: Row) => ({ ...row, company, contact: contacts.find(contact => contact.id === row.contactId),
+    assignedTo: users.find(user => user.id === row.assignedToId), assignedStaff: users.find(user => user.id === row.assignedStaffId), createdBy: users.find(user => user.id === row.createdById) });
+  for (const model of ["followUp", "appointment"] as const) {
+    stub(prisma[model], "create", async ({ data }: Row) => {
+      const row = { id: `${model}-${work[model].length}`, updatedAt: new Date(++clock), status: model === "followUp" ? "PENDING" : "SCHEDULED", ...data };
+      work[model].push(row); return row;
+    });
+    stub(prisma[model], "findFirst", async ({ where }: Row) => work[model].find(row => matches(hydrate(row), where)) || null);
+    stub(prisma[model], "findMany", async ({ where }: Row) => work[model].filter(row => matches(hydrate(row), where)).map(hydrate));
+    stub(prisma[model], "updateMany", async ({ where, data }: Row) => {
+      let count = 0; for (const row of work[model]) if (matches(row, where)) { Object.assign(row, data, { updatedAt: new Date(++clock) }); count++; } return { count };
+    });
+  }
+  stub(prisma.reminder, "create", async ({ data }: Row) => { reminders.push(data); return data; });
+  stub(prisma.reminder, "updateMany", async ({ where, data }: Row) => { let count = 0; for (const row of reminders) if (matches(row, where)) { Object.assign(row, data); count++; } return { count }; });
+  stub(prisma.activity, "create", async ({ data }: Row) => { logs.push(data); return data; });
+  async function call(handler: () => Promise<Response>) {
+    const token = await signSessionToken({ ...actor, sub: actor.id });
+    return workAsyncStorage.run({ route: "/api/workflow" }, () => workUnitAsyncStorage.run({ type: "request", phase: "render", cookies: { get: (name: string) => name === SESSION_COOKIE_NAME ? { value: token } : undefined } }, handler));
+  }
+  async function create(step: WorkflowStep, kind: "followUp" | "appointment", extra: Row = {}) {
+    return call(() => schedule(new Request("http://localhost/api/workflow/work", { method: "POST", body: JSON.stringify({ step, recordId: step, kind, title: `${step} work`, startsAt: "2026-12-05T10:00", endsAt: "2026-12-05T11:00", assignedToId: "ae1", contactId: "contact", ...extra }) })));
+  }
+  async function update(kind: "followUp" | "appointment", row: Row, extra: Row) {
+    return call(() => manage(new Request("http://localhost/api/workflow/work", { method: "PATCH", body: JSON.stringify({ version: row.updatedAt.toISOString(), ...extra }) }), { params: Promise.resolve({ kind, id: row.id }) }));
+  }
+  async function list(step: WorkflowStep) {
+    const response = await call(() => calendar(new Request(`http://localhost/api/dashboard/calendar?month=2026-12&step=${step}`)));
+    assert.equal(response.status, 200); return (await response.json()).events as Row[];
+  }
+  for (const step of WORKFLOW_STEPS) for (const kind of ["followUp", "appointment"] as const) {
+    assert.equal((await create(step, kind)).status, 201);
+    assert.equal(work[kind].at(-1)?.workflowOriginStep, step);
+    assert.equal(work[kind].at(-1)?.contactId, "contact");
+  }
+  for (const step of WORKFLOW_STEPS) {
+    const events = await list(step); assert.equal(events.length, 2); assert(events.every(row => row.workflowStep === step));
+    assert(events.every(row => row.canManage && row.contactName === "Contact A"));
+    assert(events.every(row => row.reassignMembers.map((member: Row) => member.id).join() === "ae2"));
+  }
+  assert.equal((await create("DATA", "followUp", { contactId: "foreign-contact" })).status, 400);
+  assert.equal((await create("DATA", "appointment", { assignedToId: "outside" })).status, 403);
+  const first = work.followUp[0];
+  for (const target of ["outside", "executive1", "founder", "inactive"]) assert.equal((await update("followUp", first, { action: "REASSIGN", assignedToId: target })).status, 403);
+  actor = users[1];
+  for (const step of WORKFLOW_STEPS) { assert.equal((await list(step)).length, 0); assert.equal((await create(step, "followUp")).status, 404); }
+  assert.equal((await update("followUp", first, { action: "COMPLETE" })).status, 404);
+  actor = users[4]; assert.equal((await update("followUp", first, { action: "REASSIGN", assignedToId: "ae2" })).status, 404);
+  actor = users[2];
+  const oldVersion = first.updatedAt.toISOString();
+  // A creator's previous access must disappear when assigned to a peer.
+  first.createdById = "ae1";
+  assert.equal((await update("followUp", first, { action: "REASSIGN", assignedToId: "ae2" })).status, 200);
+  assert.equal(first.assignedToId, "ae2"); assert.equal(reminders[0].userId, "ae2");
+  assert.equal((await update("followUp", first, { action: "COMPLETE", version: oldVersion })).status, 409);
+  actor = users[3]; assert.equal((await list("DATA")).length, 1);
+  assert.equal((await update("followUp", first, { action: "COMPLETE" })).status, 404);
+  actor = users[4]; assert.equal((await list("DATA")).length, 1);
+  assert.equal((await update("followUp", first, { action: "RESCHEDULE", startsAt: "2026-12-06T12:00" })).status, 200);
+  assert.equal(reminders[0].remindAt.toISOString(), "2026-12-06T06:25:00.000Z");
+  actor = users[0]; assert.equal((await update("followUp", first, { action: "COMPLETE" })).status, 200);
+  assert.equal(reminders[0].status, "COMPLETED"); assert(logs.length >= 3);
+  actor = users[2];
+  const appointment = work.appointment[0];
+  assert.equal((await update("appointment", appointment, { action: "REASSIGN", assignedToId: "ae2" })).status, 200);
+  assert.equal(reminders.find(row => row.appointmentId === appointment.id)?.userId, "ae2");
+  // Only pending items move. Completed history stays in its originating step.
+  await moveWorkflowWork(prisma, "DATA", "DATA", "LEADS", "LEADS", company.id);
+  await moveWorkflowWork(prisma, "DATA", "DATA", "LEADS", "LEADS", company.id);
+  assert.equal(first.workflowStep, "DATA"); assert.equal(appointment.workflowStep, "LEADS"); assert.equal(appointment.workflowOriginStep, "DATA");
+  await moveWorkflowWork(prisma, "LEADS", "LEADS", "ENQUIRY", "ENQUIRY", company.id);
+  assert.equal(appointment.enquiryId, "ENQUIRY");
+  await moveWorkflowWork(prisma, "ENQUIRY", "ENQUIRY", "CLIENTS", "CLIENTS", company.id);
+  assert.equal(appointment.workflowStep, "CLIENTS");
+  await moveWorkflowWork(prisma, "CLIENTS", "CLIENTS", "LEADS", "repeat", company.id);
+  assert.equal(appointment.workflowRecordId, "repeat"); assert.equal(work.appointment.length, 4);
+});

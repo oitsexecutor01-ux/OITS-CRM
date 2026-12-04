@@ -50,8 +50,9 @@ function database() {
 }
 const person = (name: string, branch = "Chennai", phone = "9000000001") => ({ "Company ID": "C001", Name: "ABC Textiles", Branch: branch, "Contact Name": name, Designation: "HR", Phone: phone, City: branch, Address: `${branch} Road` });
 
-test("sheet headers map branch and job role; blank Company IDs are rejected before sync", () => {
-  assert.throws(() => mapSheetCrmFields({ recordId: "R1", cells: { Name: "ABC", "Company ID": "" }, sourceRemoved: false }, "Textiles"), /Company ID is required/);
+test("sheet headers map branch and job role; blank Company IDs use name-based matching", () => {
+  assert.equal(mapSheetCrmFields({ recordId: "R1", cells: { Name: "ABC", "Company ID": "" }, sourceRemoved: false }, "Textiles").sheetCompanyId, undefined);
+  assert.equal(mapSheetCrmFields({ recordId: "R1", cells: { "Company Name": "", Name: "ABC" }, sourceRemoved: false }, "Textiles").name, "ABC");
   const fields = mapSheetCrmFields({ recordId: "R1", cells: { ...person("Priya"), Designation: "GM", "Branch City": "Chennai City" }, sourceRemoved: false }, "Textiles");
   assert.equal(fields.sheetCompanyId, "C001"); assert.equal(fields.jobTitle, "GM"); assert.equal(fields.branchCity, "Chennai City");
 });
@@ -79,7 +80,11 @@ test("permanent row IDs update only the linked person; company ID survives compa
   assert.equal(db.tables.contact.find(row => row.id === first.contactId)?.phone, "9000000009");
   assert.equal(db.tables.contact.find(row => row.name === "Ramesh")?.phone, "9000000001");
   assert.equal(db.tables.contact.find(row => row.id === first.contactId)?.jobTitle, "GM");
-  await assert.rejects(db.sync("R1", { ...person("Priya"), "Company ID": "C002" }), /keep Company ID unchanged/);
+  const moved = await db.sync("R1", { ...person("Priya"), "Company ID": "C002" });
+  assert.notEqual(moved.companyId, first.companyId);
+  assert.equal(db.tables.company.length, 2);
+  assert.equal(db.tables.contact.find(row => row.id === first.contactId)?.phone, "9000000009", "Old CRM contact remains for its existing history");
+  assert.equal(db.tables.googleSheetCrmLink.find(row => row.recordId === "R1")?.companyId, moved.companyId);
 });
 
 test("adding Company ID to existing legacy rows reuses their company/contact/client", async () => {
@@ -124,13 +129,16 @@ test("unchanged sheet branch fields preserve CRM location edits; manual branch i
   assert.equal(await resolveContactBranch(db.tx, "other", { branchName: "" }), null);
 });
 
-test("different Company IDs cannot split previously shared legacy company links", async () => {
+test("changing one shared legacy row to a different Company ID relinks only that row", async () => {
   const db = database();
   const legacy = (name: string) => ({ Name: "ABC Textiles", "Contact Name": name, Phone: "9000000001" });
   await db.sync("R1", legacy("Priya")); await db.sync("R2", legacy("Ramesh"));
   await db.sync("R1", person("Priya"));
-  await assert.rejects(db.sync("R2", { ...person("Ramesh"), "Company ID": "C002" }), /same Company ID/);
-  assert.equal(db.tables.company.length, 1);
+  const moved = await db.sync("R2", { ...person("Ramesh"), "Company ID": "C002" });
+  assert.equal(db.tables.company.length, 2);
+  assert.notEqual(db.tables.googleSheetCrmLink.find(row => row.recordId === "R1")?.companyId, moved.companyId);
+  const again = await db.sync("R2", { ...person("Ramesh"), "Company ID": "C002" });
+  assert.deepEqual(moved, again);
 });
 
 test("legacy links in another tab cannot replace a Company ID identity when renaming", async () => {
@@ -143,4 +151,48 @@ test("legacy links in another tab cannot replace a Company ID identity when rena
   assert.equal(db.tables.company[0].normalizedName, identity);
   await db.sync("R3", { ...person("Kumar"), Name: "ABC Renamed" });
   assert.equal(db.tables.company.length, 1);
+});
+
+
+test("existing legacy companies can adopt the same Company ID without blocking sync or moving CRM history", async () => {
+  const db = database();
+  const one = { Name: "ABC Textiles", "Contact Name": "Priya", Phone: "9000000001", Service: "Old service" };
+  const two = { Name: "ABC Salem", "Contact Name": "Ramesh", Phone: "9000000002", Service: "Sheet service" };
+  const beforeOne = await db.sync("R1", one);
+  const beforeTwo = await db.sync("R2", two);
+  assert.notEqual(beforeOne.companyId, beforeTwo.companyId);
+  const target = await db.sync("R1", { ...one, "Company ID": "C001" });
+  const linked = await db.sync("R2", { ...two, Name: "ABC Textiles", "Company ID": "C001" });
+  assert.equal(linked.companyId, target.companyId);
+  assert.equal(linked.clientId, target.clientId);
+  assert.equal(db.tables.client.find(row => row.id === target.clientId)?.service, "Sheet service", "Unchanged source values apply to the newly selected target");
+  assert.equal(db.tables.company.length, 2, "The previous company is retained for history");
+  assert.equal(db.tables.contact.find(row => row.id === beforeTwo.contactId)?.companyId, beforeTwo.companyId);
+  assert.equal(db.tables.client.find(row => row.id === beforeTwo.clientId)?.companyId, beforeTwo.companyId);
+  assert.equal(db.tables.contact.find(row => row.id === linked.contactId)?.name, "Ramesh");
+  assert.equal(db.tables.googleSheetCrmLink.find(row => row.recordId === "R2")?.companyId, target.companyId);
+  const sizes = [db.tables.company.length, db.tables.contact.length, db.tables.client.length];
+  await db.sync("R2", { ...two, Name: "ABC Textiles", "Company ID": "C001" });
+  assert.deepEqual([db.tables.company.length, db.tables.contact.length, db.tables.client.length], sizes);
+});
+
+test("blank Company ID on an identified row preserves its company while applying sheet edits", async () => {
+  const db = database();
+  const before = await db.sync("R1", person("Priya"));
+  const after = await db.sync("R1", { ...person("Priya"), "Company ID": "", Phone: "9000000009" });
+  assert.deepEqual(before, after);
+  assert.equal(db.tables.contact.find(row => row.id === before.contactId)?.phone, "9000000009");
+});
+
+test("duplicate matching contacts use the earliest exact identity without blocking or overwriting another person", async () => {
+  const db = database();
+  const first = await db.sync("R1", { Name: "Person A", Phone: "9000000001" });
+  const original = db.tables.contact.find(row => row.id === first.contactId)!;
+  db.tables.contact.push({ ...original, id: "duplicate-contact", consentStatus: "OPTED_IN" });
+  const same = await db.sync("R2", { Name: "Person A", Phone: "9000000001" });
+  assert.equal(same.contactId, first.contactId);
+  const other = await db.sync("R3", { Name: "Person A", "Contact Name": "Person B", Phone: "9000000001" });
+  assert.notEqual(other.contactId, first.contactId);
+  assert.equal(db.tables.contact.find(row => row.id === "duplicate-contact")?.consentStatus, "OPTED_IN");
+  assert.equal(db.tables.contact.find(row => row.id === first.contactId)?.name, "Person A");
 });

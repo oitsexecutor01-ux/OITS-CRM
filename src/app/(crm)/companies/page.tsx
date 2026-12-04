@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Building2,
@@ -65,7 +65,9 @@ export default function CompaniesPage() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const searchSequence = useRef(0);
   const loadCompanies = useCallback(async () => {
+    const sequence = ++searchSequence.current;
     try {
       const params = new URLSearchParams();
       if (search.trim()) params.set("search", search.trim());
@@ -75,18 +77,23 @@ export default function CompaniesPage() {
 
       const res = await fetch(`/api/companies?${params.toString()}`);
       const json = await res.json();
+      if (sequence !== searchSequence.current) return;
       if (!res.ok) throw new Error(json.error || "Failed to load companies.");
       setCompanies(json.companies);
       setError(null);
     } catch (err) {
+      if (sequence !== searchSequence.current) return;
       setError(err instanceof Error ? err.message : "Failed to load companies.");
     } finally {
-      setLoading(false);
+      if (sequence === searchSequence.current) setLoading(false);
     }
   }, [search, sourceFilter, staffFilter, clientFilter]);
 
   useEffect(() => {
-    void Promise.resolve().then(() => loadCompanies());
+    let active = true;
+    const sequence = searchSequence;
+    void Promise.resolve().then(() => { if (active) return loadCompanies(); });
+    return () => { active = false; sequence.current++; };
   }, [loadCompanies]);
 
   useEffect(() => {
@@ -187,7 +194,8 @@ export default function CompaniesPage() {
         <div className="relative">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <input
-            type="text"
+            type="search"
+            aria-label="Search companies"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search name, city, industry, tag..."

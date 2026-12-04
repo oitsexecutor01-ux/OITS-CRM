@@ -117,7 +117,7 @@ export default function DailyLogsPage() {
         <label className="grid gap-1 text-xs font-semibold text-slate-600">Status<select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} className={inputClass}><option value="">All statuses</option>{Object.entries(DAILY_LOG_STATUSES).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
       </div>
       <form onSubmit={(e) => { e.preventDefault(); setSearch(searchInput.trim()); setPage(1); }} className="mt-3 flex flex-wrap gap-2">
-        <input type="search" aria-label="Search daily logs" placeholder="Search work details, project, pending work…" maxLength={200} value={searchInput} onChange={(e) => setSearchInput(e.target.value)} className={`${inputClass} min-w-48 flex-1`} />
+        <input type="search" aria-label="Search daily logs" placeholder="Search work details, project, pending work…" maxLength={200} value={searchInput} onChange={(e) => { setSearchInput(e.target.value); if (!e.target.value) { setSearch(""); setPage(1); } }} className={`${inputClass} min-w-48 flex-1`} />
         <button type="submit" className={`${buttonClass} inline-flex items-center gap-2`}><Search className="h-4 w-4" />Search</button>
         <button type="button" onClick={() => void load()} disabled={loading} className={buttonClass}>Refresh</button>
       </form>

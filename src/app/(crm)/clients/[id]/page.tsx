@@ -1,5 +1,8 @@
 "use client";
 
+import { SearchBox } from "@/components/SearchBox";
+import { matchesSearch } from "@/lib/search";
+
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
@@ -85,6 +88,7 @@ interface ClientDetail {
 export default function ClientDetailPage() {
   const params = useParams<{ id: string }>();
   const { user } = useAuth();
+  const [search, setSearch] = useState("");
   const canWriteActivity = user ? hasPermission(user.role, "activities:write") : false;
   const canAssignHandoff = user ? hasPermission(user.role, "handoffs:assign") : false;
 
@@ -205,12 +209,14 @@ export default function ClientDetailPage() {
   const primaryContact =
     client.company.contacts.find((c) => c.isPrimary) || client.company.contacts[0] || null;
   const additionalContacts = client.company.contacts.filter(
-    (c) => c.id !== primaryContact?.id
+    (c) => c.id !== primaryContact?.id && matchesSearch(search, c.name, c.jobTitle, c.phone, c.email, c.whatsappNumber)
   );
-  const wonEnquiries = client.company.enquiries.filter((e) => e.stage === "WON");
+  const wonEnquiries = client.company.enquiries.filter((e) => e.stage === "WON" && matchesSearch(search, e.title, e.service, e.stage, e.quotations.map(q => q.quoteRef)));
 
+  const visibleHandoffs = client.handoffs.filter(handoff => matchesSearch(search, handoff.status, handoff.agreedScope, handoff.acceptedQuoteRef, handoff.handoffNotes, handoff.deliveryOwner?.name));
   return (
     <div className="space-y-6">
+
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <Link
@@ -254,6 +260,8 @@ export default function ClientDetailPage() {
           </button>
         )}
       </div>
+
+      <SearchBox value={search} onChange={setSearch} label="Search this client" placeholder="Contacts, phones, emails, enquiries, quote refs or handoffs…" />
 
       <div className="grid gap-6 lg:grid-cols-5">
         <div className="space-y-6 lg:col-span-2">
@@ -327,7 +335,7 @@ export default function ClientDetailPage() {
           {/* Primary & Additional Contacts */}
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-3">
             <h2 className="text-base font-semibold text-slate-900">Contacts</h2>
-            {primaryContact ? (
+            {primaryContact && matchesSearch(search, primaryContact.name, primaryContact.jobTitle, primaryContact.phone, primaryContact.email, primaryContact.whatsappNumber) ? (
               <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-slate-900">{primaryContact.name}</span>
@@ -355,7 +363,7 @@ export default function ClientDetailPage() {
                 </div>
               </div>
             ) : (
-              <p className="text-xs text-slate-500">No contacts linked.</p>
+              <p className="text-xs text-slate-500">{search ? (additionalContacts.length ? "" : "No contacts match your search.") : "No contacts linked."}</p>
             )}
 
             {additionalContacts.length > 0 && (
@@ -400,7 +408,7 @@ export default function ClientDetailPage() {
               </Link>
             ))}
 
-            {client.handoffs.length > 0 && (
+            {visibleHandoffs.length > 0 && (
               <div className="pt-2 border-t border-slate-100 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-slate-700">Delivery Handoffs</span>
@@ -408,7 +416,7 @@ export default function ClientDetailPage() {
                     Open Workspace →
                   </Link>
                 </div>
-                {client.handoffs.map((h) => (
+                {visibleHandoffs.map((h) => (
                   <div key={h.id} className="rounded-xl bg-slate-50 p-3 text-xs">
                     <div className="flex justify-between font-semibold">
                       <span>{h.status.replace("_", " ")}</span>

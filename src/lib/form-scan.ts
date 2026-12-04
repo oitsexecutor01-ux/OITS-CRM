@@ -10,6 +10,7 @@ export const SCAN_FIELDS = {
 } as const;
 export type ScanField = keyof typeof SCAN_FIELDS;
 export type ScanValues = Partial<Record<ScanField, string>>;
+export const CONTACT_SCAN_FIELDS: readonly ScanField[] = ["contactName", "jobTitle", "phone", "whatsappNumber", "email"];
 export const PROFILE_SCAN_FIELDS: readonly ScanField[] = ["companyName", "contactName", "jobTitle", "phone", "whatsappNumber", "email", "website", "industry", "address", "city", "state", "postalCode", "country", "service", "requirement", "quotedAmount", "acceptedQuoteRef", "kickoffDate", "targetDeliveryDate"];
 export const LEAD_SCAN_FIELDS: readonly ScanField[] = ["companyName", "contactName", "jobTitle", "phone", "whatsappNumber", "email", "city", "industry"];
 export const ENQUIRY_SCAN_FIELDS: readonly ScanField[] = ["companyName", "title", "service", "requirement", "quotedAmount", "expectedDecisionDate"];

@@ -1,5 +1,7 @@
 "use client";
 
+import { SearchBox } from "@/components/SearchBox";
+
 import { useCallback, useEffect, useState } from "react";
 import { PlugZap, MessageSquare, Phone, ShieldCheck, Activity } from "lucide-react";
 import { formatDateTime } from "@/lib/utils";
@@ -54,22 +56,28 @@ interface IntegrationStatusResponse {
 }
 
 export default function IntegrationsPage() {
+  const [search, setSearch] = useState("");
+  const [error, setError] = useState("");
   const [data, setData] = useState<IntegrationStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const loadStatus = useCallback(async () => {
+  const loadStatus = useCallback(async (signal?: AbortSignal) => {
     try {
-      const res = await fetch("/api/integrations/status");
-      if (res.ok) {
-        setData(await res.json());
-      }
+      const res = await fetch(`/api/integrations/status?${new URLSearchParams({ search })}`, { signal });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Unable to load integration logs.");
+      if (!signal?.aborted) { setData(json); setError(""); }
+    } catch (error) {
+      if (!signal?.aborted) setError(error instanceof Error ? error.message : "Unable to load integration logs.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  }, []);
+  }, [search]);
 
   useEffect(() => {
-    void Promise.resolve().then(() => loadStatus());
+    const controller = new AbortController();
+    void Promise.resolve().then(() => loadStatus(controller.signal));
+    return () => controller.abort();
   }, [loadStatus]);
 
   return (
@@ -81,7 +89,9 @@ export default function IntegrationsPage() {
         </p>
       </div>
 
-      {loading || !data ? (
+      <SearchBox value={search} onChange={setSearch} label="Search integration logs" placeholder="Company, phone, provider, event or message…" />
+      {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
+      {!data && error ? null : loading || !data ? (
         <div className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white" />
       ) : (
         <>

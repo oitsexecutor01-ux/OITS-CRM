@@ -36,20 +36,31 @@ function matches(row: Row | null, where: Row): boolean {
 
 test("Data → Lead → Enquiry → Repeat → Lead → Won → Client preserves form fields and team boundaries", async (t) => {
   const users = [
-    { id: "manager", orgRole: "MANAGER", reportsToId: null },
+    { id: "manager", orgRole: "MANAGER", reportsToId: "hr" },
     { id: "executive", orgRole: "EXECUTIVE", reportsToId: "manager" },
     { id: "peer", orgRole: "EXECUTIVE", reportsToId: "manager" },
     { id: "ae", orgRole: "ASSISTANT_EXECUTIVE", reportsToId: "executive" },
+    { id: "hr", orgRole: "HR", reportsToId: "gm" },
+    { id: "gm", orgRole: "GENERAL_MANAGER", reportsToId: "founder" },
+    { id: "founder", orgRole: "FOUNDER", reportsToId: null },
+    { id: "ceo", orgRole: "CEO", reportsToId: null },
+    { id: "director", orgRole: "DIRECTOR", reportsToId: null },
   ].map(user => ({ ...user, role: "SALES_STAFF" as const, name: user.id, email: `${user.id}@test.invalid`, isActive: true }));
   let actor = users[1];
+  let transactionOptions: { timeout?: number; maxWait?: number; isolationLevel?: string } | undefined;
   const companies: Row[] = [], records: Row[] = [], leads: Row[] = [], enquiries: Row[] = [], contacts: Row[] = [], clients: Row[] = [], activities: Row[] = [], handoffs: Row[] = [];
   const stub = (target: object, key: string, replacement: unknown) => {
     const original = Reflect.get(target, key); Reflect.set(target, key, replacement);
     t.after(() => { Reflect.set(target, key, original); });
   };
+  stub(prisma.followUp, "updateMany", async () => ({ count: 0 }));
+  stub(prisma.appointment, "updateMany", async () => ({ count: 0 }));
   stub(prisma.user, "findUnique", async () => actor);
   stub(prisma.user, "findMany", async () => users);
-  stub(prisma, "$transaction", async (fn: (tx: typeof prisma) => unknown) => fn(prisma));
+  stub(prisma, "$transaction", async (fn: (tx: typeof prisma) => unknown, options?: typeof transactionOptions) => {
+    transactionOptions = options;
+    return fn(prisma);
+  });
   const hydrate = (kind: string, row: Row): Row => {
     if (kind === "company") return { ...row, contacts: contacts.filter(c => c.companyId === row.id), client: clients.find(c => c.companyId === row.id) || null };
     const company = companies.find(c => c.id === row.companyId);
@@ -90,6 +101,9 @@ test("Data → Lead → Enquiry → Repeat → Lead → Won → Client preserves
   const profile = { contact: { name: "Scanned Person", jobTitle: "Director", phone: "9876543210", email: "scan@example.com" }, website: "https://example.com", mode: "NEW_COMPANY", companyName: "Repeat Business", service: "Advertising Film", quotedAmount: 55000, agreedScope: "One corporate film", acceptedQuoteRef: "SF-123", kickoffDate: "2026-12-10", targetDeliveryDate: "2026-12-20", location };
   let response = await call(createData, "data", profile);
   assert.equal(response.status, 201, JSON.stringify(await response.json()));
+  assert.equal(transactionOptions?.timeout, 30000, "Contact/location saves allow time for remote database round trips");
+  assert.equal(transactionOptions?.maxWait, 10000);
+  assert.equal(transactionOptions?.isolationLevel, "Serializable", "Company, contact, location and Data still save atomically");
   assert.equal(clients.length, 0, "Saving Data must not prematurely create a client");
   assert.equal(leads.length, 0);
   assert.deepEqual(records[0].payload.location, location);
@@ -106,9 +120,19 @@ test("Data → Lead → Enquiry → Repeat → Lead → Won → Client preserves
     assert.equal((await call(toLead, `data/${recordId}/to-lead`, {})).status, 404);
   }
   actor = users[0];
-  assert.equal((await (await call(listData, "data")).json()).records.length, 1, "Manager sees their team's data");
+  const teamData = (await (await call(listData, "data")).json()).records;
+  assert.equal(teamData.length, 1, "Manager sees their team's data");
+  assert.equal(teamData[0].canManage, true, "The upper member receives the same action permission used by the Data UI");
+  assert.equal((await call(toLead, `data/${recordId}/to-lead`, {})).status, 200, "Manager can promote an Executive's Data");
+  assert.equal(activities.find(activity => activity.fromStage === "DATA")?.staffId, users[0].id, "History records the superior who performed the action");
+  for (const superior of users.slice(4)) {
+    actor = superior;
+    const visible = (await (await call(listData, "data")).json()).records;
+    assert.equal(visible[0].canManage, true, `${superior.orgRole} can manage Executive Data`);
+    assert.equal((await call(toLead, `data/${recordId}/to-lead`, {})).status, 200, `${superior.orgRole} can use Go to Lead without creating duplicates`);
+  }
+  assert.equal(records[0].ownerId, users[1].id, "Upper-level actions preserve the Executive's Data ownership");
   actor = users[1];
-  assert.equal((await call(toLead, `data/${recordId}/to-lead`, {})).status, 200);
   assert.equal((await call(toLead, `data/${recordId}/to-lead`, {})).status, 200);
   assert.equal(leads.length, 1, "Repeated Go to Lead must not duplicate");
   assert.equal(leads[0].assignedStaffId, actor.id);
@@ -167,6 +191,60 @@ test("Data → Lead → Enquiry → Repeat → Lead → Won → Client preserves
   assert.equal(directContact?.name, profile.contact.name);
   assert.equal(directContact?.phone, profile.contact.phone);
   assert.equal(directContact?.consentStatus, "PENDING");
+
+  // One company, multiple people, with the second person selected as primary.
+  const multi = {
+    ...profile, companyName: "Multiple People Company",
+    contact: { name: "Ignored Alias", phone: "9999999999" },
+    contacts: [
+      { name: "Director One", jobTitle: "Director", phone: "9876543210", email: "one@example.com" },
+      { name: "Purchase Two", jobTitle: "Purchase Manager", phone: "9876543210", email: "two@example.com" },
+    ], primaryContactIndex: 1,
+  };
+  const beforeCompanies = companies.length;
+  response = await call(createData, "data", multi);
+  assert.equal(response.status, 201, JSON.stringify(await response.json()));
+  assert.equal(companies.length, beforeCompanies + 1, "Every person shares one new company");
+  const multiRecord = records.at(-1)!;
+  const people = contacts.filter(contact => contact.companyId === multiRecord.companyId);
+  assert.equal(people.length, 2);
+  assert.equal(multiRecord.payload.contacts.length, 2);
+  assert.equal(multiRecord.payload.contact.name, "Purchase Two", "The legacy contact alias always points to the selected primary");
+  assert.equal(multiRecord.payload.primaryContactIndex, 1);
+  assert.deepEqual(people.filter(person => person.isPrimary).map(person => person.name), ["Purchase Two"]);
+  response = await call(createData, "data", { ...multi, primaryContactIndex: 0 });
+  assert.equal(response.status, 201, JSON.stringify(await response.json()));
+  assert.equal(companies.length, beforeCompanies + 1);
+  assert.equal(contacts.filter(contact => contact.companyId === multiRecord.companyId).length, 2, "Resaving the same people reuses their contact records");
+  assert.deepEqual(contacts.filter(contact => contact.companyId === multiRecord.companyId && contact.isPrimary).map(person => person.name), ["Director One"]);
+  assert.equal((await call(toLead, `data/${multiRecord.id}/to-lead`, {})).status, 200);
+  const multiLead = leads.at(-1)!;
+  assert.equal(multiLead.contactName, "Purchase Two", "An original Data record keeps its selected person after a later company primary change");
+  assert.equal((await call(toLead, `data/${multiRecord.id}/to-lead`, {})).status, 200);
+  assert.equal(contacts.filter(contact => contact.companyId === multiRecord.companyId).length, 2, "Promotion never duplicates the stored people");
+  response = await call(toEnquiry, `leads/${multiLead.id}/convert`, { ...proposal, contactId: directContact!.id });
+  assert.equal(response.status, 400, "A contact from another company cannot be selected");
+  assert.equal(multiLead.status, "NEW");
+  response = await call(toEnquiry, `leads/${multiLead.id}/convert`, { ...proposal, contactId: people[0].id });
+  assert.equal(response.status, 201, JSON.stringify(await response.json()));
+  const multiEnquiry = enquiries.at(-1)!;
+  assert.equal(multiEnquiry.contactId, people[0].id, "An enquiry can select a different person at the same company");
+  assert.equal(multiEnquiry.profile.contacts.length, 2);
+  await call(updateEnquiry, `enquiries/${multiEnquiry.id}`, { stage: "WON" }, "PATCH");
+  response = await call(toClient, `enquiries/${multiEnquiry.id}/convert-client`, {});
+  assert.equal(response.status, 201, JSON.stringify(await response.json()));
+  assert.equal(clients.at(-1)!.primaryContactId, people[0].id);
+  assert.equal(contacts.filter(contact => contact.companyId === multiRecord.companyId).length, 2, "Client conversion retains every person");
+  response = await call(createClient, "clients", { ...multi, companyName: "Multiple Direct Client" });
+  assert.equal(response.status, 201, JSON.stringify(await response.json()));
+  const multiClient = clients.at(-1)!;
+  const clientPeople = contacts.filter(contact => contact.companyId === multiClient.companyId);
+  assert.equal(clientPeople.length, 2);
+  assert.equal(clientPeople.find(person => person.id === multiClient.primaryContactId)?.name, "Purchase Two");
+  const beforeInvalid = companies.length;
+  response = await call(createData, "data", { ...multi, companyName: "Invalid Index Company", primaryContactIndex: 20 });
+  assert.equal(response.status, 400);
+  assert.equal(companies.length, beforeInvalid, "Invalid primary selection is rejected before database writes");
 });
 
 test("visible pipeline order and legacy lead mappings retain old records", () => {

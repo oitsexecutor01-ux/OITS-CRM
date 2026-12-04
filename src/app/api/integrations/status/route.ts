@@ -5,20 +5,25 @@ import { requireAuth } from "@/lib/auth";
 import { getIntegrationConfigStatus } from "@/lib/integrations";
 import { handleApiError } from "@/lib/api-helpers";
 
-export async function GET() {
+export async function GET(request?: Request) {
   const { user, errorResponse } = await requireAuth("integrations:read");
   if (errorResponse) return errorResponse;
 
   try {
+    const search = request ? new URL(request.url).searchParams.get("search")?.trim() || "" : "";
+    const term = { contains: search, mode: "insensitive" as const };
     const scope = await crmReadScopes(user);
     const config = getIntegrationConfigStatus();
     const [logs, whatsappMessages, aiCalls] = await Promise.all([
       scope.ownerIds ? Promise.resolve([]) : prisma.integrationLog.findMany({
+        where: search ? { OR: ["provider", "eventType", "externalId", "status", "message"].map(field => ({ [field]: term })) } : {},
         orderBy: { createdAt: "desc" },
         take: 40,
       }),
       prisma.whatsAppMessage.findMany({
-        where: { sentById: scope.ownerIds, OR: [{ companyId: null }, { company: scope.sheetCompany }] },
+        where: { sentById: scope.ownerIds, OR: [{ companyId: null }, { company: scope.sheetCompany }],
+          ...(search ? { AND: [{ OR: [{ toPhone: term }, { templateName: term }, { body: term }, { company: { name: term } }] }] } : {}),
+        },
         orderBy: { createdAt: "desc" },
         take: 25,
         include: {
@@ -28,7 +33,9 @@ export async function GET() {
         },
       }),
       prisma.aiCallRecord.findMany({
-        where: { initiatedById: scope.ownerIds, OR: [{ companyId: null }, { company: scope.sheetCompany }] },
+        where: { initiatedById: scope.ownerIds, OR: [{ companyId: null }, { company: scope.sheetCompany }],
+          ...(search ? { AND: [{ OR: [{ phone: term }, { provider: term }, { summary: term }, { outcome: term }, { company: { name: term } }] }] } : {}),
+        },
         orderBy: { createdAt: "desc" },
         take: 25,
         include: {

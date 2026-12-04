@@ -1,4 +1,4 @@
-import { saveProfileContact } from "@/lib/profile-contact";
+import { saveProfileContacts } from "@/lib/profile-contact";
 import { crmReadScopes } from "@/lib/org-access";
 import { distanceKm, hasCoordinates } from "@/lib/location";
 import { z } from "zod";
@@ -152,7 +152,7 @@ export async function POST(request: Request) {
         await tx.company.update({ where: { id: company.id }, data: { ...parsed.location, ...(parsed.website ? { website: parsed.website } : {}), ...(parsed.location ? { locationUpdatedById: user.id, locationUpdatedAt: new Date() } : {}) } });
       }
       const clientCode = createRecordReference("OITS");
-      const scannedContact = await saveProfileContact(tx, company.id, parsed.contact);
+      const { primary: scannedContact } = await saveProfileContacts(tx, company.id, parsed);
       const primaryContactId = scannedContact?.id || company.contacts[0]?.id || null;
 
       const client = await tx.client.create({
@@ -188,7 +188,7 @@ export async function POST(request: Request) {
       });
 
       return client;
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 10000, timeout: 30000 });
 
     return NextResponse.json({ client: result }, { status: 201 });
   } catch (error) {

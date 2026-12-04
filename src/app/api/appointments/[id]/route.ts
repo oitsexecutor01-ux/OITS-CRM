@@ -1,5 +1,7 @@
 import { crmReadScopes } from "@/lib/org-access";
-import { assertWorkOwner } from "@/lib/work-access";
+import { canManageScheduledWork } from "@/lib/workflow-work";
+import { orgNodeSelect } from "@/lib/org-access";
+import { ApiError } from "@/lib/api-helpers";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
@@ -26,7 +28,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Appointment not found." }, { status: 404 });
     }
 
-    assertWorkOwner(user, existing.assignedStaffId);
+    if (!canManageScheduledWork(user, existing.assignedStaffId, await prisma.user.findMany({ select: orgNodeSelect }))) throw new ApiError("This work is read-only.", 403);
 
     const startsAt = parsed.startsAt ? parseIstDateTime(parsed.startsAt) : existing.startsAt;
     const endsAt = parsed.endsAt ? parseIstDateTime(parsed.endsAt) : existing.endsAt;

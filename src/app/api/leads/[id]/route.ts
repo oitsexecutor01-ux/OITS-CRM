@@ -80,6 +80,7 @@ export async function PATCH(
           city: parsed.city || null,
           industry: parsed.industry || null,
           source: parsed.source,
+          ...(parsed.service !== undefined ? { profile: { ...(existing.profile && typeof existing.profile === "object" && !Array.isArray(existing.profile) ? existing.profile : {}), service: parsed.service } } : {}),
           status: existing.convertedEnquiryId ? "CONVERTED" : parsed.status ?? existing.status,
           notes: parsed.notes || null,
           assignedStaffId: parsed.assignedStaffId === undefined ? existing.assignedStaffId : parsed.assignedStaffId || null,

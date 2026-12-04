@@ -1,5 +1,9 @@
 "use client";
 
+import { canManageServiceCatalog } from "@/lib/service-catalog";
+import { SearchBox } from "@/components/SearchBox";
+import { matchesSearch } from "@/lib/search";
+
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -57,6 +61,7 @@ interface DashboardData {
 
 export default function DashboardPage() {
   const { user } = useAuth();
+  const [search, setSearch] = useState("");
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -169,6 +174,7 @@ export default function DashboardPage() {
     : [];
 
   const quickActions = [
+    ...(canManageServiceCatalog(user) ? [{ name: "Categories & Services", desc: "Manage categories and service options", icon: FileText, color: "bg-violet-600 hover:bg-violet-700 text-white", href: "/services" }] : []),
     {
       name: "Data",
       desc: "Save details & send to Leads",
@@ -213,6 +219,7 @@ export default function DashboardPage() {
     },
   ];
 
+  const visibleActivities = (data?.recentActivities || []).filter(activity => matchesSearch(search, activity.summary, activity.outcome, activity.type, activity.staff.name, activity.company?.name, activity.enquiry?.title, formatDateTime(activity.occurredAt)));
   return (
     <div className="space-y-6">
       <Link href="/sheet-categories" className="inline-flex items-center gap-2 rounded-lg border bg-white px-4 py-2 text-sm font-semibold text-indigo-700"><FileText size={16} />My Sheets</Link>
@@ -426,13 +433,14 @@ export default function DashboardPage() {
               {/* Recent Activity */}
               <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-3">
                 <h2 className="text-sm font-semibold text-slate-900">Recent Activity Timeline</h2>
-                {data.recentActivities.length === 0 ? (
+                <SearchBox value={search} onChange={setSearch} label="Search recent dashboard activity" placeholder="Activity, company, enquiry or staff…" className="mt-3" />
+                {visibleActivities.length === 0 ? (
                   <p className="mt-6 text-center text-sm text-slate-500">
                     No activity logged yet.
                   </p>
                 ) : (
                   <div className="mt-4 space-y-3">
-                    {data.recentActivities.map((act) => (
+                    {visibleActivities.map((act) => (
                       <div
                         key={act.id}
                         className="rounded-xl border border-slate-100 bg-slate-50/50 p-3"

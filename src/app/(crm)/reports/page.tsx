@@ -1,5 +1,8 @@
 "use client";
 
+import { SearchBox } from "@/components/SearchBox";
+import { matchesSearch } from "@/lib/search";
+
 import { useCallback, useEffect, useState } from "react";
 import { BarChart3, Receipt, Plus, Trophy, FileText, Users } from "lucide-react";
 import { Modal } from "@/components/Modal";
@@ -53,6 +56,7 @@ export default function ReportsPage() {
   const { user } = useAuth();
   const canRecordReceipt = user ? hasPermission(user.role, "receipts:write") : false;
 
+  const [search, setSearch] = useState("");
   const [month, setMonth] = useState(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -130,6 +134,9 @@ export default function ReportsPage() {
     }
   };
 
+  const visibleTeam = data?.teamPerformance.filter(row => matchesSearch(search, row.name, ROLE_LABELS[row.role])) || [];
+  const visibleReceipts = data?.receipts.filter(row => matchesSearch(search, row.receiptNumber, row.company.name, row.referenceNo, row.quotation?.quoteRef, row.recordedBy.name, row.paymentMode, row.amount, row.receivedAt)) || [];
+  const visibleQuoteStatuses = Object.entries(data?.quotationSummary.byStatus || {}).filter(([status]) => matchesSearch(search, status));
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -220,6 +227,7 @@ export default function ReportsPage() {
             </div>
           </div>
 
+          <div className="space-y-2"><SearchBox value={search} onChange={setSearch} label="Search report rows" placeholder="Staff, company, receipt, payment reference or quotation status…" /><p className="text-xs text-slate-500">Search filters the tables below; monthly summary totals stay unchanged.</p></div>
           {/* Team Assignments & Enquiry Performance */}
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-4">
             <div className="flex items-center gap-2">
@@ -242,7 +250,8 @@ export default function ReportsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {data.teamPerformance.map((row) => (
+                  {visibleTeam.length === 0 && <tr><td colSpan={7} className="p-6 text-center text-sm text-slate-500">No team rows match your search.</td></tr>}
+                  {visibleTeam.map((row) => (
                     <tr key={row.userId}>
                       <td className="px-4 py-3 font-semibold text-slate-900">{row.name}</td>
                       <td className="px-4 py-3 text-xs text-slate-500">
@@ -266,11 +275,11 @@ export default function ReportsPage() {
           <div className="grid gap-6 lg:grid-cols-3">
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-3">
               <h2 className="text-base font-semibold text-slate-900">Quotation Summary</h2>
-              {Object.keys(data.quotationSummary.byStatus).length === 0 ? (
-                <p className="text-sm text-slate-500">No quotations in {data.month}.</p>
+              {visibleQuoteStatuses.length === 0 ? (
+                <p className="text-sm text-slate-500">{search ? "No quotation statuses match your search." : `No quotations in ${data.month}.`}</p>
               ) : (
                 <div className="space-y-2.5">
-                  {Object.entries(data.quotationSummary.byStatus).map(([st, info]) => (
+                  {visibleQuoteStatuses.map(([st, info]) => (
                     <div
                       key={st}
                       className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-2.5 text-xs"
@@ -289,8 +298,8 @@ export default function ReportsPage() {
 
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-3 lg:col-span-2">
               <h2 className="text-base font-semibold text-slate-900">Receipt Records</h2>
-              {data.receipts.length === 0 ? (
-                <p className="text-sm text-slate-500">No receipts recorded in {data.month}.</p>
+              {visibleReceipts.length === 0 ? (
+                <p className="text-sm text-slate-500">{search ? "No receipts match your search." : `No receipts recorded in ${data.month}.`}</p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
@@ -304,7 +313,7 @@ export default function ReportsPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {data.receipts.map((r) => (
+                      {visibleReceipts.map((r) => (
                         <tr key={r.id}>
                           <td className="px-3 py-2.5 font-mono font-bold text-slate-900">
                             {r.receiptNumber}

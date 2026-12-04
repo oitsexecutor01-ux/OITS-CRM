@@ -1,5 +1,8 @@
 "use client";
 
+import { SearchBox } from "@/components/SearchBox";
+import { matchesSearch } from "@/lib/search";
+
 import { useCallback, useEffect, useState } from "react";
 import {
   BellRing,
@@ -30,6 +33,7 @@ interface ReminderRow {
 
 export default function RemindersPage() {
   const { user } = useAuth();
+  const [search, setSearch] = useState("");
   const [reminders, setReminders] = useState<ReminderRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("");
@@ -154,6 +158,8 @@ export default function RemindersPage() {
     loadReminders();
   };
 
+  const visibleRows = reminders.filter(row => matchesSearch(search, row.title, row.message, row.user.name, row.status, row.targetType, row.remindAt));
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -221,16 +227,18 @@ export default function RemindersPage() {
         ))}
       </div>
 
+      <SearchBox value={search} onChange={setSearch} label="Search reminders" placeholder="Title, message, owner or status…" />
+
       {loading ? (
         <div className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white" />
-      ) : reminders.length === 0 ? (
+      ) : visibleRows.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-14 text-center">
           <BellRing className="mx-auto h-10 w-10 text-slate-300" />
           <p className="mt-2 text-sm font-medium text-slate-700">No reminders found</p>
         </div>
       ) : (
         <div className="space-y-3">
-          {reminders.map((r) => (
+          {visibleRows.map((r) => (
             <div
               key={r.id}
               className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs sm:flex-row sm:items-center"

@@ -1,3 +1,9 @@
+import { canManageScheduledWork } from "@/lib/workflow-work";
+import { appointmentAssignees } from "@/lib/appointment-assignment";
+import { teamUserSelect } from "@/lib/org-access";
+import { hasPermission } from "@/lib/rbac";
+import { z } from "zod";
+import { WORKFLOW_STEPS } from "@/lib/workflow-calendar";
 import { crmReadScopes } from "@/lib/org-access";
 import { assertLinkedWork, assertScopedAssignment } from "@/lib/work-access";
 import { validateCompanyLinks } from "@/lib/record-links";
@@ -21,6 +27,8 @@ export async function GET(request: Request) {
 
     const scope = await crmReadScopes(user);
     const where: Prisma.FollowUpWhereInput = { AND: [scope.followUp] };
+    const step = searchParams.get("step");
+    if (step) where.workflowStep = z.enum(WORKFLOW_STEPS).parse(step);
     if (assignedToId) where.assignedToId = assignedToId;
     if (status) where.status = status as Prisma.EnumFollowUpStatusFilter;
 
@@ -54,7 +62,11 @@ export async function GET(request: Request) {
       },
     });
 
-    return NextResponse.json({ followUps });
+    const members = await prisma.user.findMany({ where: { archivedAt: null }, select: teamUserSelect });
+    return NextResponse.json({ followUps: followUps.map(row => ({ ...row,
+      canManage: hasPermission(user.role, "followups:write") && canManageScheduledWork(user, row.assignedToId, members),
+      reassignMembers: hasPermission(user.role, "followups:write") ? appointmentAssignees(user, row.assignedToId, members).map(member => ({ id: member.id, name: member.name })) : [],
+    })) });
   } catch (error) {
     return handleApiError(error);
   }
@@ -88,6 +100,7 @@ export async function POST(request: Request) {
           reminderMinutesBefore: parsed.reminderMinutesBefore,
           companyId: parsed.companyId,
           enquiryId: parsed.enquiryId || null,
+          ...(parsed.enquiryId ? { workflowStep: "ENQUIRY", workflowRecordId: parsed.enquiryId, workflowOriginStep: "ENQUIRY", workflowOriginRecordId: parsed.enquiryId } : {}),
           assignedToId,
           createdById: user.id,
         },

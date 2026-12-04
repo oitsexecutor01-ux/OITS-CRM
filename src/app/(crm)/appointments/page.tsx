@@ -1,4 +1,8 @@
 "use client";
+import { WORKFLOW_STEPS, WORKFLOW_LABELS } from "@/lib/workflow-calendar";
+
+import { SearchBox } from "@/components/SearchBox";
+import { matchesSearch } from "@/lib/search";
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -46,17 +50,21 @@ interface AppointmentRow {
   enquiry?: { id: string; title: string } | null;
   contact?: { id: string; name: string } | null;
   assignedStaff: { id: string; name: string };
+  canManage?: boolean;
   reassignMembers?: { id: string; name: string }[];
 }
 
 export default function AppointmentsPage() {
   const searchParams = useSearchParams();
+  const [stepFilter, setStepFilter] = useState(searchParams.get("step") || "");
   const initialView = (searchParams.get("view") || "TODAY").toUpperCase();
   const { user } = useAuth();
   const canWrite = user ? hasPermission(user.role, "appointments:write") : false;
 
-  const [view, setView] = useState<"YESTERDAY" | "TODAY" | "TOMORROW" | "CALENDAR">(
-    initialView === "CALENDAR"
+  const [view, setView] = useState<"YESTERDAY" | "TODAY" | "TOMORROW" | "CALENDAR" | "ALL">(
+    initialView === "ALL"
+      ? "ALL"
+      : initialView === "CALENDAR"
       ? "CALENDAR"
       : initialView === "YESTERDAY"
       ? "YESTERDAY"
@@ -69,6 +77,7 @@ export default function AppointmentsPage() {
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   });
 
+  const [search, setSearch] = useState("");
   const [appointments, setAppointments] = useState<AppointmentRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
@@ -100,6 +109,7 @@ export default function AppointmentsPage() {
   const loadAppointments = useCallback(async () => {
     try {
       const params = new URLSearchParams();
+      if (stepFilter) params.set("step", stepFilter);
       if (view === "CALENDAR") {
         params.set("month", monthCursor);
       } else {
@@ -111,7 +121,7 @@ export default function AppointmentsPage() {
     } finally {
       setLoading(false);
     }
-  }, [view, monthCursor]);
+  }, [view, monthCursor, stepFilter]);
 
   const saveReassignment = async () => {
     if (!reassigning || !nextStaffId || savingReassignment) return;
@@ -237,8 +247,15 @@ export default function AppointmentsPage() {
     ? enquiries.filter((e) => e.companyId === companyId)
     : enquiries;
 
+  const visibleRows = appointments.filter(row => matchesSearch(search, row.title, row.description, row.location, row.company.name, row.contact?.name, row.enquiry?.title, row.assignedStaff.name, row.status, row.startsAt));
+
   return (
     <div className="space-y-6">
+      <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">Workflow step
+        <select aria-label="Filter by workflow step" value={stepFilter} onChange={e => setStepFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+          <option value="">All steps</option>{WORKFLOW_STEPS.map(step => <option key={step} value={step}>{WORKFLOW_LABELS[step]}</option>)}
+        </select>
+      </label>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Appointments</h1>
@@ -261,7 +278,7 @@ export default function AppointmentsPage() {
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
         <div className="flex flex-wrap gap-1.5">
-          {(["YESTERDAY", "TODAY", "TOMORROW", "CALENDAR"] as const).map((v) => (
+          {(["YESTERDAY", "TODAY", "TOMORROW", "ALL", "CALENDAR"] as const).map((v) => (
             <button
               key={v}
               type="button"
@@ -300,6 +317,8 @@ export default function AppointmentsPage() {
         )}
       </div>
 
+      <SearchBox value={search} onChange={setSearch} label="Search appointments" placeholder="Title, company, contact, location or staff…" />
+
       {loading ? (
         <div className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-white" />
       ) : view === "CALENDAR" ? (
@@ -316,7 +335,7 @@ export default function AppointmentsPage() {
               if (!cell) {
                 return <div key={`empty-${i}`} className="min-h-24 bg-slate-50/40" />;
               }
-              const dayItems = appointments.filter(
+              const dayItems = visibleRows.filter(
                 (a) => getIstDateKey(new Date(a.startsAt)) === cell.key
               );
               return (
@@ -338,14 +357,14 @@ export default function AppointmentsPage() {
             })}
           </div>
         </div>
-      ) : appointments.length === 0 ? (
+      ) : visibleRows.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-14 text-center">
           <Calendar className="mx-auto h-10 w-10 text-slate-300" />
           <p className="mt-2 text-sm font-medium text-slate-700">No appointments scheduled</p>
         </div>
       ) : (
         <div className="space-y-3">
-          {appointments.map((appt) => (
+          {visibleRows.map((appt) => (
             <div
               key={appt.id}
               className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs sm:flex-row sm:items-center"
@@ -415,7 +434,7 @@ export default function AppointmentsPage() {
                   <Download className="h-3.5 w-3.5" />
                   Export .ics
                 </a>
-                {canWrite && canEditWork(user, appt.assignedStaff.id) && appt.status === "SCHEDULED" && (
+                {canWrite && (appt.canManage ?? canEditWork(user, appt.assignedStaff.id)) && appt.status === "SCHEDULED" && (
                   <>
                     <button
                       type="button"
