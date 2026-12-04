@@ -1,3 +1,4 @@
+import { resolveContactBranch } from "@/lib/company-branches";
 import { companyReadScope } from "@/lib/org-access";
 import { assertLinkedWork } from "@/lib/work-access";
 import { NextResponse } from "next/server";
@@ -23,6 +24,7 @@ export async function PATCH(
 
     const company = await companyReadScope(user);
     const contact = await prisma.$transaction(async (tx) => {
+      const branchId = await resolveContactBranch(tx, parsed.companyId, parsed);
       if (parsed.isPrimary) {
         await tx.contact.updateMany({
           where: { companyId: parsed.companyId, isPrimary: true, id: { not: id } },
@@ -30,10 +32,12 @@ export async function PATCH(
         });
       }
 
+      const existing = await tx.contact.findUniqueOrThrow({ where: { id } });
       return tx.contact.update({
         where: { id, company },
         data: {
           companyId: parsed.companyId,
+          branchId: branchId === undefined && existing.companyId !== parsed.companyId ? null : branchId,
           name: parsed.name,
           jobTitle: parsed.jobTitle || null,
           phone: parsed.phone || null,

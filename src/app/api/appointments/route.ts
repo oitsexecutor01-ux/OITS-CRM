@@ -8,6 +8,9 @@ import { requireAuth } from "@/lib/auth";
 import { appointmentSchema } from "@/lib/validators";
 import { handleApiError } from "@/lib/api-helpers";
 import { getIstDayRange, parseIstDateTime } from "@/lib/timezone";
+import { appointmentAssignees } from "@/lib/appointment-assignment";
+import { hasPermission } from "@/lib/rbac";
+import { teamUserSelect } from "@/lib/org-access";
 
 export async function GET(request: Request) {
   const { user, errorResponse } = await requireAuth("appointments:read");
@@ -51,7 +54,13 @@ export async function GET(request: Request) {
       },
     });
 
-    return NextResponse.json({ appointments });
+    const members = hasPermission(user.role, "appointments:write")
+      ? await prisma.user.findMany({ where: { archivedAt: null }, select: teamUserSelect }) : [];
+    return NextResponse.json({ appointments: appointments.map(appt => ({
+      ...appt,
+      reassignMembers: appt.status === "SCHEDULED"
+        ? appointmentAssignees(user, appt.assignedStaffId, members).map(member => ({ id: member.id, name: member.name })) : [],
+    })) });
   } catch (error) {
     return handleApiError(error);
   }

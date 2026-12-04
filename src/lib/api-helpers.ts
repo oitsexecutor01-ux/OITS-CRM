@@ -40,6 +40,13 @@ export function handleApiError(error: unknown) {
   }
 
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    if (["P2021", "P2022"].includes(error.code)) {
+      console.error("[CRM Database Schema Pending]: Apply pending updates and restart the server.", error);
+      return NextResponse.json(
+        { error: "Database update pending. Please ask your administrator to complete the update.", code: "SCHEMA_UPDATE_REQUIRED" },
+        { status: 503 }
+      );
+    }
     if (error.code === "P2002") {
       return NextResponse.json(
         { error: "A record with this unique value already exists." },

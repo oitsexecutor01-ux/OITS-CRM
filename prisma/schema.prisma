@@ -101,6 +101,8 @@ enum ConsentStatus {
 }
 
 enum LeadStatus {
+  PROPOSAL_SENT
+  QUOTATION
   NEW
   CONTACTED
   QUALIFIED
@@ -109,6 +111,8 @@ enum LeadStatus {
 }
 
 enum EnquiryStage {
+  QUOTATION
+  REPEAT
   NEW
   QUALIFIED
   PROPOSAL_SENT
@@ -213,6 +217,7 @@ model User {
 
   updatedLocations Company[] @relation("CompanyLocationUpdatedBy")
   assignedCompanies Company[]  @relation("CompanyAssignedStaff")
+  dataRecords       DataRecord[]
   assignedLeads     Lead[]     @relation("LeadAssignedStaff")
   ownedEnquiries    Enquiry[]  @relation("EnquiryOwner")
   activities        Activity[] @relation("ActivityStaff")
@@ -346,7 +351,9 @@ model Company {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
+  dataRecords  DataRecord[]
   contacts     Contact[]
+  branches     CompanyBranch[]
   sheetLinks   GoogleSheetCrmLink[]
   leads        Lead[]
   enquiries    Enquiry[]
@@ -367,6 +374,21 @@ model Company {
   @@index([assignedStaffId])
 }
 
+model CompanyBranch {
+  id             String @id @default(cuid())
+  companyId      String
+  company        Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name           String
+  normalizedName String
+  city           String?
+  address        String?
+  contacts       Contact[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([companyId, normalizedName])
+}
+
 model Contact {
   id               String           @id @default(cuid())
   companyId        String
@@ -374,6 +396,8 @@ model Contact {
   sheetLinks       GoogleSheetCrmLink[]
   name             String
   jobTitle         String?
+  branchId         String?
+  branch           CompanyBranch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
   phone            String?
   whatsappNumber   String?
   email            String?
@@ -391,8 +415,24 @@ model Contact {
   aiCalls          AiCallRecord[]
 
   @@index([companyId])
+  @@index([branchId])
   @@index([email])
   @@index([phone])
+}
+
+model DataRecord {
+  id        String @id @default(cuid())
+  ownerId   String
+  owner     User @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  payload   Json
+  leadId    String? @unique
+  lead      Lead? @relation("DataPromotedLead", fields: [leadId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([ownerId, createdAt])
 }
 
 model Lead {
@@ -419,6 +459,10 @@ model Lead {
   createdAt          DateTime   @default(now())
   updatedAt          DateTime   @updatedAt
 
+  sourceData DataRecord? @relation("DataPromotedLead")
+  profile Json @default("{}")
+  repeatFromId String? @unique
+  repeatFrom Enquiry? @relation("EnquiryRepeatLead", fields: [repeatFromId], references: [id], onDelete: SetNull)
   activities Activity[]
 
   @@index([status])
@@ -446,6 +490,8 @@ model Enquiry {
   createdAt            DateTime     @default(now())
   updatedAt            DateTime     @updatedAt
 
+  repeatLead   Lead? @relation("EnquiryRepeatLead")
+  profile      Json @default("{}")
   sourceLead   Lead?         @relation("LeadConvertedEnquiry")
   activities   Activity[]
   client       Client?

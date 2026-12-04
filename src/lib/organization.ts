@@ -4,7 +4,7 @@ export const ORG_ROLES = ["FOUNDER", "CEO", "DIRECTOR", "GENERAL_MANAGER", "HR",
 export const DEPARTMENTS = ["MARKETING", "ACCOUNTS", "PRODUCTION", "ID"] as const;
 export const ORG_LABELS: Record<OrgRole, string> = {
   FOUNDER: "Founder", CEO: "CEO", DIRECTOR: "Director", GENERAL_MANAGER: "General Manager",
-  HR: "HR", MANAGER: "Manager", EXECUTIVE: "Executive", ASSISTANT_EXECUTIVE: "Assistant Executive", TEAM_MEMBER: "Team Member",
+  HR: "HR", MANAGER: "Manager", EXECUTIVE: "Executive", ASSISTANT_EXECUTIVE: "Assistant Executive", TEAM_MEMBER: "Junior AE",
 };
 export const DEPARTMENT_LABELS: Record<Department, string> = {
   MARKETING: "Marketing", ACCOUNTS: "Accounts", PRODUCTION: "Production", ID: "ID",
@@ -37,12 +37,18 @@ export function subordinateRole(role?: OrgRole | null): OrgRole | null {
   }
 }
 
+export const ORG_LEVELS: Record<OrgRole, number> = {
+  FOUNDER: 1, CEO: 1, DIRECTOR: 1, GENERAL_MANAGER: 2, HR: 3,
+  MANAGER: 4, EXECUTIVE: 5, ASSISTANT_EXECUTIVE: 6, TEAM_MEMBER: 7,
+};
+
+export function isLowerRole(actor: OrgAccount, role: OrgRole) {
+  const level = actor.orgRole ? ORG_LEVELS[actor.orgRole] : actor.role === "FOUNDER_ADMIN" ? 1 : undefined;
+  return level !== undefined && ORG_LEVELS[role] > level;
+}
+
 export function creatableRoles(user: OrgAccount): OrgRole[] {
-  if (user.orgRole === "FOUNDER" || (!user.orgRole && user.role === "FOUNDER_ADMIN")) {
-    return ["FOUNDER", "CEO", "DIRECTOR", "GENERAL_MANAGER"];
-  }
-  const role = subordinateRole(user.orgRole);
-  return role ? [role] : [];
+  return ORG_ROLES.filter(role => isLowerRole(user, role));
 }
 
 export function reportingIds(viewer: OrgAccount, nodes: OrgNode[]) {
@@ -66,9 +72,11 @@ export function reportingIds(viewer: OrgAccount, nodes: OrgNode[]) {
   return [...visible];
 }
 
-export function canAssignPrivateTask(actor: OrgAccount, target: OrgNode) {
+export function canAssignPrivateTask(actor: OrgAccount, target: OrgNode, visibleIds: readonly string[] = []) {
   if (!target.isActive || actor.id === target.id) return false;
-  if (target.reportsToId === actor.id) return true;
-  if (isLeadership(actor) && target.orgRole === "GENERAL_MANAGER") return true;
-  return !actor.orgRole && actor.role === "FOUNDER_ADMIN" && !target.orgRole && target.role !== "FOUNDER_ADMIN";
+  if (target.orgRole) {
+    return isLowerRole(actor, target.orgRole) &&
+      (isLeadership(actor) || target.reportsToId === actor.id || visibleIds.includes(target.id));
+  }
+  return !actor.orgRole && actor.role === "FOUNDER_ADMIN" && target.role !== "FOUNDER_ADMIN";
 }

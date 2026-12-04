@@ -5,7 +5,7 @@ import type { Department, OrgRole, UserRole } from "@prisma/client";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { useAuth } from "@/components/AppShell";
-import { creatableRoles, DEPARTMENT_DIVISIONS, DEPARTMENT_LABELS, ORG_LABELS, ORG_ROLES } from "@/lib/organization";
+import { creatableRoles, DEPARTMENT_DIVISIONS, DEPARTMENT_LABELS, ORG_LABELS, ORG_ROLES, isLowerRole } from "@/lib/organization";
 import { ROLE_LABELS } from "@/lib/rbac";
 
 type Member = { id: string; name: string; email: string; role: UserRole; orgRole: OrgRole | null; department: Department | null; division: string | null; reportsToId: string | null; reportsTo: { name: string } | null; isActive: boolean };
@@ -30,7 +30,9 @@ export default function TeamPage() {
   const founder = user?.role === "FOUNDER_ADMIN" && (!user.orgRole || user.orgRole === "FOUNDER");
   const converting = !!editing && !editing.orgRole && founder;
   const chosenRoles = converting ? ORG_ROLES : roles;
-  const parentDepartment = converting ? members.find(member => member.id === form.reportsToId)?.department : user?.department;
+  const selectedParent = members.find(member => member.id === form.reportsToId) || user;
+  const parentDepartment = form.department || selectedParent?.department;
+  const reportingMembers = members.filter(member => member.isActive && member.id !== editing?.id && form.orgRole && isLowerRole(member, form.orgRole));
   const divisions = form.orgRole === "EXECUTIVE" && parentDepartment ? DEPARTMENT_DIVISIONS[parentDepartment] : undefined;
   const load = useCallback(async () => {
     const response = await fetch("/api/users", { cache: "no-store" });
@@ -43,7 +45,7 @@ export default function TeamPage() {
 
   function start(member?: Member) {
     setEditing(member || null);
-    setForm(member ? { ...empty, name: member.name, email: member.email, legacyRole: member.role } : { ...empty, orgRole: roles[0] || "" });
+    setForm(member ? { ...empty, name: member.name, email: member.email, legacyRole: member.role } : { ...empty, orgRole: roles[0] || "", reportsToId: user?.id || "" });
     setFormError("");
     setOpen(true);
   }
@@ -58,6 +60,7 @@ export default function TeamPage() {
       body: JSON.stringify({
         name: form.name, email: form.email, password: form.password || undefined, orgRole: form.orgRole || undefined,
         department: form.department || undefined, division: form.division || undefined,
+        ...(!editing ? { reportsToId: form.reportsToId || user?.id } : {}),
         ...(converting && !form.orgRole && form.legacyRole ? { role: form.legacyRole } : {}), ...(converting && form.orgRole ? { reportsToId: form.reportsToId || null } : {}),
       }),
     }).then(async res => ({ ok: res.ok, data: await res.json() })).catch(() => ({ ok: false, data: { error: "Unable to save this account." } }));
@@ -126,11 +129,10 @@ export default function TeamPage() {
         <label className="grid gap-1 text-sm">Name<input className={field} required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
         <label className="grid gap-1 text-sm">Email<input className={field} required type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} /></label>
         <label className="grid gap-1 text-sm">{editing ? "New password (optional)" : "Password"}<input className={field} required={!editing} minLength={6} type="password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} /></label>
-        {(!editing || converting) && <label className="grid gap-1 text-sm">Role<select className={field} required={!editing} value={form.orgRole} onChange={e => setForm({ ...form, orgRole: e.target.value as OrgRole, department: "", reportsToId: "", division: "" })}><option value="">{converting ? "Keep existing role" : "Choose a role"}</option>{chosenRoles.map(role => <option key={role} value={role}>{ORG_LABELS[role]}</option>)}</select></label>}
+        {(!editing || converting) && <label className="grid gap-1 text-sm">Role<select className={field} required={!editing} value={form.orgRole} onChange={e => setForm({ ...form, orgRole: e.target.value as OrgRole, department: "", reportsToId: converting ? "" : user?.id || "", division: "" })}><option value="">{converting ? "Keep existing role" : "Choose a role"}</option>{chosenRoles.map(role => <option key={role} value={role}>{ORG_LABELS[role]}</option>)}</select></label>}
         {converting && !form.orgRole && editing?.id !== user?.id && <label className="grid gap-1 text-sm">Current CRM role<select className={field} value={form.legacyRole} onChange={e => setForm({ ...form, legacyRole: e.target.value as UserRole })}>{Object.entries(ROLE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>}
-        {form.orgRole === "MANAGER" && <label className="grid gap-1 text-sm">Department<select required className={field} value={form.department} onChange={e => setForm({ ...form, department: e.target.value as Department })}><option value="">Choose a department</option>{Object.entries(DEPARTMENT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>}
-        {!editing && form.orgRole && !["FOUNDER", "CEO", "DIRECTOR"].includes(form.orgRole) && <p className="text-sm text-slate-600">Reports to {user?.name}</p>}
-        {converting && form.orgRole && !["FOUNDER", "CEO", "DIRECTOR"].includes(form.orgRole) && <label className="grid gap-1 text-sm">Reports To<select required className={field} value={form.reportsToId} onChange={e => setForm({ ...form, reportsToId: e.target.value, division: "" })}><option value="">Choose a reporting person</option>{members.filter(member => member.isActive && member.id !== editing?.id).map(member => <option key={member.id} value={member.id}>{member.name} · {member.orgRole ? ORG_LABELS[member.orgRole] : ROLE_LABELS[member.role]}</option>)}</select></label>}
+        {(!editing || converting) && form.orgRole && <label className="grid gap-1 text-sm">Department<select required={form.orgRole === "MANAGER"} className={field} value={form.department} onChange={e => setForm({ ...form, department: e.target.value as Department })}><option value="">Choose a department</option>{Object.entries(DEPARTMENT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>}
+        {(!editing || converting) && form.orgRole && !["FOUNDER", "CEO", "DIRECTOR"].includes(form.orgRole) && <label className="grid gap-1 text-sm">Reports To<select required className={field} value={form.reportsToId} onChange={e => setForm({ ...form, reportsToId: e.target.value, department: "", division: "" })}><option value="">Choose a reporting person</option>{reportingMembers.map(member => <option key={member.id} value={member.id}>{member.name} · {member.orgRole ? ORG_LABELS[member.orgRole] : ROLE_LABELS[member.role]}</option>)}</select></label>}
         {divisions && <label className="grid gap-1 text-sm">Division<select className={field} value={form.division} onChange={e => setForm({ ...form, division: e.target.value })}><option value="">Whole department</option>{divisions.map(division => <option key={division}>{division}</option>)}</select></label>}
         {formError && <p role="alert" className="text-sm text-red-700">{formError}</p>}
         <button className={action} disabled={busy}>{busy ? "Saving…" : "Save account"}</button>

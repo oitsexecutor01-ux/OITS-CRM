@@ -67,26 +67,34 @@ export async function PATCH(
       return NextResponse.json({ error: "Use Convert to Enquiry to convert this lead." }, { status: 400 });
     }
 
-    const lead = await prisma.lead.update({
-      where: { ...where, assignedStaffId: existing.assignedStaffId },
-      data: {
-        companyName: parsed.companyName,
-        contactName: parsed.contactName,
-        jobTitle: parsed.jobTitle || null,
-        email: parsed.email || null,
-        phone: parsed.phone || null,
-        whatsappNumber: parsed.whatsappNumber || null,
-        city: parsed.city || null,
-        industry: parsed.industry || null,
-        source: parsed.source,
-        status: existing.convertedEnquiryId ? "CONVERTED" : parsed.status ?? existing.status,
-        notes: parsed.notes || null,
-        assignedStaffId: parsed.assignedStaffId === undefined ? existing.assignedStaffId : parsed.assignedStaffId || null,
-      },
-      include: {
-        assignedStaff: { select: { id: true, name: true, role: true } },
-        _count: { select: { activities: { where: scope.activity } } },
-      },
+    const lead = await prisma.$transaction(async (tx) => {
+      const updated = await tx.lead.update({
+        where: { ...where, assignedStaffId: existing.assignedStaffId, status: existing.status },
+        data: {
+          companyName: parsed.companyName,
+          contactName: parsed.contactName,
+          jobTitle: parsed.jobTitle || null,
+          email: parsed.email || null,
+          phone: parsed.phone || null,
+          whatsappNumber: parsed.whatsappNumber || null,
+          city: parsed.city || null,
+          industry: parsed.industry || null,
+          source: parsed.source,
+          status: existing.convertedEnquiryId ? "CONVERTED" : parsed.status ?? existing.status,
+          notes: parsed.notes || null,
+          assignedStaffId: parsed.assignedStaffId === undefined ? existing.assignedStaffId : parsed.assignedStaffId || null,
+        },
+        include: {
+          assignedStaff: { select: { id: true, name: true, role: true } },
+          _count: { select: { activities: { where: scope.activity } } },
+        },
+      });
+      if (updated.status !== existing.status) await tx.activity.create({ data: {
+        type: "STAGE_CHANGE", summary: `Lead stage moved from ${existing.status} to ${updated.status}.`,
+        fromStage: existing.status, toStage: updated.status, staffId: user.id,
+        companyId: updated.companyId, leadId: updated.id,
+      } });
+      return updated;
     });
 
     return NextResponse.json({ lead });

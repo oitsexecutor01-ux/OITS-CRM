@@ -21,11 +21,13 @@ import {
   BarChart3,
 } from "lucide-react";
 import { ENQUIRY_STAGES, formatCurrency, formatDateTime } from "@/lib/utils";
+import { DashboardCalendar } from "@/components/DashboardCalendar";
 import { useAuth } from "@/components/AppShell";
 
 interface DashboardData {
   dailyOps: {
     overdueFollowUpsCount: number;
+    todaysFollowUpsCount: number;
     todaysAppointmentsCount: number;
     newEnquiriesCount: number;
     proposalsAwaitingReplyCount: number;
@@ -85,6 +87,13 @@ export default function DashboardPage() {
 
   const dailyOpsCards = data
     ? [
+        {
+          label: "Today's Follow-ups",
+          value: data.dailyOps.todaysFollowUpsCount,
+          href: "/follow-ups?view=TODAY",
+          icon: CheckSquare,
+          color: "bg-violet-50 text-violet-600 border-violet-200",
+        },
         {
           label: "Overdue Follow-ups",
           value: data.dailyOps.overdueFollowUpsCount,
@@ -161,8 +170,15 @@ export default function DashboardPage() {
 
   const quickActions = [
     {
+      name: "Data",
+      desc: "Save details & send to Leads",
+      icon: FileText,
+      color: "bg-purple-600 hover:bg-purple-700 text-white",
+      href: "/data",
+    },
+    {
       name: "Manage Leads",
-      desc: "Capture & qualify new leads",
+      desc: "Qualify & prepare quotations",
       icon: Sparkles,
       color: "bg-indigo-600 hover:bg-indigo-700 text-white",
       href: "/leads",
@@ -187,13 +203,6 @@ export default function DashboardPage() {
       icon: CalendarClock,
       color: "bg-blue-600 hover:bg-blue-700 text-white",
       href: "/appointments",
-    },
-    {
-      name: "Quotations",
-      desc: "Create & send proposals",
-      icon: FileText,
-      color: "bg-purple-600 hover:bg-purple-700 text-white",
-      href: "/quotations",
     },
     {
       name: "Reports & Analytics",
@@ -260,7 +269,7 @@ export default function DashboardPage() {
                   Open Follow-ups →
                 </Link>
               </div>
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
                 {dailyOpsCards.map((card) => {
                   const Icon = card.icon;
                   return (
@@ -380,6 +389,8 @@ export default function DashboardPage() {
                 })}
               </div>
             </div>
+
+            <DashboardCalendar />
 
             <div className="grid gap-6 lg:grid-cols-5">
               {/* Stage Summary */}

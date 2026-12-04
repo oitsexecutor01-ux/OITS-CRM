@@ -2,11 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { BriefcaseBusiness, Search, Building2, MapPin, Calendar, Plus } from "lucide-react";
-import { LocationFields, LocationMap, emptyLocation, locationDraft } from "@/components/ClientLocation";
-import { getCurrentCoordinates, hasCoordinates, locationSchema, type Coordinates, type LocationCompany } from "@/lib/location";
-import { Modal } from "@/components/Modal";
+import { ClientProfileForm } from "@/components/ClientProfileForm";
+import { BriefcaseBusiness, Search, Building2, MapPin, Calendar } from "lucide-react";
+import { LocationMap } from "@/components/ClientLocation";
+import { getCurrentCoordinates, hasCoordinates, type Coordinates, type LocationCompany } from "@/lib/location";
 import { useAuth } from "@/components/AppShell";
 import { hasPermission } from "@/lib/rbac";
 import { formatCurrency, formatDate } from "@/lib/utils";
@@ -38,14 +37,10 @@ interface ClientRow {
 }
 
 export default function ClientsPage() {
-  const router = useRouter();
   const { user } = useAuth();
   const canCreate = user ? hasPermission(user.role, "clients:write") : false;
 
   const [clients, setClients] = useState<ClientRow[]>([]);
-  const [companies, setCompanies] = useState<
-    (LocationCompany & { id: string; name: string; client?: { id: string } | null })[]
-  >([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -57,24 +52,6 @@ export default function ClientsPage() {
   const [filterError, setFilterError] = useState("");
   const [locating, setLocating] = useState(false);
   const [selectedMapId, setSelectedMapId] = useState("");
-  const [step, setStep] = useState(1);
-  const [location, setLocation] = useState({ ...emptyLocation });
-
-  // Add Client Modal
-  const [modalOpen, setModalOpen] = useState(false);
-  const [mode, setMode] = useState<"EXISTING_COMPANY" | "NEW_COMPANY">("EXISTING_COMPANY");
-  const [companyId, setCompanyId] = useState("");
-  const [companyName, setCompanyName] = useState("");
-  const [industry, setIndustry] = useState("");
-  const [service, setService] = useState("");
-  const [acceptedQuoteRef, setAcceptedQuoteRef] = useState("");
-  const [quotedAmount, setQuotedAmount] = useState("");
-  const [agreedScope, setAgreedScope] = useState("");
-  const [kickoffDate, setKickoffDate] = useState("");
-  const [targetDeliveryDate, setTargetDeliveryDate] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-
   const loadClients = useCallback(async (signal?: AbortSignal) => {
     try {
       const params = new URLSearchParams();
@@ -106,82 +83,6 @@ export default function ClientsPage() {
     return () => controller.abort();
   }, [loadClients]);
 
-  const loadAvailableCompanies = async () => {
-    const res = await fetch("/api/companies");
-    if (res.ok) {
-      const json = await res.json();
-      const all = json.companies || [];
-      setCompanies(all);
-      const nonClients = all.filter((c: { client?: unknown }) => !c.client);
-      if (nonClients.length > 0) {
-        setCompanyId(nonClients[0].id);
-        setMode("EXISTING_COMPANY");
-      } else {
-        setMode("NEW_COMPANY");
-      }
-    }
-  };
-
-  const openCreate = () => {
-    setStep(1);
-    setLocation({ ...emptyLocation });
-    setCompanyName("");
-    setIndustry("");
-    setService("");
-    setAcceptedQuoteRef("");
-    setQuotedAmount("");
-    setAgreedScope("");
-    setKickoffDate("");
-    setTargetDeliveryDate("");
-    setFormError(null);
-    void loadAvailableCompanies();
-    setModalOpen(true);
-  };
-
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (step === 1) {
-      const existing = companies.find((c) => c.id === companyId);
-      if (location.address === "" && location.latitude === "") setLocation(mode === "EXISTING_COMPANY" && existing ? locationDraft(existing) : { ...location });
-      setStep(2); setFormError(null); return;
-    }
-    const validated = locationSchema.safeParse({ ...location, latitude: location.latitude === "" ? undefined : Number(location.latitude), longitude: location.longitude === "" ? undefined : Number(location.longitude) });
-    if (!validated.success) { setFormError(validated.error.issues[0].message); return; }
-    setSubmitting(true);
-    setFormError(null);
-    try {
-      const res = await fetch("/api/clients", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          location: validated.data,
-          mode,
-          companyId: mode === "EXISTING_COMPANY" ? companyId : null,
-          companyName: mode === "NEW_COMPANY" ? companyName : null,
-          industry: mode === "NEW_COMPANY" ? industry || null : null,
-          city: mode === "NEW_COMPANY" ? validated.data.city : null,
-          service,
-          acceptedQuoteRef: acceptedQuoteRef || null,
-          quotedAmount: quotedAmount ? Number(quotedAmount) : null,
-          agreedScope: agreedScope || null,
-          kickoffDate: kickoffDate || null,
-          targetDeliveryDate: targetDeliveryDate || null,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setFormError(json.error || "Failed to create client.");
-        return;
-      }
-      setModalOpen(false);
-      router.push(`/clients/${json.client.id}`);
-    } catch {
-      setFormError("Network error.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   const mappedClients = clients.filter((c) => hasCoordinates(c.company));
   const mapClient = mappedClients.find((c) => c.id === selectedMapId) || mappedClients[0];
   const useCurrentCenter = async () => {
@@ -190,7 +91,6 @@ export default function ClientsPage() {
     catch (error) { setFilterError(error instanceof Error ? error.message : "Location unavailable."); }
     finally { setLocating(false); }
   };
-  const nonClientCompanies = companies.filter((c) => !c.client);
 
   return (
     <div className="space-y-6">
@@ -208,16 +108,7 @@ export default function ClientsPage() {
           >
             Delivery Handoffs
           </Link>
-          {canCreate && (
-            <button
-              type="button"
-              onClick={openCreate}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-            >
-              <Plus className="h-4 w-4" />
-              Add Client
-            </button>
-          )}
+          {canCreate && <ClientProfileForm />}
         </div>
       </div>
 
@@ -333,179 +224,7 @@ export default function ClientsPage() {
         </div>
       )}
 
-      <Modal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title="Add Client Profile"
-        subtitle="Step 1: Client details · Step 2: Full location"
-      >
-        <form onSubmit={handleCreate} className="space-y-4">
-          <div className="flex gap-2 text-xs font-semibold"><span className={step === 1 ? "text-indigo-700" : "text-slate-400"}>1. Client Details</span><span>→</span><span className={step === 2 ? "text-indigo-700" : "text-slate-400"}>2. Full Location</span></div>
-          {step === 1 ? <>
 
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => { setMode("EXISTING_COMPANY"); setLocation({ ...emptyLocation }); }}
-              disabled={nonClientCompanies.length === 0}
-              className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
-                mode === "EXISTING_COMPANY"
-                  ? "border-indigo-600 bg-indigo-50 text-indigo-700"
-                  : "border-slate-200 text-slate-600"
-              } disabled:opacity-50`}
-            >
-              Existing Company ({nonClientCompanies.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => { setMode("NEW_COMPANY"); setLocation({ ...emptyLocation }); }}
-              className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
-                mode === "NEW_COMPANY"
-                  ? "border-indigo-600 bg-indigo-50 text-indigo-700"
-                  : "border-slate-200 text-slate-600"
-              }`}
-            >
-              New Company
-            </button>
-          </div>
-
-          {mode === "EXISTING_COMPANY" ? (
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Company *</label>
-              <select
-                value={companyId}
-                onChange={(e) => { setCompanyId(e.target.value); setLocation({ ...emptyLocation }); }}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                required
-              >
-                {nonClientCompanies.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="sm:col-span-3">
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Company Name *
-                </label>
-                <input
-                  type="text"
-                  value={companyName}
-                  onChange={(e) => setCompanyName(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-                  required
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Industry</label>
-                <input
-                  type="text"
-                  value={industry}
-                  onChange={(e) => setIndustry(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-                />
-              </div>
-            </div>
-          )}
-
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Service *</label>
-              <input
-                type="text"
-                value={service}
-                onChange={(e) => setService(e.target.value)}
-                placeholder="e.g. CRM Implementation"
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-                required
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Quote Ref
-              </label>
-              <input
-                type="text"
-                value={acceptedQuoteRef}
-                onChange={(e) => setAcceptedQuoteRef(e.target.value)}
-                placeholder="QT-2026-1001"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Amount (INR)
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={quotedAmount}
-                onChange={(e) => setQuotedAmount(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Kickoff Date
-              </label>
-              <input
-                type="date"
-                value={kickoffDate}
-                onChange={(e) => setKickoffDate(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Target Delivery
-              </label>
-              <input
-                type="date"
-                value={targetDeliveryDate}
-                onChange={(e) => setTargetDeliveryDate(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Agreed Scope</label>
-            <textarea
-              rows={2}
-              value={agreedScope}
-              onChange={(e) => setAgreedScope(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-            />
-          </div>
-
-          </> : <LocationFields value={location} onChange={setLocation} />}
-
-          {formError && <p className="text-xs font-medium text-rose-600">{formError}</p>}
-          <div className="flex justify-end gap-2">
-            {step === 2 && <button type="button" disabled={submitting} onClick={() => setStep(1)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm">Back</button>}
-            <button
-              type="button"
-              onClick={() => setModalOpen(false)}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-            >
-              {submitting ? "Creating..." : step === 1 ? "Next: Add Location" : "Create Client"}
-            </button>
-          </div>
-        </form>
-      </Modal>
     </div>
   );
 }

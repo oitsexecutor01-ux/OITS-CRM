@@ -1,3 +1,4 @@
+import { ensureRepeatLead } from "@/lib/sales-flow";
 import { crmReadScopes } from "@/lib/org-access";
 import { assertScopedAssignment } from "@/lib/work-access";
 import { validateCompanyLinks } from "@/lib/record-links";
@@ -112,8 +113,9 @@ export async function POST(request: Request) {
         },
       });
 
+      if (created.stage === "REPEAT") await ensureRepeatLead(tx, created, user.id);
       return created;
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     return NextResponse.json({ enquiry }, { status: 201 });
   } catch (error) {

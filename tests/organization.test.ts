@@ -25,18 +25,18 @@ test("ownership follows the full reporting chain and excludes peers at any depth
   }
   assert.deepEqual(reportingIds(a, members), [a.id]);
   assert(!reportingIds(b, members).includes(a.id));
-  assert.deepEqual(creatableRoles(gm), ["HR"]);
-  assert.deepEqual(creatableRoles(hr), ["MANAGER"]);
+  assert.deepEqual(creatableRoles(gm), ["HR", "MANAGER", "EXECUTIVE", "ASSISTANT_EXECUTIVE", "TEAM_MEMBER"]);
+  assert.deepEqual(creatableRoles(hr), ["MANAGER", "EXECUTIVE", "ASSISTANT_EXECUTIVE", "TEAM_MEMBER"]);
   assert.deepEqual(creatableRoles(assistant), ["TEAM_MEMBER"]);
-  assert.deepEqual(creatableRoles(deep[39]), ["TEAM_MEMBER"]);
+  assert.deepEqual(creatableRoles(deep[39]), []);
 });
 
-test("every reporting level may assign a direct report but peers and indirect reports are excluded", () => {
+test("tasks may skip levels within the reporting team but exclude peers and other branches", () => {
   assert(canAssignPrivateTask(ceo, gm));
   assert(canAssignPrivateTask(gm, hr));
   assert(canAssignPrivateTask(assistant, b));
-  assert(canAssignPrivateTask(b, deep[0]));
-  assert(!canAssignPrivateTask(manager, b));
+  assert(!canAssignPrivateTask(b, deep[0]));
+  assert(canAssignPrivateTask(manager, b, reportingIds(manager, members)));
   assert(!canAssignPrivateTask(a, b));
   assert(!canAssignPrivateTask(assistant, { ...b, isActive: false }));
 });
@@ -146,7 +146,7 @@ test("the GM creates HR, HR creates a departmental Manager, and an Executive inh
     }, () => POST(new Request("http://localhost/api/users", { method: "POST", body: JSON.stringify(body) }))));
   }
 
-  assert.equal((await create("MANAGER", { department: "ACCOUNTS" })).status, 403);
+  assert.equal((await create("MANAGER", { department: "ACCOUNTS" })).status, 201);
   assert.deepEqual((await (await create("HR")).json()).user, { orgRole: "HR", reportsToId: gm.id });
   actor = hr;
   assert.equal((await create("MANAGER")).status, 400);

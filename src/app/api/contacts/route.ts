@@ -1,3 +1,4 @@
+import { resolveContactBranch } from "@/lib/company-branches";
 import { companyReadScope } from "@/lib/org-access";
 import { assertLinkedWork } from "@/lib/work-access";
 import { NextResponse } from "next/server";
@@ -30,6 +31,7 @@ export async function GET(request: Request) {
       where.OR = [
         { name: { contains: search, mode: "insensitive" } },
         { jobTitle: { contains: search, mode: "insensitive" } },
+        { branch: { name: { contains: search, mode: "insensitive" } } },
         { email: { contains: search, mode: "insensitive" } },
         { phone: { contains: search, mode: "insensitive" } },
         { whatsappNumber: { contains: search, mode: "insensitive" } },
@@ -41,6 +43,7 @@ export async function GET(request: Request) {
       where,
       orderBy: [{ isPrimary: "desc" }, { createdAt: "desc" }],
       include: {
+        branch: true,
         company: { select: { id: true, name: true, city: true, assignedStaffId: true } },
         activities: {
           where: { type: "CALL" }, orderBy: [{ occurredAt: "desc" }, { id: "desc" }], take: 1,
@@ -65,6 +68,7 @@ export async function POST(request: Request) {
     await assertLinkedWork(prisma, user, parsed);
 
     const contact = await prisma.$transaction(async (tx) => {
+      const branchId = await resolveContactBranch(tx, parsed.companyId, parsed);
       if (parsed.isPrimary) {
         await tx.contact.updateMany({
           where: { companyId: parsed.companyId, isPrimary: true },
@@ -75,6 +79,7 @@ export async function POST(request: Request) {
       return tx.contact.create({
         data: {
           companyId: parsed.companyId,
+          branchId,
           name: parsed.name,
           jobTitle: parsed.jobTitle || null,
           phone: parsed.phone || null,

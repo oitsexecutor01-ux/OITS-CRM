@@ -22,7 +22,7 @@ export async function GET(
         company: {
           include: {
             assignedStaff: { select: { id: true, name: true, email: true } },
-            contacts: { where: { company: scope.company }, orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] },
+            contacts: { include: { branch: true }, where: { company: scope.company }, orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] },
             enquiries: {
               where: scope.enquiry,
               orderBy: { updatedAt: "desc" },

@@ -26,7 +26,9 @@ export async function GET(
             convertedBy: { select: { id: true, name: true } },
           },
         },
+        branches: { orderBy: { name: "asc" } },
         contacts: {
+          include: { branch: true },
           orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
         },
         enquiries: {
@@ -76,7 +78,9 @@ export async function PATCH(
     const existing = await prisma.company.findUniqueOrThrow({ where });
     await assertScopedAssignment(user, parsed.assignedStaffId, existing.assignedStaffId);
     const nameKey = normalizeCompanyName(parsed.name);
-    const normalizedName = existing.sheetOwnerId ? `sheet:${existing.sheetOwnerId}:${nameKey}` : nameKey;
+    const normalizedName = existing.normalizedName.startsWith("sheet-company-id:")
+      ? existing.normalizedName
+      : existing.sheetOwnerId ? `sheet:${existing.sheetOwnerId}:${nameKey}` : nameKey;
 
     const duplicate = await prisma.company.findFirst({
       where: {

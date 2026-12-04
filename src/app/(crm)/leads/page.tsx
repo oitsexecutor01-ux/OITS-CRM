@@ -13,11 +13,14 @@ import {
   Phone,
   Mail,
 } from "lucide-react";
+import { FormScanner } from "@/components/FormScanner";
+import { LEAD_SCAN_FIELDS, ENQUIRY_SCAN_FIELDS } from "@/lib/form-scan";
 import { Modal } from "@/components/Modal";
 import { ActivityTimeline, type ActivityItem } from "@/components/ActivityTimeline";
 import { useAuth } from "@/components/AppShell";
 import { canEditWork, canManageAllWork } from "@/lib/work-permissions";
 import { hasPermission } from "@/lib/rbac";
+import { LEAD_PIPELINE, leadPipelineStage, savedSalesProfile } from "@/lib/sales-flow-client";
 import { LEAD_SOURCES, formatDateTime } from "@/lib/utils";
 
 interface LeadRow {
@@ -31,7 +34,8 @@ interface LeadRow {
   city?: string | null;
   industry?: string | null;
   source: string;
-  status: "NEW" | "CONTACTED" | "QUALIFIED" | "UNQUALIFIED" | "CONVERTED";
+  status: "NEW" | "PROPOSAL_SENT" | "QUALIFIED" | "QUOTATION" | "CONTACTED" | "UNQUALIFIED" | "CONVERTED";
+  profile?: unknown;
   notes?: string | null;
   lastOutreachAt?: string | null;
   assignedStaffId?: string | null;
@@ -42,6 +46,8 @@ interface LeadRow {
 
 const STATUS_BADGE: Record<LeadRow["status"], string> = {
   NEW: "bg-slate-100 text-slate-700",
+  PROPOSAL_SENT: "bg-blue-50 text-blue-700",
+  QUOTATION: "bg-purple-50 text-purple-700",
   CONTACTED: "bg-sky-50 text-sky-700",
   QUALIFIED: "bg-indigo-50 text-indigo-700",
   UNQUALIFIED: "bg-rose-50 text-rose-700",
@@ -56,6 +62,8 @@ export default function LeadsPage() {
   const canAssign = user ? hasPermission(user.role, "assignments:manage") : false;
   const canWriteActivity = user ? hasPermission(user.role, "activities:write") : false;
 
+  const [viewMode, setViewMode] = useState<"pipeline" | "list">("pipeline");
+  const [movingId, setMovingId] = useState<string | null>(null);
   const [leads, setLeads] = useState<LeadRow[]>([]);
   const [staff, setStaff] = useState<{ id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
@@ -144,24 +152,6 @@ export default function LeadsPage() {
       .catch(() => {});
   }, []);
 
-  const openCreate = () => {
-    setEditing(null);
-    setCompanyName("");
-    setContactName("");
-    setJobTitle("");
-    setPhone("");
-    setWhatsappNumber("");
-    setEmail("");
-    setCity("");
-    setIndustry("");
-    setSource("Website");
-    setStatus("NEW");
-    setAssignedStaffId(user?.id || "");
-    setNotes("");
-    setFormError(null);
-    setModalOpen(true);
-  };
-
   const openEdit = (l: LeadRow) => {
     setEditing(l);
     setCompanyName(l.companyName);
@@ -173,7 +163,7 @@ export default function LeadsPage() {
     setCity(l.city || "");
     setIndustry(l.industry || "");
     setSource(l.source);
-    setStatus(l.status);
+    setStatus(leadPipelineStage(l.status) as LeadRow["status"]);
     setAssignedStaffId(l.assignedStaffId || "");
     setNotes(l.notes || "");
     setFormError(null);
@@ -211,7 +201,7 @@ export default function LeadsPage() {
         return;
       }
       setModalOpen(false);
-      loadLeads();
+      setLeads(await loadLeads());
     } catch {
       setFormError("Network error.");
     } finally {
@@ -231,15 +221,16 @@ export default function LeadsPage() {
     const res = await fetch(`/api/activities?leadId=${outreachLead.id}`);
     const json = await res.json();
     setLeadActivities(json.activities || []);
-    loadLeads();
+    setLeads(await loadLeads());
   };
 
   const openConvert = (lead: LeadRow) => {
     setConvertLead(lead);
     setEnqTitle(`${lead.companyName} — New Enquiry`);
-    setEnqService("CRM / Web Development");
-    setEnqReq(lead.notes || "Requirement gathered during lead outreach.");
-    setEnqAmount("");
+    const profile = savedSalesProfile(lead.profile);
+    setEnqService(profile?.service || "");
+    setEnqReq(profile?.agreedScope || lead.notes || "");
+    setEnqAmount(profile?.quotedAmount != null ? String(profile.quotedAmount) : "");
     setEnqDate("");
     setConvertError(null);
   };
@@ -277,25 +268,28 @@ export default function LeadsPage() {
     }
   };
 
+  const moveLead = async (lead: LeadRow, nextStatus: LeadRow["status"]) => {
+    setMovingId(lead.id); setLoadError(null);
+    try {
+      const res = await fetch(`/api/leads/${lead.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...lead, status: nextStatus }) });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Unable to update lead stage.");
+      setLeads(await loadLeads());
+    } catch (error) { setLoadError(error instanceof Error ? error.message : "Unable to update lead stage."); }
+    finally { setMovingId(null); }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Data Collection & Leads</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Leads</h1>
           <p className="text-sm text-slate-500">
-            Capture prospects, log outreach activity, and convert qualified leads into enquiries.
+            New → Proposal Send → Qualified → Quotation. Send a lead to the Enquiry Pipeline when ready.
           </p>
         </div>
-        {canWrite && (
-          <button
-            type="button"
-            onClick={openCreate}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 transition"
-          >
-            <Plus className="h-4 w-4" />
-            Add Lead
-          </button>
-        )}
+        {canWrite && <Link href="/data" className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"><Plus className="h-4 w-4" />Add Data</Link>}
+
       </div>
 
       <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-3">
@@ -316,9 +310,9 @@ export default function LeadsPage() {
         >
           <option value="">All Statuses</option>
           <option value="NEW">New</option>
-          <option value="CONTACTED">Contacted</option>
+          <option value="PROPOSAL_SENT">Proposal Send</option>
           <option value="QUALIFIED">Qualified</option>
-          <option value="UNQUALIFIED">Unqualified</option>
+          <option value="QUOTATION">Quotation</option>
           <option value="CONVERTED">Converted</option>
         </select>
         <select
@@ -335,6 +329,34 @@ export default function LeadsPage() {
         </select>
       </div>
 
+      <div className="flex gap-2">
+        <button type="button" onClick={() => setViewMode("pipeline")} className={`rounded-lg px-4 py-2 text-xs font-semibold ${viewMode === "pipeline" ? "bg-indigo-600 text-white" : "bg-white text-slate-600"}`}>Pipeline</button>
+        <button type="button" onClick={() => setViewMode("list")} className={`rounded-lg px-4 py-2 text-xs font-semibold ${viewMode === "list" ? "bg-indigo-600 text-white" : "bg-white text-slate-600"}`}>List & History</button>
+      </div>
+      {viewMode === "pipeline" ? <>
+        {loadError && <p role="alert" className="text-sm text-rose-600">{loadError}</p>}
+        {loading ? <p className="text-sm text-slate-500">Loading leads…</p> : <div className="flex gap-4 overflow-x-auto pb-4">
+          {LEAD_PIPELINE.filter((column) => !statusFilter || column.key === statusFilter).map((column) => {
+            const items = leads.filter((lead) => leadPipelineStage(lead.status) === column.key);
+            return <section key={column.key} className="w-72 shrink-0 space-y-3 rounded-2xl border border-slate-200 bg-slate-100/70 p-3">
+              <h2 className="flex justify-between px-1 text-sm font-bold text-slate-700"><span>{column.label}</span><span>{items.length}</span></h2>
+              {items.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-400">No leads</p>}
+              {items.map((lead) => <article key={lead.id} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+                <div><h3 className="text-sm font-bold text-slate-900">{lead.companyName}</h3><p className="text-xs text-slate-500">{lead.contactName}</p></div>
+                <p className="text-xs text-slate-600">{[lead.phone, lead.email].filter(Boolean).join(" · ")}</p>
+                <p className="text-xs text-slate-500">{lead.source} · {lead.assignedStaff?.name || "Unassigned"}</p>
+                {canWrite && canEditWork(user, lead.assignedStaffId) && <select aria-label={`Stage for ${lead.companyName}`} value={leadPipelineStage(lead.status)} disabled={movingId !== null} onChange={(event) => { void moveLead(lead, event.target.value as LeadRow["status"]); }} className="w-full rounded-lg border border-slate-200 p-2 text-xs">{LEAD_PIPELINE.map((stage) => <option key={stage.key} value={stage.key}>{stage.label}</option>)}</select>}
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => { void openOutreach(lead); }} className="text-xs font-semibold text-slate-600">Outreach</button>
+                  {canWrite && canEditWork(user, lead.assignedStaffId) && <button type="button" onClick={() => openEdit(lead)} className="text-xs font-semibold text-indigo-600">Edit</button>}
+                  {canConvert && canEditWork(user, lead.assignedStaffId) && <button type="button" onClick={() => openConvert(lead)} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white">Go to Enquiry →</button>}
+                </div>
+              </article>)}
+            </section>;
+          })}
+          {statusFilter === "CONVERTED" && <p className="text-sm text-slate-500">Converted leads are available in List & History.</p>}
+        </div>}
+      </> : (
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
@@ -426,7 +448,7 @@ export default function LeadsPage() {
                                 assignedToId: e.target.value,
                               }),
                             });
-                            loadLeads();
+                            setLeads(await loadLeads());
                           }}
                           className="mt-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700"
                         >
@@ -497,7 +519,7 @@ export default function LeadsPage() {
                             className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
                           >
                             <ArrowRightCircle className="h-3.5 w-3.5" />
-                            Convert
+                            Go to Enquiry
                           </button>
                         )}
                       </div>
@@ -509,6 +531,7 @@ export default function LeadsPage() {
           </table>
         </div>
       </div>
+      )}
 
       {/* Add/Edit Lead Modal */}
       <Modal
@@ -517,6 +540,16 @@ export default function LeadsPage() {
         title={editing ? "Edit Lead" : "New Prospect Lead"}
       >
         <form onSubmit={handleSaveLead} className="space-y-4">
+          <FormScanner fields={LEAD_SCAN_FIELDS} values={{ companyName, contactName, jobTitle, phone, whatsappNumber, email, city, industry }} onApply={scan => {
+            if (scan.companyName) setCompanyName(scan.companyName);
+            if (scan.contactName) setContactName(scan.contactName);
+            if (scan.jobTitle) setJobTitle(scan.jobTitle);
+            if (scan.phone) setPhone(scan.phone);
+            if (scan.whatsappNumber) setWhatsappNumber(scan.whatsappNumber);
+            if (scan.email) setEmail(scan.email);
+            if (scan.city) setCity(scan.city);
+            if (scan.industry) setIndustry(scan.industry);
+          }} />
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
@@ -626,9 +659,9 @@ export default function LeadsPage() {
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
               >
                 <option value="NEW">New</option>
-                <option value="CONTACTED">Contacted</option>
+                <option value="PROPOSAL_SENT">Proposal Send</option>
                 <option value="QUALIFIED">Qualified</option>
-                <option value="UNQUALIFIED">Unqualified</option>
+                <option value="QUOTATION">Quotation</option>
               </select>
             </div>
             <div>
@@ -709,6 +742,13 @@ export default function LeadsPage() {
         }
       >
         <form onSubmit={handleConvert} className="space-y-4">
+          <FormScanner fields={ENQUIRY_SCAN_FIELDS.filter(field => field !== "companyName")} values={{ title: enqTitle, service: enqService, requirement: enqReq, quotedAmount: enqAmount, expectedDecisionDate: enqDate }} onApply={scan => {
+            if (scan.title) setEnqTitle(scan.title);
+            if (scan.service) setEnqService(scan.service);
+            if (scan.requirement) setEnqReq(scan.requirement);
+            if (scan.quotedAmount) setEnqAmount(scan.quotedAmount);
+            if (scan.expectedDecisionDate) setEnqDate(scan.expectedDecisionDate);
+          }} />
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
               Enquiry Title *
@@ -784,7 +824,7 @@ export default function LeadsPage() {
               disabled={converting}
               className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
             >
-              {converting ? "Converting..." : "Convert to Enquiry"}
+              {converting ? "Converting..." : "Go to Enquiry"}
             </button>
           </div>
         </form>

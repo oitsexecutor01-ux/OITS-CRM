@@ -20,7 +20,7 @@ export async function GET(request: Request) {
 
     const scope = await crmReadScopes(user);
     const where: Prisma.LeadWhereInput = { AND: [scope.lead] };
-    if (status) where.status = status as Prisma.EnumLeadStatusFilter;
+    if (status) where.status = status === "NEW" ? { in: ["NEW", "UNQUALIFIED"] } : status === "PROPOSAL_SENT" ? { in: ["PROPOSAL_SENT", "CONTACTED"] } : status as Prisma.EnumLeadStatusFilter;
     if (source) where.source = { equals: source, mode: "insensitive" };
     if (assignedStaffId) where.assignedStaffId = assignedStaffId;
     if (search) {

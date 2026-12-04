@@ -6,7 +6,7 @@ import { requireAuth } from "@/lib/auth";
 import { updateUserSchema } from "@/lib/validators";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { orgNodeSelect, teamUserSelect } from "@/lib/org-access";
-import { DEPARTMENT_DIVISIONS, isLeadership, subordinateRole } from "@/lib/organization";
+import { DEPARTMENT_DIVISIONS, isLowerRole } from "@/lib/organization";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -38,7 +38,7 @@ export async function PATCH(request: Request, context: Context) {
         where: { id: input.reportsToId }, select: { ...orgNodeSelect, department: true, division: true },
       }) : null;
       if (topLevel ? !!input.reportsToId : !parent?.isActive || parent.id === id ||
-        (input.orgRole === "GENERAL_MANAGER" ? !isLeadership(parent) : subordinateRole(parent.orgRole) !== input.orgRole)) {
+        !isLowerRole(parent, input.orgRole)) {
         throw new ApiError("Choose an active reporting person at the correct level.");
       }
       if (input.orgRole === "MANAGER" && !input.department) throw new ApiError("Choose a department for the Manager.");

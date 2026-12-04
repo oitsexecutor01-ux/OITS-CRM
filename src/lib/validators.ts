@@ -1,3 +1,4 @@
+import { profileContactSchema } from "./profile-contact";
 import { locationSchema } from "./location";
 import { DEPARTMENTS, ORG_ROLES } from "./organization";
 import { z } from "zod";
@@ -15,6 +16,7 @@ export const loginSchema = z.object({
 });
 
 export const createUserSchema = z.object({
+  reportsToId: z.string().min(1).optional(),
   name: z.string().trim().min(2, "Name is required"),
   email: z.string().trim().email("Valid email is required"),
   password: z.string().min(6, "Password must be at least 6 characters"),
@@ -56,6 +58,9 @@ export const companySchema = z.object({
 });
 
 export const contactSchema = z.object({
+  branchName: z.string().trim().max(160).optional().nullable(),
+  branchCity: z.string().trim().max(120).optional().nullable(),
+  branchAddress: z.string().trim().max(1000).optional().nullable(),
   companyId: z.string().trim().min(1, "Company is required"),
   name: z.string().trim().min(2, "Contact name is required").max(120),
   jobTitle: z.string().trim().max(120).optional().nullable(),
@@ -89,8 +94,8 @@ export const leadSchema = z.object({
   city: z.string().trim().max(100).optional().nullable(),
   industry: z.string().trim().max(100).optional().nullable(),
   source: z.string().trim().min(1, "Lead source is required").max(100),
-  status: z.enum(["NEW", "CONTACTED", "QUALIFIED", "UNQUALIFIED", "CONVERTED"]).optional(),
-  notes: z.string().trim().max(2000).optional().nullable(),
+  status: z.enum(["NEW", "PROPOSAL_SENT", "QUALIFIED", "QUOTATION", "CONTACTED", "UNQUALIFIED", "CONVERTED"]).optional(),
+  notes: z.string().trim().max(4000).optional().nullable(),
   assignedStaffId: z.string().trim().optional().nullable(),
 });
 
@@ -112,7 +117,7 @@ export const enquirySchema = z.object({
   quotedAmount: z.coerce.number().min(0).optional().nullable(),
   currency: z.string().trim().min(3).max(5).default("INR"),
   stage: z
-    .enum(["NEW", "QUALIFIED", "PROPOSAL_SENT", "NEGOTIATION", "WON", "LOST"])
+    .enum(["NEW", "PROPOSAL_SENT", "QUALIFIED", "QUOTATION", "NEGOTIATION", "WON", "REPEAT", "LOST"])
     .default("NEW"),
   expectedDecisionDate: optionalDateSchema.optional().nullable(),
   notes: z.string().trim().max(4000).optional().nullable(),
@@ -149,6 +154,8 @@ export const convertToClientSchema = z.object({
 });
 
 export const createClientSchema = z.object({
+  contact: profileContactSchema.optional().nullable(),
+  website: companySchema.shape.website,
   location: locationSchema.optional(),
   mode: z.enum(["EXISTING_COMPANY", "NEW_COMPANY"]).default("EXISTING_COMPANY"),
   companyId: z.string().trim().optional().nullable(),

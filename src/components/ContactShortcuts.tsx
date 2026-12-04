@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Phone, MessageSquare, Mail, Bot, Send, CheckCircle2 } from "lucide-react";
 import { Modal } from "@/components/Modal";
+import { normalizePhone } from "@/lib/validators";
 
 interface ContactShortcutsProps {
   name: string;
@@ -34,7 +35,6 @@ export function ContactShortcuts({
   lastCall,
 }: ContactShortcutsProps) {
   const [modalMode, setModalMode] = useState<"CALL" | "WHATSAPP" | "EMAIL" | null>(null);
-  const [waTemplate, setWaTemplate] = useState("");
   const [messageBody, setMessageBody] = useState("");
   const [outcome, setOutcome] = useState("");
   const [useAiCall, setUseAiCall] = useState(false);
@@ -78,10 +78,10 @@ export function ContactShortcuts({
   };
 
   const targetPhone = whatsappNumber || phone || "";
+  const dialPhone = normalizePhone(phone || targetPhone);
 
   const openModal = (mode: "CALL" | "WHATSAPP" | "EMAIL") => {
     setModalMode(mode);
-    setWaTemplate("");
     setMessageBody("");
     setOutcome("");
     setUseAiCall(false);
@@ -94,25 +94,15 @@ export function ContactShortcuts({
     setFeedback(null);
     try {
       if (modalMode === "WHATSAPP") {
-        const res = await fetch("/api/integrations/whatsapp/send", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            toPhone: targetPhone,
-            templateName: waTemplate.trim() || null,
-            body: messageBody.trim(),
-            companyId: companyId || null,
-            contactId: contactId || null,
-            enquiryId: enquiryId || null,
-          }),
-        });
-        const json = await res.json();
-        if (!res.ok) {
-          setFeedback(json.error || "Failed to send WhatsApp message.");
+        const recipient = normalizePhone(targetPhone);
+        if (!/^[1-9]\d{6,14}$/.test(recipient)) {
+          setFeedback("Enter a valid WhatsApp number with its country code in the contact details.");
           return;
         }
+        // Open during the submit gesture so mobile browsers can hand off to WhatsApp.
+        // Opening a draft does not confirm that the staff member sent the message.
+        window.location.assign(`https://wa.me/${recipient}?text=${encodeURIComponent(messageBody.trim())}`);
         setModalMode(null);
-        onActionComplete?.();
         return;
       }
 
@@ -182,23 +172,30 @@ export function ContactShortcuts({
     <>
       <div className="inline-flex flex-wrap items-center gap-1.5">
         {(phone || whatsappNumber) && (
-          <button
-            type="button"
-            onClick={() => trackCallClick && contactId ? void startTrackedCall() : openModal("CALL")}
-            disabled={recordingCall || callReadOnly}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${lastCall ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100" : "border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100"}`}
-            title="Call or AI Call & Log Outcome"
+          <a
+            href={dialPhone ? `tel:+${dialPhone}` : undefined}
+            aria-disabled={recordingCall || callReadOnly || !dialPhone}
+            onClick={(event) => {
+              if (recordingCall || callReadOnly || !dialPhone) {
+                event.preventDefault();
+                return;
+              }
+              if (trackCallClick && contactId) void startTrackedCall();
+              else openModal("CALL");
+            }}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition aria-disabled:opacity-50 ${lastCall ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100" : "border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100"}`}
+            title="Open phone dialer and log call result"
           >
             <Phone className="h-3 w-3" />
             {recordingCall ? "Saving…" : lastCall ? "Call again" : "Call"}
-          </button>
+          </a>
         )}
         {targetPhone && (
           <button
             type="button"
             onClick={() => openModal("WHATSAPP")}
             className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 transition"
-            title="Send WhatsApp & Log"
+            title="Open WhatsApp on your device"
           >
             <MessageSquare className="h-3 w-3" />
             WhatsApp
@@ -253,7 +250,7 @@ export function ContactShortcuts({
         <form onSubmit={handleSubmit} className="space-y-4">
           {modalMode === "CALL" && trackCallClick && <>
             {sheetNotice && <p className="text-xs text-amber-700">{sheetNotice.message}</p>}
-            <p className="text-xs text-slate-500">Call attempt saved. Dial below, then save the result and remark after the call.</p>
+            <p className="text-xs text-slate-500">Call attempt saved. Complete the call in your phone dialer, then return here to save the result and remark.</p>
             {!useAiCall && <label className="block text-xs font-semibold text-slate-700">Call result *
               <select required value={callResult} onChange={e => setCallResult(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm">
                 <option value="">Select result after calling</option>
@@ -266,7 +263,7 @@ export function ContactShortcuts({
           {modalMode === "CALL" && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-xs">
               <a
-                href={`tel:${phone || targetPhone}`}
+                href={dialPhone ? `tel:+${dialPhone}` : undefined}
                 className="font-semibold text-sky-700 hover:underline"
               >
                 Dial {phone || targetPhone} in device phone →
@@ -295,24 +292,17 @@ export function ContactShortcuts({
           )}
 
           {modalMode === "WHATSAPP" && (
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Approved Template Name (optional, required outside 24h window)
-              </label>
-              <input
-                type="text"
-                value={waTemplate}
-                onChange={(e) => setWaTemplate(e.target.value)}
-                placeholder="e.g. oits_followup_intro"
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-              />
+            <div className="rounded-xl bg-emerald-50 p-3 text-xs text-emerald-800">
+              Continue to WhatsApp, then press Send there. The message will use the
+              WhatsApp account active on your device, so check that your staff number
+              is selected. Replies will appear in that WhatsApp account.
             </div>
           )}
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
               {modalMode === "WHATSAPP"
-                ? "Message Body *"
+                ? "Message (optional)"
                 : useAiCall
                 ? "AI Call Objective *"
                 : modalMode === "CALL" && trackCallClick ? "Call remark" : "Interaction Summary *"}
@@ -327,7 +317,7 @@ export function ContactShortcuts({
                   : "Summarize what was discussed..."
               }
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-              required={!(modalMode === "CALL" && trackCallClick && !useAiCall)}
+              required={modalMode !== "WHATSAPP" && !(modalMode === "CALL" && trackCallClick && !useAiCall)}
             />
           </div>
 
@@ -369,7 +359,7 @@ export function ContactShortcuts({
               {submitting
                 ? "Processing..."
                 : modalMode === "WHATSAPP"
-                ? "Send WhatsApp"
+                ? "Continue to WhatsApp"
                 : useAiCall
                 ? "Start AI Call"
                 : modalMode === "CALL" && trackCallClick ? "Save Call Result" : "Log Outcome"}

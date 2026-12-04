@@ -1,5 +1,7 @@
 "use client";
 
+import type { EnquiryStage } from "@prisma/client";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -14,6 +16,8 @@ import {
   BriefcaseBusiness,
   GripVertical,
 } from "lucide-react";
+import { FormScanner } from "@/components/FormScanner";
+import { ENQUIRY_SCAN_FIELDS, matchScannedCompany } from "@/lib/form-scan";
 import { Modal } from "@/components/Modal";
 import { useAuth } from "@/components/AppShell";
 import { canEditWork, canManageAllWork } from "@/lib/work-permissions";
@@ -27,7 +31,7 @@ interface EnquiryRow {
   requirement: string;
   quotedAmount?: string | number | null;
   currency: string;
-  stage: (typeof ENQUIRY_STAGES)[number]["key"];
+  stage: EnquiryStage;
   expectedDecisionDate?: string | null;
   notes?: string | null;
   lostReason?: string | null;
@@ -50,6 +54,9 @@ export default function EnquiriesPage() {
   const searchParams = useSearchParams();
   const initialStage = searchParams.get("stage") || "";
   const { user } = useAuth();
+  const router = useRouter();
+  const [actionError, setActionError] = useState("");
+  const [convertingId, setConvertingId] = useState<string | null>(null);
   const canWrite = user ? hasPermission(user.role, "enquiries:write") : false;
 
   const [viewMode, setViewMode] = useState<"kanban" | "list">("kanban");
@@ -85,14 +92,17 @@ export default function EnquiriesPage() {
       if (ownerFilter) params.set("ownerId", ownerFilter);
       const res = await fetch(`/api/enquiries?${params.toString()}`);
       const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Unable to load enquiries.");
       setEnquiries(json.enquiries || []);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Unable to load enquiries.");
     } finally {
       setLoading(false);
     }
   }, [search, stageFilter, ownerFilter]);
 
   useEffect(() => {
-    void loadEnquiries();
+    void Promise.resolve().then(() => loadEnquiries());
   }, [loadEnquiries]);
 
   useEffect(() => {
@@ -159,6 +169,8 @@ export default function EnquiriesPage() {
 
   const handleStageChange = async (enquiryId: string, newStage: EnquiryRow["stage"]) => {
     if (!canWrite || !canEditWork(user, enquiries.find((e) => e.id === enquiryId)?.ownerId)) return;
+    setActionError("");
+    try {
     // Optimistic update
     setEnquiries((prev) =>
       prev.map((e) => (e.id === enquiryId ? { ...e, stage: newStage } : e))
@@ -168,18 +180,34 @@ export default function EnquiriesPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ stage: newStage }),
     });
-    if (!res.ok) {
-      loadEnquiries();
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || "Unable to update stage.");
+    await loadEnquiries();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Unable to update stage.");
+      await loadEnquiries();
     }
+  };
+
+  const goToClient = async (id: string) => {
+    setConvertingId(id); setActionError("");
+    try {
+      const res = await fetch(`/api/enquiries/${id}/convert-client`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Unable to move enquiry to Clients.");
+      router.push(`/clients/${json.client.id}`);
+    } catch (error) { setActionError(error instanceof Error ? error.message : "Unable to move enquiry to Clients."); }
+    finally { setConvertingId(null); }
   };
 
   return (
     <div className="space-y-6">
+      {actionError && <p role="alert" className="text-sm text-rose-600">{actionError}</p>}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Enquiry Pipeline</h1>
           <p className="text-sm text-slate-500">
-            Track deals from New to Won/Lost in Kanban or List view with automatic stage logging.
+            New → Proposal Send → Qualified → Quotation → Negotiation → Won → Repeat.
           </p>
         </div>
 
@@ -267,7 +295,7 @@ export default function EnquiriesPage() {
         <div className="h-72 animate-pulse rounded-2xl border border-slate-200 bg-white" />
       ) : viewMode === "kanban" ? (
         <div className="flex gap-4 overflow-x-auto pb-4">
-          {ENQUIRY_STAGES.filter((s) => !stageFilter || s.key === stageFilter).map((col) => {
+          {[...ENQUIRY_STAGES, ...(enquiries.some((e) => e.stage === "LOST") ? [{ key: "LOST" as const, label: "Lost (History)", color: "bg-rose-50 text-rose-700 border-rose-200" }] : [])].filter((s) => !stageFilter || s.key === stageFilter).map((col) => {
             const items = enquiries.filter((e) => e.stage === col.key);
             const total = items.reduce(
               (sum, e) => sum + (e.quotedAmount ? Number(e.quotedAmount) : 0),
@@ -354,6 +382,7 @@ export default function EnquiriesPage() {
                           )}
                         </div>
 
+                        {enq.stage === "REPEAT" && <Link href="/leads" className="mt-2 block text-xs font-semibold text-indigo-600">Repeat sent to Leads →</Link>}
                         {enq.stage === "WON" && (
                           <div className="mt-2">
                             {enq.client ? (
@@ -365,12 +394,7 @@ export default function EnquiriesPage() {
                                 Client {enq.client.clientCode}
                               </Link>
                             ) : (
-                              <Link
-                                href={`/enquiries/${enq.id}`}
-                                className="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-emerald-600 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700"
-                              >
-                                Convert to Client →
-                              </Link>
+                              canEditWork(user, enq.ownerId) && user && hasPermission(user.role, "enquiries:convert_client") && <button type="button" disabled={convertingId !== null} onClick={() => { void goToClient(enq.id); }} className="w-full rounded-lg bg-emerald-600 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50">{convertingId === enq.id ? "Moving…" : "Go to Client →"}</button>
                             )}
                           </div>
                         )}
@@ -435,6 +459,7 @@ export default function EnquiriesPage() {
                           }
                           className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none disabled:opacity-60"
                         >
+                          {enq.stage === "LOST" && <option value="LOST">Lost (History)</option>}
                           {ENQUIRY_STAGES.map((s) => (
                             <option key={s.key} value={s.key}>
                               {s.label}
@@ -464,6 +489,18 @@ export default function EnquiriesPage() {
         subtitle="Create a sales enquiry linked to an existing company."
       >
         <form onSubmit={handleCreate} className="space-y-4">
+          <FormScanner fields={ENQUIRY_SCAN_FIELDS} companies={companies} values={{ companyName: companies.find(c => c.id === companyId)?.name, title, service, requirement, quotedAmount, expectedDecisionDate }} onApply={scan => {
+            if (scan.companyName) {
+              const match = matchScannedCompany(companies, scan.companyName);
+              if (!match) { setCompanyId(""); setFormError("Scanned company has no unique match. Select an existing company below, or add it in Data first."); }
+              else { setCompanyId(match.id); setFormError(null); }
+            }
+            if (scan.title) setTitle(scan.title);
+            if (scan.service) setService(scan.service);
+            if (scan.requirement) setRequirement(scan.requirement);
+            if (scan.quotedAmount) setQuotedAmount(scan.quotedAmount);
+            if (scan.expectedDecisionDate) setExpectedDecisionDate(scan.expectedDecisionDate);
+          }} />
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">Company *</label>
             <select

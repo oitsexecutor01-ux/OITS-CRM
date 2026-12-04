@@ -244,3 +244,53 @@ npx prisma generate
 Tests cover admin-only assignment, assignee scoping for all other roles,
 list/count/detail/log isolation, identity injection, validation and stale-update
 conflicts. HTTP/database checks use temporary users/tasks that are cleaned up.
+
+
+### Google Sheets company IDs, branches and contacts
+
+Apply the additive database update before running this version against an existing database:
+
+```sh
+npx prisma db execute --file prisma/updates/20261204_company_branches.sql --schema prisma/schema.prisma
+npx prisma generate
+```
+
+Sheet headers:
+
+```text
+Record ID | Company ID | Name | Branch | Contact Name | Designation | Phone | Email | City | Address
+```
+
+Repeat Company ID for every contact of the same company. IDs are scoped to the sheet owner, including across tabs. Each row needs a unique permanent Record ID within its tab. When the Company ID column exists, fill it on every row. Keep both IDs unchanged after sync. Existing name-only sheets remain supported; adding IDs to linked rows preserves the existing company/contact/client. Conflicting IDs on previously shared companies fail without merging unrelated records.
+
+Branch rows store City and Address on the branch instead of replacing the company's main address. Optional Branch City and Branch Address override these columns. Branch names are matched without case/spacing differences within a company. Designation (also Job Title or Role) describes the client contact; it never changes CRM account permissions. Company and Contacts pages support manual branch/contact entry. Contacts and client details show branch information.
+
+Removed source rows retain their CRM records. Follow-ups remain company-level; appointments already support contacts.
+
+
+### Data → Leads → Enquiry → Clients
+
+Quick Actions starts at `/data`, using the same two-step profile/location form as Add Client. Saving Data does not register a client. `Go to Lead` creates one assigned lead in New and repeated clicks reuse it.
+
+Leads has four stages: New, Proposal Send, Qualified, Quotation. `Go to Enquiry` opens the enquiry form with saved service, scope and amount. Enquiries have New, Proposal Send, Qualified, Quotation, Negotiation, Won, Repeat. `Go to Client` converts a Won enquiry; Repeat creates one new lead per enquiry, preserving the old enquiry and activity history. Company/location, quote reference and delivery dates are carried through. Existing Converted leads and Lost enquiries remain available as history. The old `/quotations` page redirects to the Quotation enquiry stage; stored quotation records are retained.
+
+Apply the additive database update before running this version:
+
+```sh
+npx prisma db execute --file prisma/updates/20261204_sales_flow.sql --schema prisma/schema.prisma
+npx prisma generate
+```
+
+Data reads follow the owner's reporting tree and company visibility. Moves require ownership or existing management rights. Sales staff can convert their own Won enquiries; unrelated teams cannot access or convert records.
+
+
+Local development now applies the additive sales-flow update before starting Next.js, then regenerates Prisma. Restart an already running dev server using `npm run dev`. To apply the update separately, run `npm run db:update:sales-flow`; this command uses the same `.env.local`/`.env` precedence as Next.js. If Neon is unreachable, startup stops with an actionable error. No reset or deletion is performed. Missing-table/column requests return a setup-pending 503 response, and the Data page offers Retry instead of displaying an empty-data message.
+
+
+### Scan Front / Back into CRM forms
+
+Data / Add Client, Lead editing, Lead-to-Enquiry, new Enquiry, Enquiry editing and Won-to-Client forms include Scan / Upload. Each scanner has separate **Front** and **Back** photo/upload controls; either side can be used alone. Results merge into one editable review. Conflicting Front/Back values require a source choice or correction. Only selected fields are applied, existing values are initially unchecked, and scanning never saves a record or changes owner, stage, consent or GPS coordinates.
+
+Images are recognized in the browser with Tesseract.js 6.0.1, loaded on demand from jsDelivr; its worker downloads the OCR core and language models. No paid API key is required. Internet is required to load those resources, and downloads may take time on the first scan. English and Tamil + English are available. Supported input: JPG, PNG, WebP, up to 10 MB and 40 megapixels per side. PDF/HEIC files should be supplied as a supported screenshot/photo. Extraction is conservative and works best with clearly printed text and field labels; review and correct uncertain values. Current profile amounts are INR, so foreign-currency amounts are not automatically mapped.
+
+Scanned contact details can be reviewed/edited in the optional contact section of Data / Add Client. Saving creates or reuses a company-local contact with pending consent; existing contact details are not overwritten. A Data record preserves the selected contact through Lead conversion, rather than substituting a different primary contact. Website details are saved on the company. No extra database migration is required for scanning beyond the existing CRM schema.

@@ -1,3 +1,5 @@
+import { Prisma } from "@prisma/client";
+import { ensureRepeatLead } from "@/lib/sales-flow";
 import { crmReadScopes } from "@/lib/org-access";
 import { assertWorkOwner, assertScopedAssignment } from "@/lib/work-access";
 import { validateCompanyLinks } from "@/lib/record-links";
@@ -10,7 +12,7 @@ import { ApiError, handleApiError } from "@/lib/api-helpers";
 
 const patchEnquirySchema = enquirySchema.partial().extend({
   stage: z
-    .enum(["NEW", "QUALIFIED", "PROPOSAL_SENT", "NEGOTIATION", "WON", "LOST"])
+    .enum(["NEW", "PROPOSAL_SENT", "QUALIFIED", "QUOTATION", "NEGOTIATION", "WON", "REPEAT", "LOST"])
     .optional(),
 });
 
@@ -148,8 +150,9 @@ export async function PATCH(
         });
       }
 
+      if (enquiry.stage === "REPEAT") await ensureRepeatLead(tx, enquiry, user.id);
       return enquiry;
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     return NextResponse.json({ enquiry: updated });
   } catch (error) {

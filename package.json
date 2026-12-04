@@ -11,8 +11,9 @@
     "db:seed": "tsx prisma/seed.ts",
     "worker": "tsx scripts/reminder-worker.ts",
     "worker:sheets": "tsx scripts/google-sheets-worker.ts",
-    "predev": "prisma generate",
-    "prebuild": "prisma generate"
+    "predev": "npm run db:update:sales-flow && prisma generate",
+    "prebuild": "prisma generate",
+    "db:update:sales-flow": "node --import tsx scripts/prepare-sales-flow.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

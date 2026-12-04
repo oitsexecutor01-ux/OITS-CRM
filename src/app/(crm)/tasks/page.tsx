@@ -6,14 +6,18 @@ import { useAuth } from "@/components/AppShell";
 import { Modal } from "@/components/Modal";
 import { StaffTaskDetail } from "@/components/StaffTaskDetail";
 import { TASK_PRIORITIES, TASK_STATUSES } from "@/lib/staff-tasks";
+import type { OrgRole, UserRole } from "@prisma/client";
+import { creatableRoles, ORG_LABELS } from "@/lib/organization";
+import { ROLE_LABELS } from "@/lib/rbac";
 import { attendanceDate } from "@/lib/attendance";
 
 interface Task {
   id: string; title: string; project: string; assigneeId: string; status: keyof typeof TASK_STATUSES;
   priority: keyof typeof TASK_PRIORITIES; dueDate: string | null; assignee: { id: string; name: string };
+  createdBy: { name: string; role: UserRole; orgRole: OrgRole | null };
   _count: { updates: number };
 }
-interface Results { tasks: Task[]; total: number; pageSize: number; members: { id: string; name: string }[] }
+interface Results { tasks: Task[]; total: number; pageSize: number; members: { id: string; name: string; orgRole: OrgRole | null; role: UserRole }[] }
 const control = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none";
 const button = "rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40";
 const emptyForm = { title: "", description: "", project: "", assigneeId: "", dueDate: "", priority: "NORMAL" };
@@ -72,15 +76,15 @@ export default function TasksPage() {
     finally { inFlight.current = false; setSaving(false); }
   };
   const field = (key: keyof typeof form, value: string) => setForm((previous) => ({ ...previous, [key]: value }));
-  const canAssign = !!results?.members.length;
+  const canAssign = !!user && creatableRoles(user).length > 0;
   return <div className="space-y-6">
     <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><ClipboardList className="h-6 w-6 text-indigo-600" />Staff Tasks</h1><p className="mt-1 text-sm text-slate-500">View your work and track progress in your reporting team.</p></div>
-      {canAssign && <button type="button" onClick={() => { setForm(emptyForm); setFormError(""); setOpen(true); }} className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"><Plus className="h-4 w-4" />Assign Task</button>}
+      {canAssign && <button type="button" disabled={loading || !!error} onClick={() => { setForm(emptyForm); setFormError(""); setOpen(true); }} className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"><Plus className="h-4 w-4" />Assign Task</button>}
     </div>
     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs"><div className="flex flex-wrap items-end gap-3">
       <label className="grid min-w-40 gap-1 text-xs font-semibold text-slate-600">View<select value={view} onChange={e => { setView(e.target.value); setPage(1); }} className={control}><option value="">All visible tasks</option><option value="mine">My Tasks</option><option value="assigned">Assigned by Me</option></select></label>
       <label className="grid min-w-40 gap-1 text-xs font-semibold text-slate-600">Status<select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} className={control}><option value="">All statuses</option>{Object.entries(TASK_STATUSES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-      {canAssign && <label className="grid min-w-40 gap-1 text-xs font-semibold text-slate-600">Assigned staff<select value={member} onChange={(e) => { setMember(e.target.value); setPage(1); }} className={control}><option value="">All staff</option>{results?.members.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>}
+      {canAssign && <label className="grid min-w-40 gap-1 text-xs font-semibold text-slate-600">Assigned staff<select value={member} onChange={(e) => { setMember(e.target.value); setPage(1); }} className={control}><option value="">All staff</option>{results?.members.map((person) => <option key={person.id} value={person.id}>{person.name} · {person.orgRole ? ORG_LABELS[person.orgRole] : ROLE_LABELS[person.role]}</option>)}</select></label>}
       <form className="flex min-w-52 flex-1 gap-2" onSubmit={(e) => { e.preventDefault(); setSearch(query.trim()); setPage(1); }}><input type="search" aria-label="Search tasks" placeholder="Search tasks or project…" value={query} maxLength={200} onChange={(e) => setQuery(e.target.value)} className={control} /><button type="submit" aria-label="Search" className={button}><Search className="h-4 w-4" /></button></form>
       <button type="button" disabled={loading} className={button} onClick={() => void load()}>Refresh</button>
     </div></div>
@@ -90,19 +94,19 @@ export default function TasksPage() {
         {loading ? <p className="py-10 text-center text-sm text-slate-400">Loading tasks…</p> : results?.tasks.length ? results.tasks.map((task) => <button type="button" key={task.id} onClick={() => setSelected(task.id)} className={`block w-full rounded-2xl border bg-white p-5 text-left shadow-2xs transition hover:border-indigo-300 ${selected === task.id ? "border-indigo-500 ring-1 ring-indigo-500" : "border-slate-200"}`}>
           <div className="flex flex-wrap justify-between gap-2 text-xs font-semibold"><span className={`rounded-full px-2.5 py-1 ${task.status === "COMPLETED" ? "bg-emerald-50 text-emerald-700" : task.status === "BLOCKED" ? "bg-amber-50 text-amber-800" : "bg-indigo-50 text-indigo-700"}`}>{TASK_STATUSES[task.status]}</span><span className="py-1 text-slate-500">{TASK_PRIORITIES[task.priority]} priority</span></div>
           <h2 className="mt-3 break-words font-semibold text-slate-900">{task.title}</h2>{task.project && <p className="mt-1 break-words text-sm text-slate-500">{task.project}</p>}
-          <div className="mt-3 flex flex-wrap justify-between gap-2 text-xs text-slate-500"><span>{task.assignee.name}</span><span className={task.dueDate && task.dueDate < attendanceDate() && task.status !== "COMPLETED" ? "font-semibold text-rose-600" : ""}>Due: {task.dueDate || "Not set"}</span></div><p className="mt-3 text-xs font-medium text-indigo-600">{task._count.updates} work updates · Open task →</p>
+          <div className="mt-3 flex flex-wrap justify-between gap-2 text-xs text-slate-500"><span>{task.assignee.name}</span><span className={task.dueDate && task.dueDate < attendanceDate() && task.status !== "COMPLETED" ? "font-semibold text-rose-600" : ""}>Due: {task.dueDate || "Not set"}</span></div><p className="mt-2 text-xs text-slate-500">Assigned by {task.createdBy.name} · {task.createdBy.orgRole ? ORG_LABELS[task.createdBy.orgRole] : ROLE_LABELS[task.createdBy.role]}</p><p className="mt-3 text-xs font-medium text-indigo-600">{task._count.updates} work updates · Open task →</p>
         </button>) : !error && <p className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">{"No tasks found for these filters."}</p>}
         {results && !loading && <div className="flex items-center justify-between gap-2 text-xs text-slate-500"><span>{results.total} tasks · Page {page} of {Math.max(1, Math.ceil(results.total / results.pageSize))}</span><div className="flex gap-2"><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className={button}>Previous</button><button type="button" disabled={page * results.pageSize >= results.total} onClick={() => setPage(page + 1)} className={button}>Next</button></div></div>}
       </section>
       {selected && <StaffTaskDetail key={selected} id={selected} onClose={() => setSelected(null)} onUpdated={() => void load()} />}
     </div>
     <Modal open={open && canAssign} onClose={close} title="Assign Staff Task" maxWidth="2xl">
-      <form onSubmit={save} className="space-y-4"><label className="grid gap-1 text-xs font-semibold text-slate-600">Assigned staff *<select value={form.assigneeId} required onChange={(e) => field("assigneeId", e.target.value)} className={control} disabled={saving}><option value="">Choose a member</option>{results?.members.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
+      <form onSubmit={save} className="space-y-4"><label className="grid gap-1 text-xs font-semibold text-slate-600">Assigned staff *<select value={form.assigneeId} required onChange={(e) => field("assigneeId", e.target.value)} className={control} disabled={saving}><option value="">Choose a member</option>{results?.members.map((person) => <option key={person.id} value={person.id}>{person.name} · {person.orgRole ? ORG_LABELS[person.orgRole] : ROLE_LABELS[person.role]}</option>)}</select></label>
         <label className="grid gap-1 text-xs font-semibold text-slate-600">Task title *<input value={form.title} required maxLength={200} onChange={(e) => field("title", e.target.value)} className={control} disabled={saving} /></label>
         <label className="grid gap-1 text-xs font-semibold text-slate-600">Work instructions *<textarea rows={4} value={form.description} required maxLength={10000} onChange={(e) => field("description", e.target.value)} className={control} disabled={saving} /></label>
         <label className="grid gap-1 text-xs font-semibold text-slate-600">Client / Project<input value={form.project} maxLength={200} onChange={(e) => field("project", e.target.value)} className={control} disabled={saving} /></label>
         <div className="grid gap-3 sm:grid-cols-2"><label className="grid gap-1 text-xs font-semibold text-slate-600">Due date<input type="date" min="2000-01-01" value={form.dueDate} onChange={(e) => field("dueDate", e.target.value)} className={control} disabled={saving} /></label><label className="grid gap-1 text-xs font-semibold text-slate-600">Priority<select value={form.priority} onChange={(e) => field("priority", e.target.value)} className={control} disabled={saving}>{Object.entries(TASK_PRIORITIES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label></div>
-        {!results?.members.length && <p className="text-sm text-amber-700">Add or activate a staff account in Team & Roles first.</p>}
+        {!results?.members.length && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">No active members below your level are linked to your reporting team. Ask the Founder to check the AE account’s role, active status and Reports To in Team &amp; Roles. An AE reporting to another Executive cannot be assigned work here.</p>}
         {formError && <p role="alert" className="text-sm text-rose-600">{formError}</p>}
         <div className="flex justify-end gap-2"><button type="button" onClick={close} disabled={saving} className={button}>Cancel</button><button type="submit" disabled={saving || !results?.members.length} className="rounded-xl bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">{saving ? "Assigning…" : "Assign Task"}</button></div>
       </form>

@@ -37,3 +37,37 @@ test("auth and dashboard return JSON 503 during database outages and recover wit
     prisma.user.findUnique = original;
   }
 });
+
+test("Data reports missing tables/columns as setup pending and recovers after the update", async (t) => {
+  const { GET } = await import("../src/app/api/data/route");
+  const token = await signSessionToken({ sub: "test-user", name: "Test", email: "test@example.invalid", role: "SALES_STAFF" });
+  const originalUser = prisma.user.findUnique;
+  const originalData = prisma.dataRecord.findMany;
+  const originalLog = console.error;
+  t.after(() => {
+    prisma.user.findUnique = originalUser;
+    prisma.dataRecord.findMany = originalData;
+    console.error = originalLog;
+  });
+  console.error = () => {};
+  Reflect.set(prisma.user, "findUnique", async () => ({ id: "test-user", role: "SALES_STAFF", isActive: true }));
+  const call = () => workAsyncStorage.run({ route: "/api/data" }, () =>
+    workUnitAsyncStorage.run({ type: "request", phase: "render", cookies: { get: (name: string) => name === SESSION_COOKIE_NAME ? { value: token } : undefined } },
+      () => GET(new Request("http://localhost/api/data?search="))));
+  for (const code of ["P2021", "P2022"]) {
+    Reflect.set(prisma.dataRecord, "findMany", async () => {
+      throw new Prisma.PrismaClientKnownRequestError("Internal missing schema details", { code, clientVersion: "6.19.3" });
+    });
+    const response = await call();
+    assert.equal(response.status, 503);
+    const body = await response.json();
+    assert.equal(body.code, "SCHEMA_UPDATE_REQUIRED");
+    assert.match(body.error, /Database update pending/);
+    assert.equal("records" in body, false, "A failed query must not look like an empty database");
+    assert.doesNotMatch(JSON.stringify(body), /Internal missing/);
+  }
+  Reflect.set(prisma.dataRecord, "findMany", async () => []);
+  const recovered = await call();
+  assert.equal(recovered.status, 200);
+  assert.deepEqual(await recovered.json(), { records: [] });
+});

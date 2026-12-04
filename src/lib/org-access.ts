@@ -36,7 +36,7 @@ export async function crmReadScopes(user: OrgAccount, db: Prisma.TransactionClie
     company: sheetCompany, OR: [{ assignedToId: ownerIds }, { createdById: ownerIds }],
   } : {};
   const appointment: Prisma.AppointmentWhereInput = ownerIds ? {
-    company: sheetCompany, OR: [{ assignedStaffId: ownerIds }, { createdById: ownerIds }],
+    assignedStaffId: ownerIds,
   } : {};
   const reminder: Prisma.ReminderWhereInput = ownerIds ? {
     userId: ownerIds,
@@ -60,7 +60,7 @@ export async function crmReadScopes(user: OrgAccount, db: Prisma.TransactionClie
     company: sheetCompany, OR: [{ deliveryOwnerId: ownerIds }, { createdById: ownerIds }],
   } : {};
   const task: Prisma.StaffTaskWhereInput = ownerIds ? {
-    OR: [{ assigneeId: ownerIds }, { createdById: ownerIds }],
+    OR: [{ assigneeId: ownerIds }, { createdById: user.id }],
   } : {};
 
   return { ownerIds, company, sheetCompany, lead, enquiry, client, followUp, appointment, reminder, quotation, receipt, activity, handoff, task };

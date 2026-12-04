@@ -12,7 +12,7 @@ test("private tasks reject blank instructions, invalid dates/time/status and aut
   for (const change of [{ details: " " }, { minutes: -1 }, { minutes: 1.5 }, { status: "UNKNOWN" }, { authorId: "other" }, { taskId: "other" }, { version: 0 }]) assert.equal(taskUpdateSchema.safeParse({ ...updateInput, ...change }).success, false);
 });
 
-test("tasks enforce direct assignment and reporting-team reads, counts, details and logs", async () => {
+test("tasks enforce downward assignment and reporting-team reads, counts, details and logs", async () => {
   const require = createRequire(import.meta.url);
   const { workAsyncStorage } = require("next/dist/server/app-render/work-async-storage.external");
   const { workUnitAsyncStorage } = require("next/dist/server/app-render/work-unit-async-storage.external");
@@ -64,7 +64,7 @@ test("tasks enforce direct assignment and reporting-team reads, counts, details 
     for (const role of ["SALES_STAFF", "DELIVERY_STAFF", "SALES_MANAGER"]) {
       user.role = role; user.id = "staff-b";
       assert.equal((await get("assigneeId=staff-a&search=Private")).status, 200);
-      assert.deepEqual(listWhere.AND, [{ OR: [{ assigneeId: { in: ["staff-b"] } }, { createdById: { in: ["staff-b"] } }] }]); assert.deepEqual(countWhere, listWhere);
+      assert.deepEqual(listWhere.AND, [{ OR: [{ assigneeId: { in: ["staff-b"] } }, { createdById: "staff-b" }] }]); assert.deepEqual(countWhere, listWhere);
       assert.equal((await post()).status, 403);
       assert.equal((await getDetail()).status, 404); assert.equal((await addLog()).status, 404);
     }

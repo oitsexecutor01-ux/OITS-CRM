@@ -48,6 +48,7 @@ interface ClientDetail {
       id: string;
       name: string;
       jobTitle?: string | null;
+      branch?: { name: string; city: string | null; address: string | null } | null;
       phone?: string | null;
       whatsappNumber?: string | null;
       email?: string | null;
@@ -334,6 +335,7 @@ export default function ClientDetailPage() {
                     Primary Contact
                   </span>
                 </div>
+                {primaryContact.branch && <div className="text-xs text-blue-700">{primaryContact.branch.name}{primaryContact.branch.city ? ` · ${primaryContact.branch.city}` : ""}{primaryContact.branch.address ? ` · ${primaryContact.branch.address}` : ""}</div>}
                 {primaryContact.jobTitle && (
                   <div className="text-slate-500">{primaryContact.jobTitle}</div>
                 )}
@@ -364,6 +366,7 @@ export default function ClientDetailPage() {
                 {additionalContacts.map((c) => (
                   <div key={c.id} className="rounded-xl border border-slate-200 p-2.5 text-xs">
                     <div className="font-semibold text-slate-900">{c.name}</div>
+                    {c.branch && <div className="text-xs text-blue-700">{c.branch.name}{c.branch.city ? ` · ${c.branch.city}` : ""}{c.branch.address ? ` · ${c.branch.address}` : ""}</div>}
                     {c.jobTitle && <div className="text-slate-500">{c.jobTitle}</div>}
                     <div className="mt-1 flex flex-wrap gap-3 text-slate-600">
                       {c.phone && <span>{c.phone}</span>}

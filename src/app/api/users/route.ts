@@ -5,7 +5,7 @@ import { requireAuth } from "@/lib/auth";
 import { createUserSchema } from "@/lib/validators";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { crmReadScopes, teamUserSelect } from "@/lib/org-access";
-import { creatableRoles, DEPARTMENT_DIVISIONS } from "@/lib/organization";
+import { creatableRoles, DEPARTMENT_DIVISIONS, isLowerRole } from "@/lib/organization";
 
 export async function GET() {
   const { user, errorResponse } = await requireAuth("users:read");
@@ -31,19 +31,31 @@ export async function POST(request: Request) {
     if (orgRole ? !creatableRoles(user).includes(orgRole) : !legacyAdmin || !input.role) {
       throw new ApiError("You cannot create an account with this role.", 403);
     }
-    if (orgRole === "MANAGER" && !input.department) throw new ApiError("Choose a department for the Manager.");
-    if (input.division && (!user.department || orgRole !== "EXECUTIVE" || !DEPARTMENT_DIVISIONS[user.department]?.includes(input.division))) {
-      throw new ApiError("Choose a division in your department.");
+    let parent = user;
+    if (input.reportsToId && input.reportsToId !== user.id) {
+      const scope = await crmReadScopes(user);
+      const selected = await prisma.user.findFirst({
+        where: { id: input.reportsToId, isActive: true, archivedAt: null, AND: [{ id: scope.ownerIds }] },
+        select: teamUserSelect,
+      });
+      if (!selected) throw new ApiError("Choose an active reporting person in your team.", 403);
+      parent = selected;
     }
-    const topLevel = orgRole && ["FOUNDER", "CEO", "DIRECTOR"].includes(orgRole);
+    if (orgRole && !isLowerRole(parent, orgRole)) throw new ApiError("The reporting person must be above the new member's level.");
+    const department = input.department || parent.department;
+    if (orgRole === "MANAGER" && !department) throw new ApiError("Choose a department for the Manager.");
+    if (parent.department && input.department && parent.department !== input.department) throw new ApiError("Choose the reporting person's department.");
+    if (input.division && (!department || orgRole !== "EXECUTIVE" || !DEPARTMENT_DIVISIONS[department]?.includes(input.division))) {
+      throw new ApiError("Choose a division in the reporting department.");
+    }
     const created = await prisma.user.create({
       data: {
         name: input.name, email: input.email.toLowerCase(), passwordHash: await bcrypt.hash(input.password, 10),
         role: orgRole ? (orgRole === "FOUNDER" ? "FOUNDER_ADMIN" : "SALES_STAFF") : input.role,
         orgRole,
-        department: orgRole === "MANAGER" ? input.department : user.department,
-        division: input.division || user.division,
-        reportsToId: orgRole && !topLevel ? user.id : null,
+        department,
+        division: input.division || parent.division,
+        reportsToId: orgRole ? parent.id : null,
       },
       select: teamUserSelect,
     });

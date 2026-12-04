@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { normalizeCompanyName } from "./validators";
 import { createRecordReference } from "./record-reference";
 import type { SheetRecord } from "./google-sheets-data";
+import { normalizeBranchName } from "./company-branches";
 
 // Only present columns own fields. An absent column leaves CRM-managed data alone.
 export function mapSheetCrmFields(record: SheetRecord, categoryName: string) {
@@ -11,14 +12,17 @@ export function mapSheetCrmFields(record: SheetRecord, categoryName: string) {
     for (const name of names) if (cells.has(name)) return cells.get(name)!;
     return undefined;
   };
+  if (cells.has("companyid") && !read("companyid")) throw new Error(`Record ${record.recordId}: Company ID is required for every row when the Company ID column is present.`);
   const name = read("companyname", "organisationname", "organizationname", "schoolname", "hospitalname", "name");
   if (!name) throw new Error(`Record ${record.recordId}: Name or Company Name is required for CRM sync.`);
   const fields = {
+    sheetCompanyId: read("companyid"), branchName: read("branch", "branchname"),
+    branchCity: read("branchcity"), branchAddress: read("branchaddress"),
     name, contactName: read("contactperson", "contactname", "contactpersonname") || name,
     phone: read("phone", "phonenumber", "mobile", "mobilenumber"), email: read("email", "emailaddress"),
     city: read("city"), address: read("address"), state: read("state"), postalCode: read("postalcode", "pincode", "zip"),
     country: read("country"), website: read("website"), industry: read("industry", "category") || categoryName,
-    jobTitle: read("jobtitle", "designation"), whatsappNumber: read("whatsapp", "whatsappnumber"),
+    jobTitle: read("jobtitle", "designation", "role"), whatsappNumber: read("whatsapp", "whatsappnumber"),
     service: read("service"), requirement: read("requirement"), notes: read("notes"),
     categoryName,
   };
@@ -37,9 +41,25 @@ export async function syncSheetCrmRecord(tx: Prisma.TransactionClient, categoryI
   const previous = (link?.lastValues || {}) as Record<string, string>;
   const changed = (key: string) => fields[key] !== undefined && (!link || fields[key] !== previous[key]);
   const nameKey = normalizedSheetCompanyName(fields.name);
-  const normalizedName = ownerId ? `sheet:${ownerId}:${nameKey}` : nameKey;
-  let company = link?.company || await tx.company.findUnique({ where: { normalizedName } });
-  const companyFields = ["city", "address", "state", "postalCode", "country", "website", "industry"] as const;
+  const legacyName = ownerId ? `sheet:${ownerId}:${nameKey}` : nameKey;
+  if (previous.sheetCompanyId && fields.sheetCompanyId !== previous.sheetCompanyId) {
+    throw new Error(`Record ${record.recordId}: keep Company ID unchanged. Use a new Record ID for a different company.`);
+  }
+  const normalizedName = fields.sheetCompanyId
+    ? `sheet-company-id:${ownerId || "shared"}:${createHash("sha256").update(fields.sheetCompanyId).digest("hex")}`
+    : link?.company?.normalizedName.startsWith("sheet-company-id:") ? link.company.normalizedName : legacyName;
+  if (fields.sheetCompanyId && link?.company?.normalizedName.startsWith("sheet-company-id:") && link.company.normalizedName !== normalizedName) {
+    throw new Error(`Record ${record.recordId}: rows already linked to one company must use the same Company ID.`);
+  }
+  const identified = await tx.company.findUnique({ where: { normalizedName } });
+  if (identified && link?.company && identified.id !== link.company.id) {
+    throw new Error(`Record ${record.recordId}: Company ID belongs to another linked company. Resolve existing duplicate companies before syncing.`);
+  }
+  let company = identified || link?.company || (fields.sheetCompanyId ? await tx.company.findUnique({ where: { normalizedName: legacyName } }) : null);
+  const hasBranch = Boolean(fields.branchName);
+  const companyFields = hasBranch
+    ? ["website", "industry"] as const
+    : ["city", "address", "state", "postalCode", "country", "website", "industry"] as const;
   if (!company) {
     company = await tx.company.create({ data: {
       name: fields.name, normalizedName, sheetOwnerId: ownerId, assignedStaffId: ownerId, source: "Google Sheets", tags: ["Google Sheets", fields.categoryName, "Client"],
@@ -47,7 +67,7 @@ export async function syncSheetCrmRecord(tx: Prisma.TransactionClient, categoryI
     } });
   } else {
     const data: Prisma.CompanyUpdateInput = {};
-    if (!link?.company || changed("name")) {
+    if (!link?.company || changed("name") || (fields.sheetCompanyId && company.normalizedName !== normalizedName)) {
       const collision = await tx.company.findUnique({ where: { normalizedName } });
       if (collision && collision.id !== company.id) throw new Error(`Record ${record.recordId}: another company already uses the name "${fields.name}". Use a distinct company name before syncing.`);
       data.name = fields.name; data.normalizedName = normalizedName;
@@ -60,6 +80,23 @@ export async function syncSheetCrmRecord(tx: Prisma.TransactionClient, categoryI
     if (Object.keys(data).length) company = await tx.company.update({ where: { id: company.id }, data });
   }
 
+  let branchId: string | null | undefined;
+  if (hasBranch) {
+    const branchLocation = { city: fields.branchCity ?? fields.city, address: fields.branchAddress ?? fields.address };
+    const locationChanged = (key: "city" | "address") => changed(key === "city" ? "branchCity" : "branchAddress") || changed(key) || changed("branchName");
+    const branch = await tx.companyBranch.upsert({
+      where: { companyId_normalizedName: { companyId: company.id, normalizedName: normalizeBranchName(fields.branchName) } },
+      create: { companyId: company.id, name: fields.branchName, normalizedName: normalizeBranchName(fields.branchName),
+        ...Object.fromEntries(Object.entries(branchLocation).filter(([, value]) => value !== undefined).map(([key, value]) => [key, value || null])),
+      },
+      update: {
+        ...(changed("branchName") ? { name: fields.branchName } : {}),
+        ...Object.fromEntries(Object.entries(branchLocation).filter(([key, value]) => value !== undefined && locationChanged(key as "city" | "address")).map(([key, value]) => [key, value || null])),
+      },
+    });
+    branchId = branch.id;
+  } else if (fields.branchName !== undefined) branchId = null;
+
   let contact = link?.contact?.companyId === company.id ? link.contact : null;
   if (!contact) {
     // Reuse an exact contact match within this company; never match another company's contact.
@@ -67,7 +104,11 @@ export async function syncSheetCrmRecord(tx: Prisma.TransactionClient, categoryI
     if (fields.phone) matches.push({ phone: fields.phone });
     if (fields.email) matches.push({ email: { equals: fields.email, mode: "insensitive" } });
     if (!matches.length) matches.push({ name: fields.contactName });
-    const candidates = await tx.contact.findMany({ where: { companyId: company.id, OR: matches }, take: 2, orderBy: { createdAt: "asc" } });
+    const candidates = await tx.contact.findMany({ where: {
+      companyId: company.id, OR: matches,
+      ...(branchId !== undefined ? { branchId } : {}),
+      ...(fields.contactName !== fields.name ? { name: { equals: fields.contactName, mode: "insensitive" } } : {}),
+    }, take: 2, orderBy: { createdAt: "asc" } });
     if (candidates.length > 1) throw new Error(`Record ${record.recordId}: multiple contacts match this phone/email. Resolve the duplicate contacts before syncing.`);
     contact = candidates[0] || null;
   }
@@ -75,11 +116,14 @@ export async function syncSheetCrmRecord(tx: Prisma.TransactionClient, categoryI
   if (!contact) {
     const primary = await tx.contact.count({ where: { companyId: company.id, isPrimary: true } });
     contact = await tx.contact.create({ data: {
-      companyId: company.id, name: fields.contactName, isPrimary: primary === 0, consentStatus: "UNKNOWN",
+      companyId: company.id, branchId, name: fields.contactName, isPrimary: primary === 0, consentStatus: "UNKNOWN",
       ...Object.fromEntries(contactFields.filter(key => fields[key] !== undefined).map(key => [key, fields[key] || null])),
     } });
   } else {
     const data: Prisma.ContactUpdateInput = {};
+    if (branchId !== undefined && (!link?.contact || changed("branchName"))) {
+      data.branch = branchId ? { connect: { id: branchId } } : { disconnect: true };
+    }
     if (!link?.contact || changed("contactName")) data.name = fields.contactName;
     for (const key of contactFields) if (fields[key] !== undefined && (!link?.contact || changed(key))) data[key] = fields[key] || null;
     if (Object.keys(data).length) contact = await tx.contact.update({ where: { id: contact.id }, data });

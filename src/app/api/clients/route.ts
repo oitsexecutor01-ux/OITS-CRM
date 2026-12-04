@@ -1,3 +1,4 @@
+import { saveProfileContact } from "@/lib/profile-contact";
 import { crmReadScopes } from "@/lib/org-access";
 import { distanceKm, hasCoordinates } from "@/lib/location";
 import { z } from "zod";
@@ -147,11 +148,12 @@ export async function POST(request: Request) {
         }
       }
 
-      if (parsed.location) {
-        await tx.company.update({ where: { id: company.id }, data: { ...parsed.location, locationUpdatedById: user.id, locationUpdatedAt: new Date() } });
+      if (parsed.location || parsed.website) {
+        await tx.company.update({ where: { id: company.id }, data: { ...parsed.location, ...(parsed.website ? { website: parsed.website } : {}), ...(parsed.location ? { locationUpdatedById: user.id, locationUpdatedAt: new Date() } : {}) } });
       }
       const clientCode = createRecordReference("OITS");
-      const primaryContactId = company.contacts[0]?.id || null;
+      const scannedContact = await saveProfileContact(tx, company.id, parsed.contact);
+      const primaryContactId = scannedContact?.id || company.contacts[0]?.id || null;
 
       const client = await tx.client.create({
         data: {

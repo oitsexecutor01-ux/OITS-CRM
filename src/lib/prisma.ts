@@ -1,8 +1,18 @@
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
+  prismaSchemaKey: string | undefined;
 };
+
+// Fast Refresh preserves globals after `prisma generate`. A client created with
+// the previous schema does not have newly generated model delegates or fields.
+const schemaKey = JSON.stringify(Prisma.dmmf.datamodel);
+if (globalForPrisma.prisma && globalForPrisma.prismaSchemaKey !== schemaKey) {
+  // Existing background workers may still hold the previous instance. Do not
+  // disconnect it while their requests are in flight.
+  globalForPrisma.prisma = undefined;
+}
 
 export const prisma =
   globalForPrisma.prisma ??
@@ -12,4 +22,5 @@ export const prisma =
 
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;
+  globalForPrisma.prismaSchemaKey = schemaKey;
 }

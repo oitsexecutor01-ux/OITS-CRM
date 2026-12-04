@@ -1,3 +1,4 @@
+import { saveProfileContact } from "@/lib/profile-contact";
 import { crmReadScopes } from "@/lib/org-access";
 import { assertWorkOwner, assertScopedAssignment, assertLinkedWork } from "@/lib/work-access";
 import { Prisma } from "@prisma/client";
@@ -5,6 +6,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { convertLeadSchema, normalizeCompanyName } from "@/lib/validators";
+import { savedSalesProfile } from "@/lib/sales-flow";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 
 export async function POST(
@@ -53,8 +55,13 @@ export async function POST(
 
       await assertLinkedWork(tx, user, { companyId: company.id });
 
-      // Find or create contact on the company
-      let contact = await tx.contact.findFirst({
+      // A scanned profile identifies its selected person; a shared phone number
+      // must not substitute another primary/branch contact during conversion.
+      const profile = savedSalesProfile(lead.profile);
+      let contact = profile?.contact ? await saveProfileContact(tx, company.id, {
+        name: lead.contactName, jobTitle: lead.jobTitle, email: lead.email,
+        phone: lead.phone, whatsappNumber: lead.whatsappNumber,
+      }) : await tx.contact.findFirst({
         where: {
           companyId: company.id,
           OR: [
@@ -95,7 +102,8 @@ export async function POST(
           expectedDecisionDate: parsed.expectedDecisionDate
             ? new Date(parsed.expectedDecisionDate)
             : null,
-          notes: lead.notes,
+          notes: lead.notes || profile?.preservedNotes,
+          profile: lead.profile as Prisma.InputJsonObject,
           companyId: company.id,
           contactId: contact.id,
           ownerId: parsed.ownerId || lead.assignedStaffId || user.id,

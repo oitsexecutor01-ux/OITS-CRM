@@ -14,6 +14,7 @@ interface ContactRow {
   companyId: string;
   name: string;
   jobTitle?: string | null;
+  branch?: { id: string; name: string; city: string | null; address: string | null } | null;
   phone?: string | null;
   whatsappNumber?: string | null;
   email?: string | null;
@@ -41,6 +42,9 @@ export default function ContactsPage() {
   const [companyId, setCompanyId] = useState("");
   const [name, setName] = useState("");
   const [jobTitle, setJobTitle] = useState("");
+  const [branchName, setBranchName] = useState("");
+  const [branchCity, setBranchCity] = useState("");
+  const [branchAddress, setBranchAddress] = useState("");
   const [phone, setPhone] = useState("");
   const [whatsappNumber, setWhatsappNumber] = useState("");
   const [email, setEmail] = useState("");
@@ -80,6 +84,7 @@ export default function ContactsPage() {
     setCompanyId(companies[0]?.id || "");
     setName("");
     setJobTitle("");
+    setBranchName(""); setBranchCity(""); setBranchAddress("");
     setPhone("");
     setWhatsappNumber("");
     setEmail("");
@@ -95,6 +100,7 @@ export default function ContactsPage() {
     setCompanyId(c.companyId);
     setName(c.name);
     setJobTitle(c.jobTitle || "");
+    setBranchName(c.branch?.name || ""); setBranchCity(c.branch?.city || ""); setBranchAddress(c.branch?.address || "");
     setPhone(c.phone || "");
     setWhatsappNumber(c.whatsappNumber || "");
     setEmail(c.email || "");
@@ -119,6 +125,9 @@ export default function ContactsPage() {
           companyId,
           name,
           jobTitle: jobTitle || null,
+          branchName: branchName || null,
+          branchCity: editing || branchCity.trim() ? branchCity || null : undefined,
+          branchAddress: editing || branchAddress.trim() ? branchAddress || null : undefined,
           phone: phone || null,
           whatsappNumber: whatsappNumber || null,
           email: email || null,
@@ -250,6 +259,7 @@ export default function ContactsPage() {
                       >
                         {c.company.name}
                       </Link>
+                      {c.branch && <div className="text-xs text-slate-600">{c.branch.name}{c.branch.city ? ` · ${c.branch.city}` : ""}{c.branch.address ? ` · ${c.branch.address}` : ""}</div>}
                       {c.company.city && (
                         <div className="text-xs text-slate-400">{c.company.city}</div>
                       )}
@@ -379,6 +389,20 @@ export default function ContactsPage() {
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
               />
             </div>
+          </div>
+          <div className="space-y-3 rounded-xl border border-slate-200 p-3">
+            <p className="text-xs font-semibold text-slate-700">Branch (optional)</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-xs text-slate-600">Branch name
+                <input value={branchName} onChange={e => setBranchName(e.target.value)} maxLength={160} placeholder="e.g. Chennai Main" className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs text-slate-600">Branch city
+                <input value={branchCity} onChange={e => setBranchCity(e.target.value)} disabled={!branchName.trim()} maxLength={120} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm disabled:opacity-50" />
+              </label>
+            </div>
+            <label className="block text-xs text-slate-600">Branch address
+              <input value={branchAddress} onChange={e => setBranchAddress(e.target.value)} disabled={!branchName.trim()} maxLength={1000} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm disabled:opacity-50" />
+            </label>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>

@@ -24,6 +24,7 @@ export async function GET() {
       recentActivities,
       wonUnconvertedCount,
       overdueFollowUpsCount,
+      todaysFollowUpsCount,
       todaysAppointmentsCount,
       winsThisMonthCount,
     ] = await Promise.all([
@@ -65,6 +66,12 @@ export async function GET() {
           status: { in: ["PENDING", "SNOOZED"] },
         },
       }),
+      prisma.followUp.count({
+        where: {
+          AND: [scope.followUp],
+          dueAt: { gte: todayIst.start, lte: todayIst.end },
+        },
+      }),
       prisma.appointment.count({
         where: {
           ...scope.appointment,
@@ -94,7 +101,7 @@ export async function GET() {
     );
 
     const openPipelineValue = enquiries
-      .filter((e) => !["WON", "LOST"].includes(e.stage))
+      .filter((e) => !["WON", "LOST", "REPEAT"].includes(e.stage))
       .reduce((sum, e) => sum + (e.quotedAmount ? Number(e.quotedAmount) : 0), 0);
 
     const newEnquiriesCount = stageSummary["NEW"]?.count ?? 0;
@@ -103,6 +110,7 @@ export async function GET() {
     return NextResponse.json({
       dailyOps: {
         overdueFollowUpsCount,
+        todaysFollowUpsCount,
         todaysAppointmentsCount,
         newEnquiriesCount,
         proposalsAwaitingReplyCount,
@@ -113,7 +121,7 @@ export async function GET() {
         contactsCount,
         activeLeadsCount,
         clientsCount,
-        openEnquiriesCount: enquiries.filter((e) => !["WON", "LOST"].includes(e.stage)).length,
+        openEnquiriesCount: enquiries.filter((e) => !["WON", "LOST", "REPEAT"].includes(e.stage)).length,
         openPipelineValue,
         wonUnconvertedCount,
       },

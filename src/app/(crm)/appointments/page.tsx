@@ -14,6 +14,7 @@ import {
   Building2,
   ChevronLeft,
   ChevronRight,
+  UserRoundCog,
 } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { useAuth } from "@/components/AppShell";
@@ -45,6 +46,7 @@ interface AppointmentRow {
   enquiry?: { id: string; title: string } | null;
   contact?: { id: string; name: string } | null;
   assignedStaff: { id: string; name: string };
+  reassignMembers?: { id: string; name: string }[];
 }
 
 export default function AppointmentsPage() {
@@ -90,6 +92,10 @@ export default function AppointmentsPage() {
   const [assignedStaffId, setAssignedStaffId] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [reassigning, setReassigning] = useState<AppointmentRow | null>(null);
+  const [nextStaffId, setNextStaffId] = useState("");
+  const [reassignError, setReassignError] = useState<string | null>(null);
+  const [savingReassignment, setSavingReassignment] = useState(false);
 
   const loadAppointments = useCallback(async () => {
     try {
@@ -106,6 +112,26 @@ export default function AppointmentsPage() {
       setLoading(false);
     }
   }, [view, monthCursor]);
+
+  const saveReassignment = async () => {
+    if (!reassigning || !nextStaffId || savingReassignment) return;
+    setSavingReassignment(true);
+    setReassignError(null);
+    try {
+      const response = await fetch(`/api/appointments/${reassigning.id}/reassign`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ assignedStaffId: nextStaffId, currentStaffId: reassigning.assignedStaff.id }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Failed to reassign appointment.");
+      setReassigning(null);
+      await loadAppointments();
+    } catch (error) {
+      setReassignError(error instanceof Error ? error.message : "Failed to reassign appointment.");
+    } finally {
+      setSavingReassignment(false);
+    }
+  };
 
   useEffect(() => {
     void Promise.resolve().then(() => loadAppointments());
@@ -376,6 +402,12 @@ export default function AppointmentsPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {canWrite && !!appt.reassignMembers?.length && appt.status === "SCHEDULED" && (
+                  <button type="button" onClick={() => { setReassigning(appt); setNextStaffId(""); setReassignError(null); }}
+                    className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-50">
+                    <UserRoundCog className="h-3.5 w-3.5" /> Reassign
+                  </button>
+                )}
                 <a
                   href={`/api/appointments/${appt.id}/ics`}
                   className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
@@ -407,6 +439,26 @@ export default function AppointmentsPage() {
           ))}
         </div>
       )}
+
+      <Modal open={!!reassigning} onClose={() => { if (!savingReassignment) setReassigning(null); }} title="Reassign Appointment" maxWidth="md">
+        <form onSubmit={event => { event.preventDefault(); void saveReassignment(); }} className="space-y-4">
+          <p className="text-sm text-slate-600">{reassigning?.title} · Currently assigned to <strong>{reassigning?.assignedStaff.name}</strong></p>
+          <label className="block text-sm font-medium text-slate-700">
+            Assign to
+            <select required value={nextStaffId} onChange={event => setNextStaffId(event.target.value)} disabled={savingReassignment}
+              className="mt-1 block w-full rounded-xl border border-slate-200 bg-white px-3 py-2">
+              <option value="">Select team member</option>
+              {reassigning?.reassignMembers?.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
+            </select>
+          </label>
+          <p className="text-xs text-slate-500">The appointment and its reminder will move to the selected member.</p>
+          {reassignError && <p role="alert" className="text-sm text-rose-600">{reassignError}</p>}
+          <div className="flex justify-end gap-2">
+            <button type="button" disabled={savingReassignment} onClick={() => setReassigning(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm">Cancel</button>
+            <button type="submit" disabled={!nextStaffId || savingReassignment} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{savingReassignment ? "Reassigning..." : "Save Reassignment"}</button>
+          </div>
+        </form>
+      </Modal>
 
       <Modal
         open={modalOpen}

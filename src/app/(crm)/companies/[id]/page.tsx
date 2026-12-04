@@ -31,6 +31,7 @@ interface ContactItem {
   companyId: string;
   name: string;
   jobTitle?: string | null;
+  branch?: { id: string; name: string; city: string | null; address: string | null } | null;
   phone?: string | null;
   whatsappNumber?: string | null;
   email?: string | null;
@@ -79,6 +80,9 @@ export default function CompanyDetailPage() {
   const [editingContact, setEditingContact] = useState<ContactItem | null>(null);
   const [cName, setCName] = useState("");
   const [cTitle, setCTitle] = useState("");
+  const [branchName, setBranchName] = useState("");
+  const [branchCity, setBranchCity] = useState("");
+  const [branchAddress, setBranchAddress] = useState("");
   const [cPhone, setCPhone] = useState("");
   const [cWhatsapp, setCWhatsapp] = useState("");
   const [cEmail, setCEmail] = useState("");
@@ -110,6 +114,7 @@ export default function CompanyDetailPage() {
       setEditingContact(contact);
       setCName(contact.name);
       setCTitle(contact.jobTitle || "");
+    setBranchName(contact.branch?.name || ""); setBranchCity(contact.branch?.city || ""); setBranchAddress(contact.branch?.address || "");
       setCPhone(contact.phone || "");
       setCWhatsapp(contact.whatsappNumber || "");
       setCEmail(contact.email || "");
@@ -120,6 +125,7 @@ export default function CompanyDetailPage() {
       setEditingContact(null);
       setCName("");
       setCTitle("");
+    setBranchName(""); setBranchCity(""); setBranchAddress("");
       setCPhone("");
       setCWhatsapp("");
       setCEmail("");
@@ -148,6 +154,9 @@ export default function CompanyDetailPage() {
           companyId: company.id,
           name: cName,
           jobTitle: cTitle || null,
+          branchName: branchName || null,
+          branchCity: editingContact || branchCity.trim() ? branchCity || null : undefined,
+          branchAddress: editingContact || branchAddress.trim() ? branchAddress || null : undefined,
           phone: cPhone || null,
           whatsappNumber: cWhatsapp || null,
           email: cEmail || null,
@@ -338,6 +347,7 @@ export default function CompanyDetailPage() {
                     </div>
 
                     <div className="mt-2 space-y-1 text-xs text-slate-600">
+                      {contact.branch && <div className="rounded-lg bg-blue-50 p-2 text-blue-800">{contact.branch.name}{contact.branch.city ? ` · ${contact.branch.city}` : ""}{contact.branch.address ? ` · ${contact.branch.address}` : ""}</div>}
                       {contact.phone && (
                         <div className="flex items-center gap-1.5">
                           <Phone className="h-3 w-3 text-slate-400" />
@@ -481,6 +491,20 @@ export default function CompanyDetailPage() {
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
               />
             </div>
+          </div>
+          <div className="space-y-3 rounded-xl border border-slate-200 p-3">
+            <p className="text-xs font-semibold text-slate-700">Branch (optional)</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-xs text-slate-600">Branch name
+                <input value={branchName} onChange={e => setBranchName(e.target.value)} maxLength={160} placeholder="e.g. Chennai Main" className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs text-slate-600">Branch city
+                <input value={branchCity} onChange={e => setBranchCity(e.target.value)} disabled={!branchName.trim()} maxLength={120} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm disabled:opacity-50" />
+              </label>
+            </div>
+            <label className="block text-xs text-slate-600">Branch address
+              <input value={branchAddress} onChange={e => setBranchAddress(e.target.value)} disabled={!branchName.trim()} maxLength={1000} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm disabled:opacity-50" />
+            </label>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>

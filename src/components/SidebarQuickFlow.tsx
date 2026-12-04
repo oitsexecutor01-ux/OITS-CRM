@@ -7,13 +7,13 @@ import { Check, ChevronRight, RotateCcw, X, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const FLOW_STEPS = [
-  { step: 1, label: "Leads", shortLabel: "Leads", hint: "Capture & qualify", href: "/leads" },
-  { step: 2, label: "Enquiry Pipeline", shortLabel: "Pipeline", hint: "Track deal stage", href: "/enquiries" },
-  { step: 3, label: "Quotations", shortLabel: "Quotations", hint: "Send proposal", href: "/quotations" },
+  { step: 1, label: "Data", shortLabel: "Data", hint: "Save company details", href: "/data" },
+  { step: 2, label: "Leads", shortLabel: "Leads", hint: "Qualify & prepare quotation", href: "/leads" },
+  { step: 3, label: "Enquiry Pipeline", shortLabel: "Pipeline", hint: "Negotiate, win or repeat", href: "/enquiries" },
   { step: 4, label: "Clients", shortLabel: "Clients", hint: "Convert & onboard", href: "/clients" },
 ];
 
-const STORAGE_KEY = "oits_crm_quick_flow_done";
+const STORAGE_KEY = "oits_crm_sales_flow_v2_done";
 
 const EMPTY_STEPS: number[] = [];
 const CHANGE_EVENT = "oits-quick-flow-change";

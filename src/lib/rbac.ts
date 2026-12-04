@@ -143,6 +143,7 @@ const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<Permission>> = {
     "leads:convert",
     "enquiries:read",
     "enquiries:write",
+    "enquiries:convert_client",
     "clients:read",
     "clients:write",
     "activities:read",

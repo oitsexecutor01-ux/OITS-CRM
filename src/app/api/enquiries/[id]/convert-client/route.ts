@@ -1,3 +1,4 @@
+import { savedSalesProfile } from "@/lib/sales-flow";
 import { crmReadScopes } from "@/lib/org-access";
 import { assertScopedAssignment, assertWorkOwner } from "@/lib/work-access";
 import { validateCompanyLinks } from "@/lib/record-links";
@@ -48,9 +49,12 @@ export async function POST(
         throw new ApiError("This enquiry has already been converted to a client.", 409);
       }
 
+      const profile = savedSalesProfile(enquiry.profile);
+      const kickoffDate = parsed.kickoffDate || profile?.kickoffDate;
+      const targetDeliveryDate = parsed.targetDeliveryDate || profile?.targetDeliveryDate;
       const acceptedQuote =
         enquiry.quotations.find((q) => q.status === "ACCEPTED") || enquiry.quotations[0];
-      const resolvedQuoteRef = parsed.acceptedQuoteRef || acceptedQuote?.quoteRef || null;
+      const resolvedQuoteRef = parsed.acceptedQuoteRef || acceptedQuote?.quoteRef || profile?.acceptedQuoteRef || null;
       const resolvedScope = parsed.agreedScope || enquiry.requirement;
       const resolvedPrimaryContactId =
         parsed.primaryContactId ||
@@ -135,9 +139,9 @@ export async function POST(
               currency: enquiry.currency,
               acceptedQuoteRef: resolvedQuoteRef,
               agreedScope: resolvedScope,
-              kickoffDate: parsed.kickoffDate ? new Date(parsed.kickoffDate) : null,
-              targetDeliveryDate: parsed.targetDeliveryDate
-                ? new Date(parsed.targetDeliveryDate)
+              kickoffDate: kickoffDate ? new Date(kickoffDate) : null,
+              targetDeliveryDate: targetDeliveryDate
+                ? new Date(targetDeliveryDate)
                 : null,
               primaryContactId: resolvedPrimaryContactId,
               preservedNotes: preservedNotes || null,
@@ -160,9 +164,9 @@ export async function POST(
           createdById: user.id,
           agreedScope: resolvedScope,
           acceptedQuoteRef: resolvedQuoteRef,
-          kickoffDate: parsed.kickoffDate ? new Date(parsed.kickoffDate) : null,
-          targetDeliveryDate: parsed.targetDeliveryDate
-            ? new Date(parsed.targetDeliveryDate)
+          kickoffDate: kickoffDate ? new Date(kickoffDate) : null,
+          targetDeliveryDate: targetDeliveryDate
+            ? new Date(targetDeliveryDate)
             : null,
           handoffNotes: parsed.handoffNotes || parsed.additionalNotes || null,
           status: parsed.deliveryOwnerId ? "IN_PROGRESS" : "PENDING_HANDOFF",

@@ -1,5 +1,9 @@
 "use client";
 
+import type { EnquiryStage } from "@prisma/client";
+import { FormScanner } from "@/components/FormScanner";
+import { savedSalesProfile } from "@/lib/sales-flow-client";
+
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -27,7 +31,8 @@ interface EnquiryDetail {
   requirement: string;
   quotedAmount?: string | number | null;
   currency: string;
-  stage: (typeof ENQUIRY_STAGES)[number]["key"];
+  stage: EnquiryStage;
+  profile?: unknown;
   expectedDecisionDate?: string | null;
   notes?: string | null;
   lostReason?: string | null;
@@ -132,10 +137,12 @@ export default function EnquiryDetailPage() {
           lostReason: stage === "LOST" ? lostReason || null : null,
         }),
       });
-      if (res.ok) {
-        setSaveMessage("Changes saved.");
-        loadEnquiry();
-      }
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Unable to save enquiry.");
+      setSaveMessage(stage === "REPEAT" ? "Repeat sent to Leads. Changes saved." : "Changes saved.");
+      await loadEnquiry();
+    } catch (error) {
+      setSaveMessage(error instanceof Error ? error.message : "Unable to save enquiry.");
     } finally {
       setSaving(false);
     }
@@ -145,12 +152,13 @@ export default function EnquiryDetailPage() {
     setConvertError(null);
     setConvertMode("NEW_OR_PROMOTE");
     setAdditionalNotes("");
-    setAgreedScope(enquiry?.requirement || "");
-    setAcceptedQuoteRef("");
+    const profile = savedSalesProfile(enquiry?.profile);
+    setAgreedScope(enquiry?.requirement || profile?.agreedScope || "");
+    setAcceptedQuoteRef(profile?.acceptedQuoteRef || "");
     const firstDelivery = staff.find((s) => s.role === "DELIVERY_STAFF");
     setDeliveryOwnerId(firstDelivery?.id || "");
-    setKickoffDate("");
-    setTargetDeliveryDate("");
+    setKickoffDate(profile?.kickoffDate || "");
+    setTargetDeliveryDate(profile?.targetDeliveryDate || "");
     const res = await fetch("/api/clients");
     if (res.ok) {
       const json = await res.json();
@@ -308,7 +316,7 @@ export default function EnquiryDetailPage() {
                 className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 shadow-sm transition"
               >
                 <BriefcaseBusiness className="h-4 w-4" />
-                Convert to Client
+                Go to Client
               </button>
             )
           )}
@@ -347,6 +355,10 @@ export default function EnquiryDetailPage() {
             </div>
 
             <form onSubmit={handleSave} className="space-y-3.5">
+              {canWrite && <FormScanner fields={["quotedAmount", "expectedDecisionDate"]} values={{ quotedAmount, expectedDecisionDate }} onApply={scan => {
+                if (scan.quotedAmount) setQuotedAmount(scan.quotedAmount);
+                if (scan.expectedDecisionDate) setExpectedDecisionDate(scan.expectedDecisionDate);
+              }} />}
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">Stage</label>
                 <select
@@ -355,6 +367,7 @@ export default function EnquiryDetailPage() {
                   onChange={(e) => setStage(e.target.value as EnquiryDetail["stage"])}
                   className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none disabled:opacity-60"
                 >
+                  {stage === "LOST" && <option value="LOST">Lost (History)</option>}
                   {ENQUIRY_STAGES.map((s) => (
                     <option key={s.key} value={s.key}>
                       {s.label}
@@ -458,6 +471,12 @@ export default function EnquiryDetailPage() {
         subtitle="Preserves original notes, quotation details, and full activity history without duplicating companies."
       >
         <form onSubmit={handleConvertClient} className="space-y-4">
+          <FormScanner fields={["requirement", "acceptedQuoteRef", "kickoffDate", "targetDeliveryDate"]} values={{ requirement: agreedScope, acceptedQuoteRef, kickoffDate, targetDeliveryDate }} onApply={scan => {
+            if (scan.requirement) setAgreedScope(scan.requirement);
+            if (scan.acceptedQuoteRef) setAcceptedQuoteRef(scan.acceptedQuoteRef);
+            if (scan.kickoffDate) setKickoffDate(scan.kickoffDate);
+            if (scan.targetDeliveryDate) setTargetDeliveryDate(scan.targetDeliveryDate);
+          }} />
           <div className="space-y-2">
             <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 p-3 cursor-pointer hover:bg-slate-50">
               <input
