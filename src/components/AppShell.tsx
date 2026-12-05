@@ -70,7 +70,7 @@ const NAV_ITEMS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/profile", label: "My Profile", icon: UserRound },
   { href: "/notes", label: "My Notes", icon: StickyNote },
-  { href: "/group-chat", label: "Group Chat", icon: MessagesSquare },
+  { href: "/group-chat", label: "OITS Chat", icon: MessagesSquare },
   { href: "/attendance", label: "Attendance", icon: ClipboardCheck },
   { href: "/daily-logs", label: "Daily Logs", icon: FileText },
   { href: "/tasks", label: "Staff Tasks", icon: CheckSquare },
