@@ -4,6 +4,9 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Lock, Mail, ArrowRight } from "lucide-react";
 import { InstallApp } from "@/components/Pwa";
+import { BrandLogo } from "@/components/BrandLogo";
+import { LoginBirdsBackground } from "@/components/LoginBirdsBackground";
+import { LogoLoader } from "@/components/LogoLoader";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -25,24 +28,25 @@ export default function LoginPage() {
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || "Invalid credentials.");
+        setLoading(false);
         return;
       }
       router.push("/");
       router.refresh();
     } catch {
       setError("Unable to reach server. Please try again.");
-    } finally {
       setLoading(false);
     }
   };
 
+  if (loading) return <LogoLoader fullScreen label="Signing in…" />;
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 p-4">
-      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-white p-8 shadow-2xl">
+    <div className="relative isolate flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 p-4">
+      <LoginBirdsBackground />
+      <div className="relative z-10 w-full max-w-md rounded-2xl border border-slate-800 bg-white p-8 shadow-2xl">
         <div className="mb-6 flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-600 text-lg font-bold text-white shadow-md">
-            O
-          </div>
+          <BrandLogo size={64} />
           <div>
             <h1 className="text-xl font-bold text-slate-900">OITS CRM</h1>
             <p className="text-xs text-slate-500">Sales Workflow & Client Foundation</p>

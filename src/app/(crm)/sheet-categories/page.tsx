@@ -1,4 +1,5 @@
 "use client";
+import { BulkDataImportLink } from "@/components/BulkDataImportLink";
 
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
@@ -122,6 +123,7 @@ export default function SheetCategoriesPage() {
       <h1 className="text-2xl font-bold text-slate-900">Sheet Categories</h1>
       <p className="text-sm text-slate-500">Each Google Sheets tab becomes a category. New rows and edits sync every 5 minutes while the CRM server or sync worker is running.</p>
     </div></div>
+    <BulkDataImportLink />
     {error && <div role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-800">{error}</div>}
     {notice && <div role="status" className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800">{notice}</div>}
     <div className="flex gap-2" aria-label="Sheet access">{(["mine", "team"] as const).map(value => <button key={value} className={scope === value ? buttonClass : inputClass} aria-pressed={scope === value} onClick={() => { setScope(value); setSelected(""); setRecords(null); setPage(1); setSearch(""); }}>{value === "mine" ? "My Sheets" : "Team Sheets"}</button>)}</div>

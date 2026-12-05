@@ -1,0 +1,92 @@
+.oits-logo-loader {
+  display: grid;
+  min-height: 8rem;
+  place-items: center;
+  color: #000;
+}
+
+.oits-logo-fullScreen {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  min-height: 100dvh;
+  background: #fff;
+}
+
+html[data-theme="dark"] .oits-logo-loader { color: #fff; }
+html[data-theme="dark"] .oits-logo-fullScreen { background: #0b1120; }
+
+.oits-logo-logo {
+  display: block;
+  width: 96px;
+  height: 98px;
+  max-width: 96px;
+  aspect-ratio: 1054 / 1080;
+  overflow: visible;
+}
+
+.oits-logo-animation { animation: oits-logo-cycle 4s linear infinite; }
+
+.oits-logo-hexagon {
+  transform-origin: 627px 540px;
+  animation: oits-logo-rotateIn 4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.oits-logo-connection {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 43;
+  stroke-linecap: round;
+  stroke-dasharray: 240;
+  animation: oits-logo-connect 4s ease-out infinite;
+}
+
+.oits-logo-secondConnection { animation-name: oits-logo-connectSecond; }
+.oits-logo-dot { fill: currentColor; transform-box: fill-box; transform-origin: center; }
+.oits-logo-firstDot { animation: oits-logo-firstOrbit 4s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.oits-logo-secondDot { animation: oits-logo-secondOrbit 4s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.oits-logo-thirdDot { animation: oits-logo-thirdOrbit 4s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+
+@keyframes oits-logo-cycle {
+  0%, 100% { opacity: 0; }
+  7%, 90% { opacity: 1; }
+}
+
+@keyframes oits-logo-rotateIn {
+  0% { transform: rotate(-130deg) scale(0.58); }
+  31%, 100% { transform: rotate(0deg) scale(1); }
+}
+
+@keyframes oits-logo-firstOrbit {
+  0%, 6% { opacity: 0; transform: translate(-130px, -380px) scale(0); }
+  15% { opacity: 1; transform: translate(90px, -210px) scale(1); }
+  39%, 100% { opacity: 1; transform: translate(0, 0) scale(1); }
+}
+
+@keyframes oits-logo-secondOrbit {
+  0%, 9% { opacity: 0; transform: translate(350px, 180px) scale(0); }
+  19% { opacity: 1; transform: translate(110px, 130px) scale(1); }
+  42%, 100% { opacity: 1; transform: translate(0, 0) scale(1); }
+}
+
+@keyframes oits-logo-thirdOrbit {
+  0%, 12% { opacity: 0; transform: translate(-350px, 310px) scale(0); }
+  22% { opacity: 1; transform: translate(-180px, 50px) scale(1); }
+  45%, 100% { opacity: 1; transform: translate(0, 0) scale(1); }
+}
+
+@keyframes oits-logo-connect {
+  0%, 39% { opacity: 0; stroke-dashoffset: 240; }
+  40% { opacity: 1; stroke-dashoffset: 240; }
+  51%, 100% { opacity: 1; stroke-dashoffset: 0; }
+}
+
+@keyframes oits-logo-connectSecond {
+  0%, 44% { opacity: 0; stroke-dashoffset: 240; }
+  45% { opacity: 1; stroke-dashoffset: 240; }
+  56%, 100% { opacity: 1; stroke-dashoffset: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oits-logo-animation, .oits-logo-hexagon, .oits-logo-dot, .oits-logo-connection { animation: none; }
+}

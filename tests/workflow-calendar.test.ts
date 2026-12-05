@@ -58,7 +58,7 @@ test("four step calendars isolate records and teams; upper levels schedule, reas
   for (const [model, rows] of Object.entries(sources)) stub(Reflect.get(prisma, model), "findFirst", async ({ where }: Row) => rows.find(row => matches(row, where)) || null);
   const hydrate = (row: Row) => ({ ...row, company, contact: contacts.find(contact => contact.id === row.contactId),
     assignedTo: users.find(user => user.id === row.assignedToId), assignedStaff: users.find(user => user.id === row.assignedStaffId), createdBy: users.find(user => user.id === row.createdById) });
-  for (const model of ["followUp", "appointment"] as const) {
+  for (const model of ["followUp"] as const) {
     stub(prisma[model], "create", async ({ data }: Row) => {
       const row = { id: `${model}-${work[model].length}`, updatedAt: new Date(++clock), status: model === "followUp" ? "PENDING" : "SCHEDULED", ...data };
       work[model].push(row); return row;
@@ -86,10 +86,10 @@ test("four step calendars isolate records and teams; upper levels schedule, reas
     const response = await call(() => calendar(new Request(`http://localhost/api/dashboard/calendar?month=2026-12&step=${step}`)));
     assert.equal(response.status, 200); return (await response.json()).events as Row[];
   }
-  for (const step of WORKFLOW_STEPS) for (const kind of ["followUp", "appointment"] as const) {
-    assert.equal((await create(step, kind)).status, 201);
-    assert.equal(work[kind].at(-1)?.workflowOriginStep, step);
-    assert.equal(work[kind].at(-1)?.contactId, "contact");
+  for (const step of WORKFLOW_STEPS) for (const type of ["CASUAL", "ZOOM"] as const) {
+    assert.equal((await create(step, "followUp", { type })).status, 201);
+    assert.equal(work.followUp.at(-1)?.workflowOriginStep, step);
+    assert.equal(work.followUp.at(-1)?.contactId, "contact");
   }
   for (const step of WORKFLOW_STEPS) {
     const events = await list(step); assert.equal(events.length, 2); assert(events.every(row => row.workflowStep === step));
@@ -97,7 +97,7 @@ test("four step calendars isolate records and teams; upper levels schedule, reas
     assert(events.every(row => row.reassignMembers.map((member: Row) => member.id).join() === "ae2"));
   }
   assert.equal((await create("DATA", "followUp", { contactId: "foreign-contact" })).status, 400);
-  assert.equal((await create("DATA", "appointment", { assignedToId: "outside" })).status, 403);
+  assert.equal((await create("DATA", "followUp", { assignedToId: "outside" })).status, 403);
   const first = work.followUp[0];
   for (const target of ["outside", "executive1", "founder", "inactive"]) assert.equal((await update("followUp", first, { action: "REASSIGN", assignedToId: target })).status, 403);
   actor = users[1];
@@ -116,12 +116,13 @@ test("four step calendars isolate records and teams; upper levels schedule, reas
   actor = users[4]; assert.equal((await list("DATA")).length, 1);
   assert.equal((await update("followUp", first, { action: "RESCHEDULE", startsAt: "2026-12-06T12:00" })).status, 200);
   assert.equal(reminders[0].remindAt.toISOString(), "2026-12-06T06:25:00.000Z");
+  assert.equal(first.endsAt.toISOString(), "2026-12-06T07:30:00.000Z", "Rescheduling preserves the original one-hour duration");
   actor = users[0]; assert.equal((await update("followUp", first, { action: "COMPLETE" })).status, 200);
   assert.equal(reminders[0].status, "COMPLETED"); assert(logs.length >= 3);
   actor = users[2];
-  const appointment = work.appointment[0];
-  assert.equal((await update("appointment", appointment, { action: "REASSIGN", assignedToId: "ae2" })).status, 200);
-  assert.equal(reminders.find(row => row.appointmentId === appointment.id)?.userId, "ae2");
+  const appointment = work.followUp[1];
+  assert.equal((await update("followUp", appointment, { action: "REASSIGN", assignedToId: "ae2" })).status, 200);
+  assert.equal(reminders.find(row => row.followUpId === appointment.id)?.userId, "ae2");
   // Only pending items move. Completed history stays in its originating step.
   await moveWorkflowWork(prisma, "DATA", "DATA", "LEADS", "LEADS", company.id);
   await moveWorkflowWork(prisma, "DATA", "DATA", "LEADS", "LEADS", company.id);
@@ -131,5 +132,15 @@ test("four step calendars isolate records and teams; upper levels schedule, reas
   await moveWorkflowWork(prisma, "ENQUIRY", "ENQUIRY", "CLIENTS", "CLIENTS", company.id);
   assert.equal(appointment.workflowStep, "CLIENTS");
   await moveWorkflowWork(prisma, "CLIENTS", "CLIENTS", "LEADS", "repeat", company.id);
-  assert.equal(appointment.workflowRecordId, "repeat"); assert.equal(work.appointment.length, 4);
+  assert.equal(appointment.workflowRecordId, "repeat"); assert.equal(work.followUp.length, 8);
+  for (const type of ["CASUAL", "IN_PERSON", "CALL", "WHATSAPP", "EMAIL", "PAYMENT", "ZOOM", "VR"]) {
+    const response = await create("DATA", "followUp", { type, purpose: "OTHER", purposeOther: "Customer request" });
+    assert.equal(response.status, 201, `${type} can be scheduled from Data`);
+    assert.equal(work.followUp.at(-1)?.type, type, "Selected type reaches the unified follow-up database write");
+  }
+
+  assert.equal((await create("DATA", "appointment")).status, 400, "Separate appointment scheduling is removed");
+  assert.equal((await create("DATA", "followUp", { purpose: "OTHER", purposeOther: "  " })).status, 400);
+  assert.equal(work.appointment.length, 0);
+
 });

@@ -3,9 +3,70 @@
 @theme inline {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--secondary);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--secondary);
+  --color-accent-foreground: var(--foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: #ffffff;
+  --color-input: var(--input);
+  --color-ring: var(--primary);
+}
+
+:root {
+  --background: #f8fafc;
+  --foreground: #0f172a;
+  --primary: #4f46e5;
+  --primary-foreground: #ffffff;
+  --secondary: #e2e8f0;
+  --muted-foreground: #64748b;
+  --destructive: #dc2626;
+  --input: #cbd5e1;
+}
+
+html[data-theme="dark"] {
+  --background: #0b1120;
+  --foreground: #e2e8f0;
+  --primary: #a5b4fc;
+  --primary-foreground: #0f172a;
+  --secondary: #202c40;
+  --muted-foreground: #a4b2c7;
+  --destructive: #f87171;
+  --input: #334155;
 }
 
 body {
   background-color: #f8fafc;
   color: #0f172a;
 }
+
+/* Shared surfaces keep existing status and calendar colors in both themes. */
+html[data-theme="dark"] { color-scheme: dark; }
+html[data-theme="light"] { color-scheme: light; }
+html[data-theme="dark"] body { background-color: #0b1120; color: #e2e8f0; }
+html[data-theme="dark"] :is(.bg-white, .bg-white\/95, .bg-white\/90, .bg-white\/80) { background-color: #151e2f; }
+html[data-theme="dark"] :is(.bg-slate-50, .bg-gray-50, .bg-slate-50\/50) { background-color: #0b1120; }
+html[data-theme="dark"] :is(.bg-slate-100, .bg-gray-100, .bg-slate-200) { background-color: #202c40; }
+html[data-theme="dark"] :is(.text-slate-900, .text-gray-900, .text-slate-800) { color: #e2e8f0; }
+html[data-theme="dark"] :is(.text-slate-700, .text-gray-700) { color: #cbd5e1; }
+html[data-theme="dark"] :is(.text-slate-600, .text-slate-500, .text-gray-500, .text-gray-600) { color: #a4b2c7; }
+html[data-theme="dark"] :is(.border-slate-100, .border-slate-200, .border-slate-300, .border-gray-200, .divide-slate-100 > :not(:last-child), .divide-slate-200 > :not(:last-child)) { border-color: #334155; }
+html[data-theme="dark"] :is(.hover\:bg-slate-50, .hover\:bg-slate-100, .hover\:bg-slate-200):hover { background-color: #263449; }
+html[data-theme="dark"] :is(input, textarea, select) { color-scheme: dark; }
+html[data-theme="dark"] :is(input, textarea)::placeholder { color: #8090a8; }
+html[data-theme="dark"] :is(.bg-indigo-50, .bg-blue-50, .bg-indigo-100, .bg-blue-100) { background-color: #222d50; }
+html[data-theme="dark"] :is(.bg-green-50, .bg-emerald-50, .bg-green-100, .bg-emerald-100) { background-color: #123b32; }
+html[data-theme="dark"] :is(.bg-red-50, .bg-rose-50, .bg-red-100, .bg-rose-100) { background-color: #442332; }
+html[data-theme="dark"] :is(.bg-amber-50, .bg-yellow-50, .bg-orange-50, .bg-amber-100, .bg-yellow-100, .bg-orange-100) { background-color: #40321e; }
+html[data-theme="dark"] :is(.bg-purple-50, .bg-violet-50, .bg-purple-100, .bg-violet-100) { background-color: #35274b; }
+html[data-theme="dark"] :is(.text-indigo-600, .text-indigo-700, .text-indigo-800, .text-blue-600, .text-blue-700, .text-blue-800) { color: #a5b4fc; }
+html[data-theme="dark"] :is(.text-green-600, .text-green-700, .text-green-800, .text-emerald-600, .text-emerald-700, .text-emerald-800) { color: #6ee7b7; }
+html[data-theme="dark"] :is(.text-red-600, .text-red-700, .text-red-800, .text-rose-600, .text-rose-700, .text-rose-800) { color: #fda4af; }
+html[data-theme="dark"] :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-yellow-700, .text-yellow-800, .text-orange-700, .text-orange-800) { color: #fcd38d; }
+html[data-theme="dark"] :is(.text-purple-600, .text-purple-700, .text-purple-800, .text-violet-700, .text-violet-800) { color: #d8b4fe; }

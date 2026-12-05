@@ -1,3 +1,5 @@
+import { followUpDetailsSchema, validateFollowUpPurpose } from "@/lib/follow-up-details";
+import { followUpDetailsData } from "@/lib/follow-up-details-server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -11,21 +13,22 @@ import { parseIstDateTime } from "@/lib/timezone";
 import { normalizeCompanyName } from "@/lib/validators";
 
 const schema = z.object({
-  step: z.enum(WORKFLOW_STEPS), recordId: z.string().min(1), kind: z.enum(["followUp", "appointment"]),
+  ...followUpDetailsSchema.shape,
+  step: z.enum(WORKFLOW_STEPS), recordId: z.string().min(1), kind: z.literal("followUp").default("followUp"),
   title: z.string().trim().min(2).max(180), notes: z.string().trim().max(2000).default(""),
-  startsAt: z.string().min(1), endsAt: z.string().optional(), type: z.enum(["CALL", "MEETING"]).default("MEETING"),
-  assignedToId: z.string().min(1), contactId: z.string().optional().nullable(), location: z.string().trim().max(300).optional(),
+  startsAt: z.string().min(1),
+  assignedToId: z.string().min(1), contactId: z.string().optional().nullable(),
   reminderMinutesBefore: z.coerce.number().int().min(0).max(10080).default(5),
-});
+}).superRefine(validateFollowUpPurpose);
 export async function POST(request: Request) {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
   try {
     const input = schema.parse(await request.json());
-    if (!hasPermission(user.role, input.kind === "followUp" ? "followups:write" : "appointments:write")) throw new ApiError("You cannot schedule this work.", 403);
+    if (!hasPermission(user.role, "followups:write")) throw new ApiError("You cannot schedule this work.", 403);
     const startsAt = parseIstDateTime(input.startsAt);
-    const endsAt = input.endsAt ? parseIstDateTime(input.endsAt) : new Date(startsAt.getTime() + 30 * 60000);
-    if (Number.isNaN(startsAt.getTime()) || (input.kind === "appointment" && (Number.isNaN(endsAt.getTime()) || endsAt <= startsAt))) throw new ApiError("Choose valid start and end times.");
+    if (Number.isNaN(startsAt.getTime())) throw new ApiError("Choose a valid follow-up time.");
+    const details = followUpDetailsData(input, startsAt);
     const record = await prisma.$transaction(async tx => {
       const context = await workflowContext(tx, user, input.step, input.recordId);
       if (!context.canManage || !context.assignees.some(member => member.id === input.assignedToId)) throw new ApiError("Choose an active member in your reporting team.", 403);
@@ -43,14 +46,12 @@ export async function POST(request: Request) {
       const common = { title: input.title, companyId, enquiryId: context.enquiryId,
         contactId: input.contactId === undefined ? context.contactId : input.contactId || null, createdById: user.id, reminderMinutesBefore: input.reminderMinutesBefore,
         workflowStep: input.step, workflowRecordId: input.recordId, workflowOriginStep: input.step, workflowOriginRecordId: input.recordId };
-      const record = input.kind === "followUp"
-        ? await tx.followUp.create({ data: { ...common, dueAt: startsAt, notes: input.notes || null, assignedToId: input.assignedToId } })
-        : await tx.appointment.create({ data: { ...common, startsAt, endsAt, type: input.type, description: input.notes || null, location: input.location || null, assignedStaffId: input.assignedToId } });
+      const record = await tx.followUp.create({ data: { ...common, ...details, dueAt: startsAt, notes: input.notes || null, assignedToId: input.assignedToId } });
       await tx.reminder.create({ data: {
-        title: `${input.kind === "followUp" ? "Follow-up" : "Appointment"}: ${input.title}`, message: context.name,
+        title: `Follow-up: ${input.title}`, message: context.name,
         remindAt: new Date(startsAt.getTime() - input.reminderMinutesBefore * 60000), minutesBefore: input.reminderMinutesBefore,
-        userId: input.assignedToId, targetType: input.kind === "followUp" ? "FOLLOW_UP" : "APPOINTMENT",
-        ...(input.kind === "followUp" ? { followUpId: record.id } : { appointmentId: record.id }),
+        userId: input.assignedToId, targetType: "FOLLOW_UP",
+        followUpId: record.id,
       } });
       return record;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000, maxWait: 10000 });

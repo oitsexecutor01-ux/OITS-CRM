@@ -25,7 +25,6 @@ export async function GET() {
       wonUnconvertedCount,
       overdueFollowUpsCount,
       todaysFollowUpsCount,
-      todaysAppointmentsCount,
       winsThisMonthCount,
     ] = await Promise.all([
       prisma.company.count({ where: scope.company }),
@@ -72,13 +71,6 @@ export async function GET() {
           dueAt: { gte: todayIst.start, lte: todayIst.end },
         },
       }),
-      prisma.appointment.count({
-        where: {
-          ...scope.appointment,
-          startsAt: { gte: todayIst.start, lte: todayIst.end },
-          status: "SCHEDULED",
-        },
-      }),
       prisma.enquiry.count({
         where: {
           ...scope.enquiry,
@@ -111,8 +103,7 @@ export async function GET() {
       dailyOps: {
         overdueFollowUpsCount,
         todaysFollowUpsCount,
-        todaysAppointmentsCount,
-        newEnquiriesCount,
+          newEnquiriesCount,
         proposalsAwaitingReplyCount,
         winsThisMonthCount,
       },

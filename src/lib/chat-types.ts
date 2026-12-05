@@ -1,0 +1,9 @@
+import type { ChatMember } from "./chat-access";
+
+export type ChatMessage = { id: string; channel: string; senderId: string | null; senderName: string; body: string; createdAt: string };
+export type ChatGroup = { id: string; name: string; members: (ChatMember & { level: number })[] };
+export type ChatDirectory = {
+  groups: ChatGroup[];
+  contacts: (ChatMember & { channel: string })[];
+  summaries: { channel: string; latest: ChatMessage | null; unread: number }[];
+};

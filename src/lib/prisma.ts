@@ -8,7 +8,8 @@ const globalForPrisma = globalThis as unknown as {
 // Fast Refresh preserves globals after `prisma generate`. A client created with
 // the previous schema does not have newly generated model delegates or fields.
 const schemaKey = JSON.stringify(Prisma.dmmf.datamodel);
-if (globalForPrisma.prisma && globalForPrisma.prismaSchemaKey !== schemaKey) {
+if (globalForPrisma.prisma && (globalForPrisma.prismaSchemaKey !== schemaKey ||
+    (Prisma.dmmf.datamodel.models.some(model => model.name === "DataFolder") && !globalForPrisma.prisma.dataFolder))) {
   // Existing background workers may still hold the previous instance. Do not
   // disconnect it while their requests are in flight.
   globalForPrisma.prisma = undefined;

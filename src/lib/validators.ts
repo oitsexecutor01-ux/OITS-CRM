@@ -1,3 +1,5 @@
+import { followUpDetailsSchema, followUpDetailsPatchSchema, validateFollowUpPurpose } from "./follow-up-details";
+import { APPOINTMENT_TYPE_KEYS } from "./appointment-types";
 import { MAX_SERVICE_TEXT } from "./service-catalog";
 import { MAX_PROFILE_CONTACTS, profileContacts, profileContactKey, profileContactSchema } from "./profile-contact";
 import { locationSchema } from "./location";
@@ -6,10 +8,15 @@ import { z } from "zod";
 import { parseIstDateTime } from "./timezone";
 
 const dateTimeSchema = z.string().refine(
-  (value) => !Number.isNaN(parseIstDateTime(value.length === 10 ? `${value}T00:00` : value).getTime()),
+  (value) => !Number.isNaN(parseIstDateTime(value).getTime()),
   "Enter a valid date and time"
-);
-const optionalDateSchema = dateTimeSchema.or(z.literal(""));
+).transform(value => parseIstDateTime(value).toISOString());
+// Date-only business fields keep their calendar date. Datetimes must be
+// normalized before handlers call new Date(), regardless of the host timezone.
+const optionalDateSchema = dateTimeSchema.or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(
+  value => !Number.isNaN(parseIstDateTime(`${value}T00:00`).getTime()),
+  "Enter a valid date"
+)).or(z.literal(""));
 
 export const loginSchema = z.object({
   email: z.string().trim().email("Enter a valid email address"),
@@ -222,14 +229,18 @@ export const handoffUpdateSchema = z.object({
 });
 
 export function normalizeCompanyName(name: string): string {
-  return name
+  const normalized = name
+    .normalize("NFKC")
     .trim()
     .toLowerCase()
-    .replace(/\s+/g, " ")
-    .replace(/[^a-z0-9 ]/g, "");
+    .replace(/\s+/g, " ");
+  // Preserve Tamil letters and combining marks; stripping them gives unrelated
+  // companies the same (sometimes empty) unique database key.
+  return normalized.replace(/[^\p{L}\p{M}\p{N} ]/gu, "").trim() || normalized;
 }
 
 export const followUpSchema = z.object({
+  ...followUpDetailsSchema.shape,
   title: z.string().trim().min(2, "Title is required").max(180),
   notes: z.string().trim().max(2000).optional().nullable(),
   dueAt: dateTimeSchema,
@@ -237,10 +248,13 @@ export const followUpSchema = z.object({
   companyId: z.string().trim().min(1, "Company is required"),
   enquiryId: z.string().trim().optional().nullable(),
   assignedToId: z.string().trim().optional().nullable(),
-});
+}).superRefine(validateFollowUpPurpose);
 
 export const followUpActionSchema = z.object({
-  action: z.enum(["COMPLETE", "SNOOZE", "RESCHEDULE"]),
+  ...followUpDetailsPatchSchema.shape,
+  title: z.string().trim().min(2).max(180).optional(),
+  notes: z.string().trim().max(2000).nullable().optional(),
+  action: z.enum(["COMPLETE", "SNOOZE", "RESCHEDULE", "EDIT", "CANCEL"]),
   snoozeMinutes: z.coerce.number().int().min(5).max(10080).optional(),
   newDueAt: optionalDateSchema.optional().nullable(),
   reminderMinutesBefore: z.coerce.number().int().min(0).max(10080).optional(),
@@ -249,7 +263,7 @@ export const followUpActionSchema = z.object({
 
 export const appointmentSchema = z.object({
   title: z.string().trim().min(2, "Title is required").max(180),
-  type: z.enum(["MEETING", "CALL"]).default("MEETING"),
+  type: z.enum(APPOINTMENT_TYPE_KEYS).default("MEETING"),
   description: z.string().trim().max(2000).optional().nullable(),
   location: z.string().trim().max(300).optional().nullable(),
   startsAt: dateTimeSchema,

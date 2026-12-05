@@ -51,8 +51,18 @@ export function creatableRoles(user: OrgAccount): OrgRole[] {
   return ORG_ROLES.filter(role => isLowerRole(user, role));
 }
 
+// Candidates must come from the account's server-scoped team list.
+export function reportingCandidates<T extends OrgNode>(role: OrgRole, candidates: T[], excludeId?: string): T[] {
+  return candidates.filter(candidate => candidate.isActive && candidate.id !== excludeId && isLowerRole(candidate, role));
+}
+
 export function reportingIds(viewer: OrgAccount, nodes: OrgNode[]) {
   if (isLeadership(viewer)) return nodes.map(node => node.id);
+  return reportingBranchIds(viewer.id, nodes);
+}
+
+// A person's own reporting branch, including the person, for every role.
+export function reportingBranchIds(viewerId: string, nodes: OrgNode[]) {
   const reports = new Map<string, string[]>();
   for (const node of nodes) {
     if (!node.reportsToId) continue;
@@ -60,8 +70,8 @@ export function reportingIds(viewer: OrgAccount, nodes: OrgNode[]) {
     siblings.push(node.id);
     reports.set(node.reportsToId, siblings);
   }
-  const visible = new Set([viewer.id]);
-  const queue = [viewer.id];
+  const visible = new Set([viewerId]);
+  const queue = [viewerId];
   for (const manager of queue) {
     for (const member of reports.get(manager) || []) {
       if (visible.has(member)) continue;

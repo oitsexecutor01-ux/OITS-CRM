@@ -1,0 +1,183 @@
+import { z } from "zod";
+import { companySchema, createClientSchema, normalizeCompanyName, normalizePhone } from "./validators";
+
+export const BULK_MAX_ROWS = 10000;
+export const BULK_BATCH_SIZE = 100;
+export const BULK_MAX_BYTES = 5 * 1024 * 1024;
+export const BULK_FIELDS = [
+  { key: "companyName", label: "Company Name", aliases: ["company", "business name", "organization", "organisation", "organization name", "organisation name", "business", "firm", "account name"] },
+  { key: "contactName", label: "Contact Name", aliases: ["name", "contact person", "contact person name", "full name", "person name", "poc", "member name"] },
+  { key: "phone", label: "Mobile Number", aliases: ["mobile", "phone", "contact number", "phone number", "mobile no", "phone no", "contact no", "telephone", "tel"] },
+  { key: "whatsappNumber", label: "WhatsApp Number", aliases: ["whatsapp", "whatsapp no"] },
+  { key: "email", label: "Email", aliases: ["mail", "mail id", "email id", "email address", "e mail"] },
+  { key: "website", label: "Website", aliases: ["web", "website url", "web url", "url"] },
+  { key: "address", label: "Address", aliases: ["location", "business location", "street address", "company address"] },
+  { key: "city", label: "City", aliases: ["town"] },
+  { key: "state", label: "State", aliases: ["province"] },
+  { key: "postalCode", label: "Postal Code", aliases: ["pin", "pincode", "pin code", "zip", "zip code"] },
+  { key: "country", label: "Country", aliases: [] },
+  { key: "industry", label: "Industry", aliases: ["sector", "business category", "category"] },
+  { key: "jobTitle", label: "Job Title", aliases: ["designation", "position"] },
+  { key: "service", label: "Service", aliases: ["services", "service required"] },
+  { key: "notes", label: "Notes", aliases: ["remarks", "comments", "description"] },
+] as const;
+export type BulkField = typeof BULK_FIELDS[number]["key"];
+export type BulkRow = { rowNumber: number } & Record<BulkField, string>;
+export type BulkPreviewRow = BulkRow & { errors: string[]; duplicateReasons: string[] };
+export type BulkResult = BulkRow & { outcome: "IMPORTED" | "SKIPPED" | "FAILED"; reason: string };
+
+const headerKey = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
+export function suggestBulkMapping(headers: string[]) {
+  const mapping: Partial<Record<BulkField, string>> = {};
+  for (const field of BULK_FIELDS) {
+    const keys = [field.key, field.label, ...field.aliases].map(headerKey);
+    const candidates = headers.filter(header => keys.includes(headerKey(header)));
+    // Two plausible phone/name columns need a person's choice, never a guess.
+    if (candidates.length === 1) mapping[field.key] = candidates[0];
+  }
+  return mapping;
+}
+
+export function detectBulkHeaderRow(values: unknown[][]) {
+  const candidates = values.slice(0, 50).flatMap((cells, index) => {
+    const headers = cells.map(value => String(value ?? "").trim());
+    const mapping = suggestBulkMapping(headers);
+    const score = Object.keys(mapping).length;
+    // Require a company column plus multiple independent recognized fields.
+    // Metadata/title rows and unknown headings never qualify by shape alone.
+    return mapping.companyName && score >= 3 ? [{ rowNumber: index + 1, score, signature: JSON.stringify(headers.map(headerKey)) }] : [];
+  }).sort((a, b) => b.score - a.score || a.rowNumber - b.rowNumber);
+  const best = candidates[0];
+  if (!best || candidates.some(candidate => candidate.score === best.score && candidate.signature !== best.signature)) return undefined;
+  return best.rowNumber;
+}
+
+export function readBulkTable(values: unknown[][], headerRow?: number) {
+  const detectedHeaderRow = headerRow === undefined ? detectBulkHeaderRow(values) : undefined;
+  const selectedHeaderRow = headerRow ?? detectedHeaderRow;
+  const populated = values.map((cells, index) => ({ cells: cells.map(value => String(value ?? "").trim()), rowNumber: index + 1 }))
+    .filter(row => row.cells.some(Boolean) && (!selectedHeaderRow || row.rowNumber >= selectedHeaderRow));
+  const first = populated.shift();
+  if (!first || !populated.length) throw new Error("The sheet needs a header row and at least one data row.");
+  if (selectedHeaderRow && first.rowNumber !== selectedHeaderRow) throw new Error("The selected header row is empty. Choose the row containing your column headings.");
+  if (populated.length > BULK_MAX_ROWS) throw new Error(`Import up to ${BULK_MAX_ROWS.toLocaleString()} rows at a time.`);
+  const width = Math.max(first.cells.length, ...populated.map(row => row.cells.length));
+  if (width > 100) throw new Error("Import up to 100 columns at a time.");
+  // Excel exports often contain empty spacer columns or a populated column
+  // without a heading. Keep its cells aligned and let the user map it explicitly.
+  const columns = Array.from({ length: width }, (_, index) => index)
+    .filter(index => first.cells[index] || populated.some(row => row.cells[index]));
+  const warnings: string[] = [];
+  if (detectedHeaderRow && detectedHeaderRow > 1) warnings.push(`Column headings detected on row ${detectedHeaderRow}. Title and summary rows above it are excluded. Check the sample values before continuing.`);
+  const reserved = new Set(first.cells.filter(value => value && value.length <= 200).map(headerKey));
+  const manualHeaders = new Set<string>();
+  const headers = columns.map(index => {
+    const header = first.cells[index] || "";
+    if (header && header.length <= 200) return header;
+    const letter = index < 26 ? String.fromCharCode(65 + index) : `${String.fromCharCode(64 + Math.floor(index / 26))}${String.fromCharCode(65 + index % 26)}`;
+    const base = `Column ${letter} (${header ? "long heading" : "no heading"})`;
+    let generated = base;
+    for (let suffix = 2; reserved.has(headerKey(generated)); suffix++) generated = `${base} ${suffix}`;
+    reserved.add(headerKey(generated)); manualHeaders.add(generated);
+    warnings.push(`${generated}: choose its CRM field manually or leave it unmapped.`);
+    return generated;
+  });
+  if (new Set(headers.map(headerKey)).size !== headers.length) throw new Error("Column headers must be unique. Rename repeated headers before importing.");
+  if (populated.some(row => row.cells.some(value => value.length > 4000))) throw new Error("A cell exceeds 4,000 characters. Shorten it before importing.");
+  return {
+    headers,
+    headerRow: first.rowNumber,
+    warnings,
+    rows: populated.map(row => ({ rowNumber: row.rowNumber, cells: Object.fromEntries(headers.map((header, index) => [header, row.cells[columns[index]] || ""])) })),
+    suggestedMapping: suggestBulkMapping(headers.filter(header => !manualHeaders.has(header))),
+  };
+}
+
+const bulkFieldSchemas = Object.fromEntries(BULK_FIELDS.map(field => [field.key, z.string().trim().max(4000).default("")])) as Record<BulkField, z.ZodDefault<z.ZodString>>;
+export const bulkRowSchema = z.object({
+  rowNumber: z.number().int().positive(),
+  ...bulkFieldSchemas,
+});
+
+export const bulkRequestSchema = z.object({
+  reuseExisting: z.boolean().default(false),
+  folderId: z.string().trim().min(1, "Choose a folder before importing.").max(128),
+  fileName: z.string().trim().min(1).max(255),
+  rows: z.array(bulkRowSchema).min(1).max(BULK_MAX_ROWS),
+});
+
+export function bulkProfile(row: BulkRow) {
+  const hasContact = Boolean(row.contactName || row.phone || row.email || row.whatsappNumber || row.jobTitle);
+  const contact = hasContact ? {
+    name: row.contactName || row.companyName,
+    phone: row.phone || null, email: row.email.toLowerCase() || null,
+    whatsappNumber: row.whatsappNumber.trim() || row.phone || null, jobTitle: row.jobTitle || null,
+  } : null;
+  return {
+    mode: "NEW_COMPANY" as const, companyName: row.companyName, industry: row.industry, city: row.city,
+    website: row.website, service: row.service || "General enquiry", preservedNotes: row.notes,
+    contact, contacts: contact ? [contact] : [], primaryContactIndex: contact ? 0 : undefined,
+  };
+}
+
+export function validateBulkRow(row: BulkRow) {
+  const errors: string[] = [];
+  if (row.companyName.length < 2) errors.push("Company Name is required (at least 2 characters).");
+  const profile = createClientSchema.safeParse(bulkProfile(row));
+  if (!profile.success) errors.push(...profile.error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`));
+  for (const field of ["phone", "whatsappNumber"] as const) {
+    if (row[field] && (!/^\+?[\d\s().-]+$/.test(row[field]) || !/^[1-9]\d{6,14}$/.test(normalizePhone(row[field])))) {
+      errors.push(`${field === "phone" ? "Mobile" : "WhatsApp"} number must contain 7–15 digits including country code.`);
+    }
+  }
+  for (const field of ["address", "state", "postalCode", "country"] as const) {
+    const limit = field === "address" ? 1000 : field === "postalCode" ? 20 : 100;
+    if (row[field].length > limit) errors.push(`${field} exceeds ${limit} characters.`);
+  }
+  if (!companySchema.shape.name.safeParse(row.companyName).success && row.companyName.length >= 2) errors.push("Company Name must be at most 160 characters.");
+  return [...new Set(errors)];
+}
+
+export function bulkCompanyKey(name: string) {
+  return normalizeCompanyName(name);
+}
+
+export type DuplicateIndex = {
+  companies: Set<string>; phones: Set<string>; emails: Set<string>;
+  reusableCompanies?: Map<string, string>;
+  folderCompanies?: Set<string>;
+};
+export function rememberBulkRow(index: DuplicateIndex, row: BulkRow) {
+  index.companies.add(bulkCompanyKey(row.companyName));
+  for (const phone of [row.phone, row.whatsappNumber]) if (phone) index.phones.add(normalizePhone(phone));
+  if (row.email) index.emails.add(row.email.toLowerCase());
+}
+export function analyzeBulkRows(rows: BulkRow[], existing: DuplicateIndex): BulkPreviewRow[] {
+  const seen: DuplicateIndex = { companies: new Set(), phones: new Set(), emails: new Set() };
+  return rows.map(input => {
+    const row = { ...input, whatsappNumber: input.whatsappNumber.trim() || input.phone };
+    const errors = validateBulkRow(row);
+    const duplicateReasons: string[] = [];
+    const companyKey = bulkCompanyKey(row.companyName);
+    if (existing.folderCompanies?.has(companyKey)) duplicateReasons.push("Company data already exists in the selected folder.");
+    for (const [index, label] of [[existing, "CRM"], [seen, "this upload"]] as const) {
+      if (label === "CRM" && existing.reusableCompanies?.has(companyKey)) continue;
+      if (index.companies.has(bulkCompanyKey(row.companyName))) duplicateReasons.push(`Company name already exists in ${label}.`);
+      if ([row.phone, row.whatsappNumber].some(phone => phone && index.phones.has(normalizePhone(phone)))) duplicateReasons.push(`Phone number already exists in ${label}.`);
+      if (row.email && index.emails.has(row.email.toLowerCase())) duplicateReasons.push(`Email already exists in ${label}.`);
+    }
+    // An invalid row must not block a later valid row with the same identity.
+    if (!errors.length && !duplicateReasons.length) rememberBulkRow(seen, row);
+    return { ...row, errors, duplicateReasons };
+  });
+}
+
+export function bulkResultsCsv(results: BulkResult[]) {
+  const escape = (value: string) => {
+    // Spreadsheet formula injection also applies to exports containing rejected input.
+    const safe = /^[\s]*[=+@-]/.test(value) ? `'${value}` : value;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+  const fields = ["rowNumber", ...BULK_FIELDS.map(field => field.key), "outcome", "reason"] as const;
+  return "\uFEFF" + [fields.map(escape).join(","), ...results.map(row => fields.map(field => escape(String(row[field] ?? ""))).join(","))].join("\r\n");
+}

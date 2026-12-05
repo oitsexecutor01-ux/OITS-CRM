@@ -5,7 +5,7 @@ import { test } from "node:test";
 import type { OrgRole } from "@prisma/client";
 import { prisma } from "../src/lib/prisma";
 import { SESSION_COOKIE_NAME, signSessionToken } from "../src/lib/auth";
-import { ORG_ROLES, ORG_LEVELS, creatableRoles } from "../src/lib/organization";
+import { ORG_ROLES, ORG_LEVELS, creatableRoles, reportingCandidates, reportingIds } from "../src/lib/organization";
 import { GET as list, POST as assign } from "../src/app/api/tasks/route";
 import { GET as detail } from "../src/app/api/tasks/[id]/route";
 import { POST as update } from "../src/app/api/tasks/[id]/updates/route";
@@ -42,6 +42,30 @@ test("each organization role may create every lower level and never a peer or hi
   for (const orgRole of ORG_ROLES) {
     assert.deepEqual(creatableRoles(person("actor", orgRole, null)), ORG_ROLES.filter(role => ORG_LEVELS[role] > ORG_LEVELS[orgRole]));
   }
+});
+
+test("reporting options follow the selected role across leadership and each reporting branch", () => {
+  const cases: [string, OrgRole, string[]][] = [
+    ["founder", "GENERAL_MANAGER", ["founder", "ceo", "director"]],
+    ["founder", "EXECUTIVE", ["founder", "ceo", "director", "gm", "hr", "manager", "other-manager"]],
+    ["ceo", "EXECUTIVE", ["founder", "ceo", "director", "gm", "hr", "manager", "other-manager"]],
+    ["gm", "EXECUTIVE", ["gm", "hr", "manager", "other-manager"]],
+    ["hr", "EXECUTIVE", ["hr", "manager", "other-manager"]],
+    ["manager", "ASSISTANT_EXECUTIVE", ["manager", "executive01", "executive02"]],
+    ["executive01", "ASSISTANT_EXECUTIVE", ["executive01"]],
+    ["executive02", "TEAM_MEMBER", ["executive02", "ae"]],
+    ["ae", "TEAM_MEMBER", ["ae"]],
+    ["junior", "TEAM_MEMBER", []],
+  ];
+  for (const [actorId, selectedRole, expected] of cases) {
+    const actor = users.find(user => user.id === actorId)!;
+    const ids = reportingIds(actor, users);
+    const scopedMembers = users.filter(user => ids.includes(user.id));
+    assert.deepEqual(reportingCandidates(selectedRole, scopedMembers).map(user => user.id).sort(), [...expected].sort(), `${actorId}: ${selectedRole}`);
+  }
+  const inactive = { ...users[3], id: "inactive-gm", isActive: false };
+  assert.equal(reportingCandidates("EXECUTIVE", [inactive]).length, 0);
+  assert.equal(reportingCandidates("EXECUTIVE", users, "gm").some(user => user.id === "gm"), false);
 });
 
 test("skipped-level accounts retain the selected reporting person; task reads follow the recipient, not the creator's team", async (t) => {

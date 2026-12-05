@@ -5,12 +5,12 @@ import { requireAuth } from "@/lib/auth";
 import { getIntegrationConfigStatus } from "@/lib/integrations";
 import { handleApiError } from "@/lib/api-helpers";
 
-export async function GET(request?: Request) {
+export async function GET(request: Request) {
   const { user, errorResponse } = await requireAuth("integrations:read");
   if (errorResponse) return errorResponse;
 
   try {
-    const search = request ? new URL(request.url).searchParams.get("search")?.trim() || "" : "";
+    const search = new URL(request.url).searchParams.get("search")?.trim() || "";
     const term = { contains: search, mode: "insensitive" as const };
     const scope = await crmReadScopes(user);
     const config = getIntegrationConfigStatus();

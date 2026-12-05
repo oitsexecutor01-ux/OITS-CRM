@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { deleteData } from "@/lib/delete-data";
+import { dataFolders } from "@/lib/data-folders";
 import { saveProfileContacts, profileContacts, primaryProfileContact } from "@/lib/profile-contact";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
@@ -14,10 +17,14 @@ export async function GET(request: Request) {
   if (errorResponse) return errorResponse;
   try {
     const scope = await crmReadScopes(user);
-    const search = new URL(request.url).searchParams.get("search")?.trim();
+    const params = new URL(request.url).searchParams;
+    const search = params.get("search")?.trim();
+    const folderId = params.get("folderId")?.trim();
+    if (folderId && !await dataFolders().findFirst({ where: { id: folderId, ownerId: scope.ownerIds } })) throw new ApiError("Folder not found.", 404);
     const records = await prisma.dataRecord.findMany({
       where: {
         ownerId: scope.ownerIds,
+        ...(folderId ? { folderId } : {}),
         company: scope.sheetCompany,
         ...(search ? { OR: [
           ...["name", "city", "industry", "website"].map(field => ({ company: { [field]: { contains: search, mode: "insensitive" as const } } })),
@@ -75,5 +82,14 @@ export async function POST(request: Request) {
       timeout: 30000,
     });
     return NextResponse.json({ record }, { status: 201 });
+  } catch (error) { return handleApiError(error); }
+}
+
+export async function DELETE(request: Request) {
+  const { user, errorResponse } = await requireAuth("leads:write");
+  if (errorResponse) return errorResponse;
+  try {
+    z.object({ confirm: z.literal(true) }).strict().parse(await request.json());
+    return NextResponse.json(await deleteData(user));
   } catch (error) { return handleApiError(error); }
 }

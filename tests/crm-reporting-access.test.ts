@@ -6,8 +6,6 @@ import type { OrgRole, UserRole } from "@prisma/client";
 import { prisma } from "../src/lib/prisma";
 import { SESSION_COOKIE_NAME, signSessionToken } from "../src/lib/auth";
 import { GET as listActivities } from "../src/app/api/activities/route";
-import { GET as listAppointments } from "../src/app/api/appointments/route";
-import { GET as appointmentCalendar } from "../src/app/api/appointments/[id]/ics/route";
 import { GET as listClients } from "../src/app/api/clients/route";
 import { GET as clientDetail } from "../src/app/api/clients/[id]/route";
 import { GET as listCompanies } from "../src/app/api/companies/route";
@@ -127,7 +125,7 @@ test("CRM lists, direct record and calendar requests, dashboard and reports use 
       } }, () => handler(new Request(`http://localhost/api/${path}`, init))));
   }
   const routeList = [
-    ["activities", "activities", listActivities], ["appointments?view=ALL", "appointments", listAppointments],
+    ["activities", "activities", listActivities],
     ["clients", "clients", listClients], ["companies", "companies", listCompanies], ["contacts", "contacts", listContacts],
     ["enquiries", "enquiries", listEnquiries], ["follow-ups?view=ALL", "followUps", listFollowUps], ["leads", "leads", listLeads],
     ["quotations", "quotations", listQuotations], ["reminders", "reminders", listReminders], ["tasks", "tasks", listTasks],
@@ -160,7 +158,7 @@ test("CRM lists, direct record and calendar requests, dashboard and reports use 
   viewer = junior;
   const id = { params: Promise.resolve({ id: exec1.id }) };
   const directReads = [
-    ["appointments/exec1/ics", appointmentCalendar], ["reminders/exec1/ics", reminderCalendar],
+    ["reminders/exec1/ics", reminderCalendar],
     ["companies/exec1", companyDetail], ["clients/exec1", clientDetail],
   ] as const;
   for (const [path, handler] of directReads) {

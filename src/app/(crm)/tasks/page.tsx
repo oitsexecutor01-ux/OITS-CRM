@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ClipboardList, Plus, Search } from "lucide-react";
+import { ClipboardList, Search } from "lucide-react";
+import { DartAssignButton } from "@/components/DartAssignButton";
 import { useAuth } from "@/components/AppShell";
 import { Modal } from "@/components/Modal";
 import { StaffTaskDetail } from "@/components/StaffTaskDetail";
@@ -36,6 +37,8 @@ export default function TasksPage() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [assignedTaskId, setAssignedTaskId] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [formError, setFormError] = useState("");
   const sequence = useRef(0);
   const inFlight = useRef(false);
@@ -59,27 +62,38 @@ export default function TasksPage() {
     let active = true;
     void Promise.resolve().then(() => { if (active && user) return load(); });
     return () => { active = false; };
-  }, [user, load]);
+  }, [user, load, refreshKey]);
+  useEffect(() => {
+    if (!assignedTaskId) return;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const timer = window.setTimeout(() => {
+      setOpen(false); setSelected(assignedTaskId); setForm(emptyForm);
+      setStatus(""); setView(""); setMember(""); setQuery(""); setSearch(""); setPage(1);
+      setAssignedTaskId(null); inFlight.current = false; setSaving(false);
+      setRefreshKey(value => value + 1);
+    }, reducedMotion ? 400 : 1800);
+    return () => window.clearTimeout(timer);
+  }, [assignedTaskId]);
   const close = () => { if (!inFlight.current) setOpen(false); };
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     if (inFlight.current) return;
     inFlight.current = true; setSaving(true); setFormError("");
+    let assigned = false;
     try {
       const response = await fetch("/api/tasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...form, dueDate: form.dueDate || null }) });
       const json = await response.json();
       if (!response.ok) throw new Error(json.error || "Unable to assign task.");
-      setOpen(false); setSelected(json.task.id); setForm(emptyForm);
-      setStatus(""); setView(""); setMember(""); setQuery(""); setSearch(""); setPage(1);
-      await load();
+      assigned = true;
+      setAssignedTaskId(json.task.id);
     } catch (err) { setFormError(err instanceof Error ? err.message : "Unable to assign task. Refresh the list before retrying."); }
-    finally { inFlight.current = false; setSaving(false); }
+    finally { if (!assigned) { inFlight.current = false; setSaving(false); } }
   };
   const field = (key: keyof typeof form, value: string) => setForm((previous) => ({ ...previous, [key]: value }));
   const canAssign = !!user && creatableRoles(user).length > 0;
   return <div className="space-y-6">
     <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><ClipboardList className="h-6 w-6 text-indigo-600" />Staff Tasks</h1><p className="mt-1 text-sm text-slate-500">View your work and track progress in your reporting team.</p></div>
-      {canAssign && <button type="button" disabled={loading || !!error} onClick={() => { setForm(emptyForm); setFormError(""); setOpen(true); }} className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"><Plus className="h-4 w-4" />Assign Task</button>}
+      {canAssign && <DartAssignButton type="button" disabled={loading || !!error || saving} onClick={() => { setForm(emptyForm); setFormError(""); setAssignedTaskId(null); setOpen(true); }} />}
     </div>
     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs"><div className="flex flex-wrap items-end gap-3">
       <label className="grid min-w-40 gap-1 text-xs font-semibold text-slate-600">View<select value={view} onChange={e => { setView(e.target.value); setPage(1); }} className={control}><option value="">All visible tasks</option><option value="mine">My Tasks</option><option value="assigned">Assigned by Me</option></select></label>
@@ -108,7 +122,7 @@ export default function TasksPage() {
         <div className="grid gap-3 sm:grid-cols-2"><label className="grid gap-1 text-xs font-semibold text-slate-600">Due date<input type="date" min="2000-01-01" value={form.dueDate} onChange={(e) => field("dueDate", e.target.value)} className={control} disabled={saving} /></label><label className="grid gap-1 text-xs font-semibold text-slate-600">Priority<select value={form.priority} onChange={(e) => field("priority", e.target.value)} className={control} disabled={saving}>{Object.entries(TASK_PRIORITIES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label></div>
         {!results?.members.length && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">No active members below your level are linked to your reporting team. Ask the Founder to check the AE account’s role, active status and Reports To in Team &amp; Roles. An AE reporting to another Executive cannot be assigned work here.</p>}
         {formError && <p role="alert" className="text-sm text-rose-600">{formError}</p>}
-        <div className="flex justify-end gap-2"><button type="button" onClick={close} disabled={saving} className={button}>Cancel</button><button type="submit" disabled={saving || !results?.members.length} className="rounded-xl bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">{saving ? "Assigning…" : "Assign Task"}</button></div>
+        <div className="flex items-center justify-end gap-2"><button type="button" onClick={close} disabled={saving} className={button}>Cancel</button><DartAssignButton phase={assignedTaskId ? "assigned" : saving ? "assigning" : "idle"} disabled={!results?.members.length} /></div>
       </form>
     </Modal>
   </div>;

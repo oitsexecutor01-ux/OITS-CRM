@@ -1,0 +1,259 @@
+"use client";
+
+import { DataFolders } from "@/components/DataFolders";
+import { Suspense, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Download, FileSpreadsheet, Upload } from "lucide-react";
+import { useAuth } from "@/components/AppShell";
+import { hasPermission } from "@/lib/rbac";
+import {
+  BULK_BATCH_SIZE, BULK_FIELDS, BULK_MAX_BYTES, BULK_MAX_ROWS, bulkResultsCsv,
+  type BulkField, type BulkPreviewRow, type BulkResult, type BulkRow,
+} from "@/lib/bulk-data-import";
+
+type ParsedFile = {
+  fileName: string; sheetName: string; sheetNames: string[]; headers: string[];
+  headerRow: number; warnings: string[];
+  suggestedMapping: Partial<Record<BulkField, string>>;
+  rows: { rowNumber: number; cells: Record<string, string> }[];
+};
+const inputClass = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm";
+const buttonClass = "rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50";
+const secondaryClass = "rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
+
+async function responseJson(response: Response) {
+  const json = await response.json();
+  if (!response.ok) throw new Error(json.error || "Request failed. Please try again.");
+  return json;
+}
+
+export default function BulkDataImportPage() {
+  return <Suspense fallback={<p className="text-sm text-slate-500">Loading…</p>}><BulkDataImportPageContent /></Suspense>;
+}
+
+function BulkDataImportPageContent() {
+  const { user, loading: authLoading } = useAuth();
+  const params = useSearchParams();
+  const [selectedFolder, setFolderId] = useState<string | null>(null);
+  const folderId = selectedFolder ?? params.get("folderId") ?? "";
+  const [step, setStep] = useState(1);
+  const [file, setFile] = useState<File | null>(null);
+  const [parsed, setParsed] = useState<ParsedFile | null>(null);
+  const [mapping, setMapping] = useState<Partial<Record<BulkField, string>>>({});
+  const [defaultService, setDefaultService] = useState("General enquiry");
+  const [reuseExisting, setReuseExisting] = useState(false);
+  const [preview, setPreview] = useState<BulkPreviewRow[]>([]);
+  const [results, setResults] = useState<BulkResult[]>([]);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const [importing, setImporting] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const canImport = !!user && hasPermission(user.role, "imports:write") && hasPermission(user.role, "leads:write");
+
+  useEffect(() => {
+    if (!importing) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [importing]);
+
+  async function parseFile(selected: File, sheetName?: string, headerRow?: number) {
+    if (busyRef.current) return;
+    busyRef.current = true; setBusy(true); setError("");
+    try {
+      if (!folderId) throw new Error("Choose a folder before uploading a file.");
+      if (!/\.(xlsx|xls|csv)$/i.test(selected.name) || selected.size > BULK_MAX_BYTES) throw new Error("Choose an Excel or CSV file up to 5 MB.");
+      const form = new FormData(); form.append("file", selected);
+      if (sheetName) form.append("sheetName", sheetName);
+      if (headerRow) form.append("headerRow", String(headerRow));
+      const data: ParsedFile = await fetch("/api/data/bulk-import/parse", { method: "POST", body: form }).then(responseJson);
+      setReuseExisting(false); setFile(selected); setParsed(data); setMapping(data.suggestedMapping); setPreview([]); setResults([]);
+      setSearch(""); setFilter("all"); setPage(1); setProgress(0); setStep(2);
+    } catch (error) { setError(error instanceof Error ? error.message : "Unable to read this file."); }
+    finally { busyRef.current = false; setBusy(false); }
+  }
+
+  async function makePreview(reuse = reuseExisting) {
+    if (!parsed || busyRef.current) return;
+    busyRef.current = true; setBusy(true); setError("");
+    try {
+      const columns = Object.values(mapping).filter(Boolean);
+      if (new Set(columns).size !== columns.length) throw new Error("Map each spreadsheet column to only one CRM field.");
+      const rows = parsed.rows.map(raw => ({
+        rowNumber: raw.rowNumber,
+        ...Object.fromEntries(BULK_FIELDS.map(field => [field.key, mapping[field.key] ? raw.cells[mapping[field.key]!] || "" : ""])),
+      })) as BulkRow[];
+      for (const row of rows) row.service ||= defaultService.trim();
+      const data = await fetch("/api/data/bulk-import", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "PREVIEW", reuseExisting: reuse, folderId, fileName: parsed.fileName, rows }),
+      }).then(responseJson);
+      setReuseExisting(reuse); setPreview(data.rows); setStep(3); setPage(1); setSearch(""); setFilter("all");
+    } catch (error) { setError(error instanceof Error ? error.message : "Unable to validate this upload."); }
+    finally { busyRef.current = false; setBusy(false); }
+  }
+
+  async function commit() {
+    if (!parsed || busyRef.current) return;
+    busyRef.current = true; setBusy(true); setImporting(true); setError(""); setProgress(0);
+    const ready = preview.filter(row => !row.errors.length && !row.duplicateReasons.length);
+    const completed: BulkResult[] = preview.filter(row => row.errors.length || row.duplicateReasons.length).map(row => ({
+      ...row, outcome: row.errors.length ? "FAILED" : "SKIPPED", reason: [...row.errors, ...row.duplicateReasons].join(" "),
+    }));
+    let offset = 0;
+    try {
+      for (; offset < ready.length; offset += BULK_BATCH_SIZE) {
+        const data: { results: BulkResult[] } = await fetch("/api/data/bulk-import", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "COMMIT", reuseExisting, folderId, fileName: parsed.fileName, rows: ready.slice(offset, offset + BULK_BATCH_SIZE) }),
+        }).then(responseJson);
+        completed.push(...data.results); setResults([...completed]);
+        setProgress(Math.min(offset + BULK_BATCH_SIZE, ready.length));
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Import connection interrupted.";
+      setError(`${message} Import stopped. Completed batches were saved. Check Data before starting another import; duplicates will be checked again.`);
+      completed.push(...ready.slice(offset).map(row => ({ ...row, outcome: "FAILED" as const, reason: "Import not confirmed or not attempted. Check Data before retrying." })));
+    } finally {
+      setResults(completed.sort((a, b) => a.rowNumber - b.rowNumber)); setStep(4); setPage(1); setSearch(""); setFilter("all");
+      busyRef.current = false; setBusy(false); setImporting(false);
+    }
+  }
+
+  function downloadFailed() {
+    const blob = new Blob([bulkResultsCsv(results.filter(row => row.outcome === "FAILED"))], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a"); anchor.href = url; anchor.download = "bulk-data-failed.csv"; anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  const invalid = preview.filter(row => row.errors.length).length;
+  const duplicates = preview.filter(row => !row.errors.length && row.duplicateReasons.length).length;
+  const readyCount = preview.length - invalid - duplicates;
+  const imported = results.filter(row => row.outcome === "IMPORTED").length;
+  const failed = results.filter(row => row.outcome === "FAILED").length;
+  const unused = parsed?.headers.filter(header => !Object.values(mapping).includes(header)) || [];
+  const displayRows = step === 4 ? results : preview;
+  const filtered = displayRows.filter(row => {
+    const status = "outcome" in row ? row.outcome : row.errors.length ? "FAILED" : row.duplicateReasons.length ? "SKIPPED" : "READY";
+    return (filter === "all" || filter === status) && Object.values(row).join(" ").toLowerCase().includes(search.toLowerCase());
+  });
+  const pages = Math.max(1, Math.ceil(filtered.length / 50));
+  const shownPage = Math.min(page, pages);
+
+  if (authLoading) return <p className="text-sm text-slate-500">Loading…</p>;
+  if (!canImport) return <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">Your account does not have permission to upload bulk Data records.</p>;
+
+  return <div className="space-y-6">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div><h1 className="text-2xl font-bold text-slate-900">Bulk Data Import</h1>
+        <p className="text-sm text-slate-500">Upload a local spreadsheet and save new records to Data. Review everything before importing.</p></div>
+      <Link href={folderId ? `/data?folderId=${encodeURIComponent(folderId)}` : "/data"} className={secondaryClass} aria-disabled={importing} onClick={event => { if (importing) event.preventDefault(); }}>View Data</Link>
+    </div>
+    <DataFolders value={folderId} onChange={setFolderId} ownOnly disabled={busy || step !== 1} />
+    <ol className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-3 text-xs font-semibold sm:grid-cols-4">
+      {["Upload file", "Map columns", "Review & confirm", "Import report"].map((label, index) => <li key={label} aria-current={step === index + 1 ? "step" : undefined} className={`rounded-xl p-3 text-center ${step === index + 1 ? "bg-indigo-600 text-white" : "bg-slate-50 text-slate-500"}`}>{index + 1}. {label}</li>)}
+    </ol>
+    {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{error}</div>}
+
+    {step === 1 && <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
+      <FileSpreadsheet className="mx-auto h-12 w-12 text-indigo-500" />
+      <h2 className="mt-3 text-lg font-semibold">Choose an Excel or CSV file</h2>
+      <p className="mt-2 text-sm text-slate-500">.xlsx, .xls or .csv · Up to 5 MB / {BULK_MAX_ROWS.toLocaleString()} data rows · First populated row contains column headings.</p>
+      <label className={`mt-5 inline-flex cursor-pointer items-center gap-2 ${buttonClass}`}><Upload className="h-4 w-4" />{busy ? "Reading file…" : "Choose local file"}
+        <input aria-label="Upload Excel or CSV" type="file" accept=".xlsx,.xls,.csv" disabled={busy || !folderId} className="sr-only" onChange={event => { const selected = event.target.files?.[0]; if (selected) void parseFile(selected); event.target.value = ""; }} />
+      </label>
+      <p className="mt-5 text-sm text-slate-500">For connected Google Sheets, continue using <Link href="/sheet-categories" className="font-semibold text-indigo-600 underline">My Sheets</Link>.</p>
+    </section>}
+
+    {step === 2 && parsed && <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5">
+      <div><h2 className="font-bold">Map columns — {parsed.fileName}</h2><p className="text-sm text-slate-500">{parsed.rows.length.toLocaleString()} rows. Recognized headings are suggested. Check the samples and choose unmapped fields manually.</p></div>
+      {parsed.sheetNames.length > 1 && <label className="block text-sm font-semibold">Worksheet<select className={`${inputClass} mt-1 max-w-md`} disabled={busy} value={parsed.sheetName} onChange={event => { if (file) void parseFile(file, event.target.value); }}>{parsed.sheetNames.map(name => <option key={name}>{name}</option>)}</select></label>}
+      <form key={`${parsed.sheetName}-${parsed.headerRow}`} className="flex flex-wrap items-end gap-2" onSubmit={event => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        if (file) void parseFile(file, parsed.sheetName, Number(form.get("headerRow")));
+      }}>
+        <label className="block text-xs font-semibold text-slate-700">Column headings are on row
+          <input name="headerRow" aria-label="Header row number" type="number" min={1} max={BULK_MAX_ROWS + 1} required defaultValue={parsed.headerRow} disabled={busy} className={`${inputClass} mt-1 max-w-40`} />
+        </label>
+        <button type="submit" className={secondaryClass} disabled={busy}>Read this header row</button>
+        <p className="w-full text-xs text-slate-500">If your file starts with a title or merged cells, select the row containing Company, Phone, Email and other headings.</p>
+      </form>
+      {!!parsed.warnings?.length && <div role="status" className="space-y-1 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{parsed.warnings.map(warning => <p key={warning}>{warning}</p>)}</div>}
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{BULK_FIELDS.map(field => <label key={field.key} className="block text-xs font-semibold text-slate-700">
+        {field.label}{field.key === "companyName" ? " *" : ""}
+        <select aria-label={`Map ${field.label}`} className={`${inputClass} mt-1`} disabled={busy} value={mapping[field.key] || ""} onChange={event => setMapping(current => ({ ...current, [field.key]: event.target.value }))}>
+          <option value="">— Not mapped —</option>
+          {parsed.headers.map(header => <option key={header} value={header} disabled={Object.entries(mapping).some(([key, value]) => key !== field.key && value === header)}>{header}</option>)}
+        </select>
+        <span className="mt-1 block truncate font-normal text-slate-500" title={mapping[field.key] ? parsed.rows.slice(0, 3).map(row => row.cells[mapping[field.key]!] || "(empty)").join(" · ") : undefined}>
+          {mapping[field.key] ? parsed.rows.slice(0, 3).map(row => row.cells[mapping[field.key]!] || "(empty)").join(" · ") : "No column selected"}
+        </span>
+      </label>)}</div>
+      <label className="block max-w-md text-xs font-semibold text-slate-700">Default service for rows without a service
+        <input className={`${inputClass} mt-1`} disabled={busy} value={defaultService} maxLength={4000} onChange={event => setDefaultService(event.target.value)} />
+      </label>
+      {unused.length > 0 && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">These columns will not be imported: {unused.join(", ")}. Choose a field above if they contain information you need.</p>}
+      <div className="flex flex-wrap justify-end gap-2"><button className={secondaryClass} disabled={busy} onClick={() => { setStep(1); setError(""); }}>Choose another file</button>
+        <button className={buttonClass} disabled={busy || !mapping.companyName || !defaultService.trim()} onClick={() => void makePreview()}>{busy ? "Validating…" : "Preview & check duplicates"}</button></div>
+    </section>}
+
+    {step >= 3 && <>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">{[
+        ["Total records", preview.length], ["Ready for this folder", readyCount], ["Duplicate records", duplicates],
+        ["Invalid records", invalid], ["Successfully imported", imported], ["Failed records", failed],
+      ].map(([label, value]) => <div key={label} className="rounded-xl border border-slate-200 bg-white p-4"><p className="text-xs font-semibold text-slate-500">{label}</p><p className="mt-2 text-2xl font-bold text-slate-900">{Number(value).toLocaleString()}</p></div>)}</div>
+      {step === 3 && <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+        <h2 className="font-bold">Review before importing</h2>
+        <p className="text-sm text-slate-600">{reuseExisting ? "Existing companies with one matching name will be reused to save Data into this folder. Existing company and contact details stay unchanged. Companies already in this folder, ambiguous matches and repeated rows in this file are skipped." : "Existing CRM companies, phone numbers and emails are skipped by default. If you want existing companies saved as Data in this folder, choose Use existing companies below."}</p>
+        {readyCount === 0 && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">Nothing is ready to import: {duplicates.toLocaleString()} duplicates and {invalid.toLocaleString()} invalid rows. {reuseExisting ? "Review duplicates and correct invalid fields before previewing again." : "Use existing companies to import matching CRM companies into this folder, or review invalid rows to correct their fields."}</p>}
+        {!reuseExisting && duplicates > 0 && <button className={secondaryClass} disabled={busy} onClick={() => void makePreview(true)}>{busy ? "Checking folder…" : "Use existing companies & preview again"}</button>}
+        {reuseExisting && <button className={secondaryClass} disabled={busy} onClick={() => void makePreview(false)}>Skip existing companies & preview again</button>}
+        <div className="flex flex-wrap gap-2">
+          <button className={secondaryClass} disabled={busy} onClick={() => { setStep(2); setError(""); }}>Back to mapping</button>
+          <button className={secondaryClass} disabled={busy} onClick={() => { setFilter("SKIPPED"); setPage(1); }}>Review duplicates ({duplicates})</button>
+          {invalid > 0 && <button className={secondaryClass} disabled={busy} onClick={() => { setFilter("FAILED"); setPage(1); }}>Review invalid rows ({invalid})</button>}
+          <button className={buttonClass} disabled={busy || readyCount === 0} onClick={() => void commit()}>{importing ? "Importing…" : `Confirm & import ${readyCount.toLocaleString()} records into folder`}</button>
+        </div>
+        {importing && <div role="status" aria-live="polite"><p className="mb-2 text-sm text-indigo-700">Processed {progress.toLocaleString()} of {readyCount.toLocaleString()} new records. Keep this page open.</p><progress aria-label="Import progress" className="h-3 w-full accent-indigo-600" value={progress} max={readyCount || 1} /></div>}
+      </section>}
+      {step === 4 && <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
+        <h2 className="font-bold">Import report</h2>
+        <p role="status" className="text-sm text-slate-600">{imported.toLocaleString()} imported · {results.filter(row => row.outcome === "SKIPPED").length.toLocaleString()} skipped · {failed.toLocaleString()} failed or unconfirmed.</p>
+        <div className="flex flex-wrap gap-2"><Link href={folderId ? `/data?folderId=${encodeURIComponent(folderId)}` : "/data"} className={buttonClass}>View imported Data</Link>
+          {failed > 0 && <button className={secondaryClass} onClick={downloadFailed}><Download className="mr-2 inline h-4 w-4" />Download failed records CSV</button>}
+          <button className={secondaryClass} onClick={() => { setStep(1); setFile(null); setParsed(null); setPreview([]); setResults([]); setError(""); setProgress(0); }}>Start new import</button>
+        </div>
+      </section>}
+
+      <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex flex-wrap gap-3"><input aria-label="Search import preview" type="search" placeholder="Search all rows…" value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} className={`${inputClass} max-w-sm`} />
+          <select aria-label="Filter import records" className={`${inputClass} max-w-xs`} value={filter} onChange={event => { setFilter(event.target.value); setPage(1); }}>
+            <option value="all">All records</option>{step === 3 ? <option value="READY">Valid new records</option> : <option value="IMPORTED">Imported records</option>}
+            <option value="SKIPPED">Duplicates / skipped</option><option value="FAILED">Invalid / failed</option>
+          </select></div>
+        <p className="text-xs text-slate-500">{filtered.length.toLocaleString()} matching records. Preview includes every mapped field; scroll horizontally to see more. Search and filters only change the display.</p>
+        <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="border-b bg-slate-50 text-slate-500"><tr>
+          <th className="px-3 py-3">Row</th><th className="px-3 py-3">Status / reasons</th>{BULK_FIELDS.map(field => <th key={field.key} className="whitespace-nowrap px-3 py-3">{field.label}</th>)}
+        </tr></thead><tbody className="divide-y divide-slate-100">
+          {filtered.slice((shownPage - 1) * 50, shownPage * 50).map(row => {
+            const status = "outcome" in row ? row.outcome : row.errors.length ? "FAILED" : row.duplicateReasons.length ? "SKIPPED" : "READY";
+            const reason = "reason" in row ? row.reason : [...row.errors, ...row.duplicateReasons].join(" ");
+            return <tr key={row.rowNumber} className="align-top hover:bg-slate-50"><td className="px-3 py-3">{row.rowNumber}</td>
+              <td className="min-w-64 px-3 py-3"><span className={`font-semibold ${status === "FAILED" ? "text-rose-700" : status === "SKIPPED" ? "text-amber-700" : "text-emerald-700"}`}>{status === "FAILED" && step === 3 ? "INVALID" : status}</span><p className="mt-1 text-slate-500">{reason}</p></td>
+              {BULK_FIELDS.map(field => <td key={field.key} className="min-w-40 max-w-xs whitespace-pre-wrap break-words px-3 py-3">{row[field.key] || "—"}</td>)}
+            </tr>;
+          })}
+          {!filtered.length && <tr><td colSpan={BULK_FIELDS.length + 2} className="p-6 text-center text-slate-500">No matching records.</td></tr>}
+        </tbody></table></div>
+        <div className="flex items-center justify-between gap-2 text-xs text-slate-500"><button className={secondaryClass} disabled={shownPage <= 1} onClick={() => setPage(shownPage - 1)}>Previous</button><span>Page {shownPage} of {pages}</span><button className={secondaryClass} disabled={shownPage >= pages} onClick={() => setPage(shownPage + 1)}>Next</button></div>
+      </section>
+    </>}
+  </div>;
+}

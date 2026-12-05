@@ -62,6 +62,16 @@ export async function assertLinkedWork(tx: Prisma.TransactionClient, user: WorkU
   if (links.leadId && !lead) throw new ApiError("Lead not found.", 404);
   if (links.enquiryId && !enquiry) throw new ApiError("Enquiry not found.", 404);
   if (links.quotationId && !quotation) throw new ApiError("Quotation not found.", 404);
+  const companyIds = new Set([
+    links.companyId, contact?.companyId, client?.companyId,
+    lead?.companyId, enquiry?.companyId, quotation?.companyId,
+  ].filter(Boolean));
+  if (companyIds.size > 1) {
+    throw new ApiError("Linked records must belong to the same company.");
+  }
+  if (links.enquiryId && quotation?.enquiryId && quotation.enquiryId !== links.enquiryId) {
+    throw new ApiError("Quotation must belong to the selected enquiry.");
+  }
   if (canManageAllWork(user)) return;
   if (lead) assertWorkOwner(user, lead.assignedStaffId);
   if (enquiry) assertWorkOwner(user, enquiry.ownerId);

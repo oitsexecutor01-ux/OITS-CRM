@@ -16,7 +16,6 @@ import {
   TrendingUp,
   Award,
   AlertCircle,
-  CalendarClock,
   FileCheck2,
   Trophy,
   Inbox,
@@ -32,7 +31,6 @@ interface DashboardData {
   dailyOps: {
     overdueFollowUpsCount: number;
     todaysFollowUpsCount: number;
-    todaysAppointmentsCount: number;
     newEnquiriesCount: number;
     proposalsAwaitingReplyCount: number;
     winsThisMonthCount: number;
@@ -108,13 +106,6 @@ export default function DashboardPage() {
             data.dailyOps.overdueFollowUpsCount > 0
               ? "bg-rose-50 text-rose-600 border-rose-200"
               : "bg-slate-50 text-slate-600 border-slate-200",
-        },
-        {
-          label: "Today's Appointments",
-          value: data.dailyOps.todaysAppointmentsCount,
-          href: "/appointments?view=TODAY",
-          icon: CalendarClock,
-          color: "bg-indigo-50 text-indigo-600 border-indigo-200",
         },
         {
           label: "New Enquiries",
@@ -202,13 +193,6 @@ export default function DashboardPage() {
       icon: CheckSquare,
       color: "bg-amber-600 hover:bg-amber-700 text-white",
       href: "/follow-ups",
-    },
-    {
-      name: "Appointments",
-      desc: "Schedule & view meetings",
-      icon: CalendarClock,
-      color: "bg-blue-600 hover:bg-blue-700 text-white",
-      href: "/appointments",
     },
     {
       name: "Reports & Analytics",

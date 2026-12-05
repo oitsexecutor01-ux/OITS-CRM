@@ -134,11 +134,15 @@ enum FollowUpStatus {
   PENDING
   COMPLETED
   SNOOZED
+  CANCELLED
+  NO_SHOW
 }
 
 enum AppointmentType {
   MEETING
   CALL
+  ZOOM
+  VR
 }
 
 enum AppointmentStatus {
@@ -197,6 +201,11 @@ enum PendingAiDestination {
 }
 
 model User {
+  chatMessages ChatMessage[]
+  chatReads ChatRead[]
+  personalNotes PersonalNote[]
+  dataFolders DataFolder[]
+  campaigns Campaign[]
   id           String   @id @default(cuid())
   name         String
   email        String   @unique
@@ -245,6 +254,27 @@ model User {
   taskUpdates       TaskUpdate[]
 
   @@index([reportsToId])
+}
+
+model ChatMessage {
+  id         String   @id @default(cuid())
+  channel    String
+  senderId   String?
+  sender     User?    @relation(fields: [senderId], references: [id], onDelete: SetNull)
+  senderName String
+  body       String
+  createdAt  DateTime @default(now())
+
+  @@index([channel, createdAt, id])
+}
+
+model ChatRead {
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channel    String
+  readAt     DateTime
+
+  @@id([userId, channel])
 }
 
 model StaffTask {
@@ -421,12 +451,52 @@ model Contact {
   @@index([phone])
 }
 
+model DataFolder {
+  id        String @id @default(cuid())
+  name      String
+  ownerId   String
+  owner     User @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  records   DataRecord[]
+  createdAt DateTime @default(now())
+
+  @@unique([ownerId, name])
+  @@index([ownerId, createdAt])
+}
+
+model Campaign {
+  id          String @id @default(cuid())
+  name        String
+  date        DateTime @db.Date
+  channel     String @default("PHONE")
+  status      String @default("PLANNED")
+  notes       String @default("")
+  ownerId     String
+  owner       User @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  members     CampaignMember[]
+  createdAt   DateTime @default(now())
+
+  @@index([ownerId, createdAt])
+}
+
+model CampaignMember {
+  campaignId   String
+  campaign     Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  dataRecordId String
+  dataRecord   DataRecord @relation(fields: [dataRecordId], references: [id], onDelete: Cascade)
+
+  @@id([campaignId, dataRecordId])
+  @@index([dataRecordId])
+}
+
 model DataRecord {
+  campaigns CampaignMember[]
   id        String @id @default(cuid())
   ownerId   String
   owner     User @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   companyId String
   company   Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  folderId  String?
+  folder    DataFolder? @relation(fields: [folderId], references: [id], onDelete: Restrict)
   payload   Json
   leadId    String? @unique
   lead      Lead? @relation("DataPromotedLead", fields: [leadId], references: [id], onDelete: SetNull)
@@ -434,6 +504,7 @@ model DataRecord {
   updatedAt DateTime @updatedAt
 
   @@index([ownerId, createdAt])
+  @@index([folderId, createdAt])
 }
 
 model Lead {
@@ -570,6 +641,14 @@ model Activity {
 }
 
 model FollowUp {
+  type                  String @default("CASUAL")
+  purpose               String @default("FOLLOW_UP")
+  purposeOther          String?
+  location              String?
+  endsAt                DateTime?
+  timezone              String @default("Asia/Kolkata")
+  contactTimezone       String?
+  legacyAppointmentId   String? @unique
   id                    String         @id @default(cuid())
   title                 String
   notes                 String?
@@ -607,6 +686,7 @@ model FollowUp {
 }
 
 model Appointment {
+  retiredAt             DateTime?
   id                    String            @id @default(cuid())
   title                 String
   type                  AppointmentType   @default(MEETING)
@@ -885,4 +965,18 @@ model ServiceCatalog {
   categories Json
   version    Int @default(1)
   updatedAt  DateTime @updatedAt
+}
+
+model PersonalNote {
+  id        String @id @default(cuid())
+  ownerId   String
+  owner     User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title     String @default("")
+  content   String @default("")
+  color     String @default("DEFAULT")
+  isPinned  Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([ownerId, isPinned, updatedAt])
 }

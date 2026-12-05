@@ -1,3 +1,4 @@
+import { followUpDetailsData } from "@/lib/follow-up-details-server";
 import { canManageScheduledWork } from "@/lib/workflow-work";
 import { appointmentAssignees } from "@/lib/appointment-assignment";
 import { teamUserSelect } from "@/lib/org-access";
@@ -87,6 +88,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid due date/time." }, { status: 400 });
     }
 
+    const details = followUpDetailsData(parsed, dueAt);
     const assignedToId = parsed.assignedToId || user.id;
     const remindAt = new Date(dueAt.getTime() - parsed.reminderMinutesBefore * 60 * 1000);
 
@@ -94,6 +96,7 @@ export async function POST(request: Request) {
       await validateCompanyLinks(tx, parsed);
       const created = await tx.followUp.create({
         data: {
+          ...details,
           title: parsed.title,
           notes: parsed.notes || null,
           dueAt,

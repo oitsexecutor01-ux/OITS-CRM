@@ -9,6 +9,11 @@ const PUBLIC_ASSETS = new Set([
   "/pwa/icon-192.png",
   "/pwa/icon-512.png",
   "/pwa/apple-touch-icon.png",
+  "/pwa/oits-crm-192.png",
+  "/pwa/oits-crm-512.png",
+  "/pwa/oits-crm-maskable-512.png",
+  "/pwa/oits-crm-apple-touch.png",
+  "/branding/oits-crm-logo.png",
 ]);
 
 export async function proxy(request: NextRequest) {

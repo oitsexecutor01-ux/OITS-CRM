@@ -1,3 +1,5 @@
+import { followUpDetailsSchema, validateFollowUpPurpose } from "@/lib/follow-up-details";
+import { followUpDetailsData } from "@/lib/follow-up-details-server";
 import { crmReadScopes } from "@/lib/org-access";
 import { canManageScheduledWork } from "@/lib/workflow-work";
 import { orgNodeSelect } from "@/lib/org-access";
@@ -34,7 +36,20 @@ export async function PATCH(
 
     if (!canManageScheduledWork(user, existing.assignedToId, await prisma.user.findMany({ select: orgNodeSelect }))) throw new ApiError("This work is read-only.", 403);
 
+    if (["COMPLETED", "CANCELLED", "NO_SHOW"].includes(existing.status) && parsed.action !== "EDIT") throw new ApiError("This follow-up is already closed.", 409);
     const updated = await prisma.$transaction(async (tx) => {
+      if (parsed.action === "EDIT") {
+        const merged = followUpDetailsSchema.superRefine(validateFollowUpPurpose).parse({ ...existing, endsAt: existing.endsAt?.toISOString() ?? null, ...parsed });
+        const details = followUpDetailsData(merged, existing.dueAt);
+        return tx.followUp.update({ where: { ...where, assignedToId: existing.assignedToId }, data: {
+          ...details, ...(parsed.title !== undefined ? { title: parsed.title } : {}), ...(parsed.notes !== undefined ? { notes: parsed.notes } : {}),
+        } });
+      }
+      if (parsed.action === "CANCEL") {
+        const result = await tx.followUp.update({ where: { ...where, assignedToId: existing.assignedToId }, data: { status: "CANCELLED", snoozedUntil: null } });
+        await tx.reminder.updateMany({ where: { followUpId: id }, data: { status: "COMPLETED", completedAt: new Date() } });
+        return result;
+      }
       if (parsed.action === "COMPLETE") {
         const result = await tx.followUp.update({
           where: { ...where, assignedToId: existing.assignedToId },
@@ -75,6 +90,7 @@ export async function PATCH(
             status: "SNOOZED",
             snoozedUntil: nextTime,
             dueAt: nextTime,
+            ...(existing.endsAt ? { endsAt: new Date(nextTime.getTime() + existing.endsAt.getTime() - existing.dueAt.getTime()) } : {}),
             completedAt: null,
             reminderMinutesBefore: minsBefore,
           },
@@ -108,6 +124,7 @@ export async function PATCH(
       const result = await tx.followUp.update({
         where: { ...where, assignedToId: existing.assignedToId },
         data: {
+          ...(existing.endsAt ? { endsAt: new Date(newDueAt.getTime() + existing.endsAt.getTime() - existing.dueAt.getTime()) } : {}),
           status: "PENDING",
           dueAt: newDueAt,
           snoozedUntil: null,

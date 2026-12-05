@@ -61,9 +61,7 @@ export async function processDueReminders(): Promise<number> {
         const payload = JSON.stringify({
           title: reminder.title,
           body: reminder.message || "OITS CRM Reminder",
-          url: reminder.appointmentId
-            ? "/appointments"
-            : reminder.followUpId
+          url: reminder.followUpId
             ? "/follow-ups"
             : "/reminders",
           reminderId: reminder.id,

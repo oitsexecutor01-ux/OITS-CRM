@@ -1,0 +1,84 @@
+.daylight-dial-scene {
+  --glow: #f9cb6d;
+  --dial-edge: #c8c7c1;
+  --face-top: #f6f5ee;
+  --face-bottom: #e7e6dc;
+  --tick: #bcbcb3;
+  position: relative;
+  container-type: inline-size;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  min-height: 340px;
+  overflow: hidden;
+  border-radius: 18px;
+  background: #d3d1c7;
+  isolation: isolate;
+  transition: background .65s;
+}
+.daylight-dial-scene[data-mode="dark"] {
+  --glow: #a7a0ff;
+  --dial-edge: #050507;
+  --face-top: #484852;
+  --face-bottom: #34343e;
+  --tick: #656570;
+  background: #13121b;
+}
+.daylight-dial-assembly {
+  position: relative;
+  width: 58cqw;
+  height: 58cqw;
+  margin-top: 5%;
+}
+.daylight-dial-dial {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 1px solid #ffffff50;
+  border-radius: 50%;
+  background: var(--dial-edge);
+  box-shadow: 0 18px 34px #59584c26, inset 0 1px 3px #ffffffb0, 0 -1px 2px #fff6;
+  cursor: grab;
+  touch-action: none;
+  outline-offset: 10px;
+  -webkit-tap-highlight-color: transparent;
+  transition: background .65s, box-shadow .65s, border-color .65s;
+}
+.daylight-dial-scene[data-mode="dark"] .daylight-dial-dial { border-color: #08080b; box-shadow: 0 18px 35px #0006, 0 0 30px #0002; }
+.daylight-dial-dial:active { cursor: grabbing; }
+.daylight-dial-dial:focus-visible { outline: 3px solid var(--glow); }
+.daylight-dial-face { position: absolute; inset: 7.5%; border-radius: 50%; background: linear-gradient(150deg, var(--face-top), var(--face-bottom)); box-shadow: inset 0 1px 3px #fff5, 0 0 2px #0003; transition: background .65s; }
+.daylight-dial-rim {
+  position: absolute;
+  inset: 8.8%;
+  border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, var(--tick) 0deg .65deg, transparent .8deg 3.6deg);
+  mask: radial-gradient(circle, transparent 61%, #000 62%);
+  opacity: .9;
+  filter: drop-shadow(1px 0 1px #fff9);
+}
+.daylight-dial-scene[data-mode="dark"] .daylight-dial-rim { filter: none; }
+.daylight-dial-artwork { position: absolute; inset: 20%; }
+.daylight-dial-artwork svg { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity .35s, transform .65s; }
+.daylight-dial-artwork rect { transition: opacity .4s, transform .55s; transform-box: fill-box; transform-origin: center; }
+.daylight-dial-moon { opacity: 0; transform: rotate(-15deg); }
+.daylight-dial-moon rect { opacity: 0; transform: scale(.2); }
+.daylight-dial-scene[data-mode="dark"] .daylight-dial-sun { opacity: 0; transform: rotate(15deg); }
+.daylight-dial-scene[data-mode="dark"] .daylight-dial-sun rect { opacity: 0; transform: scale(.2); }
+.daylight-dial-scene[data-mode="dark"] .daylight-dial-moon { opacity: 1; transform: rotate(0); }
+.daylight-dial-scene[data-mode="dark"] .daylight-dial-moon rect { opacity: 1; transform: scale(1); }
+.daylight-dial-rotor, .daylight-dial-glowTrack { position: absolute; inset: 0; border-radius: 50%; transform: rotate(var(--rotation)); transition: transform .75s cubic-bezier(.2,.8,.2,1); pointer-events: none; }
+.daylight-dial-indicator { position: absolute; top: 16%; left: calc(50% - 1.8%); width: 3.6%; height: 13%; border-radius: 20px; background: var(--glow); transition: background .5s; }
+.daylight-dial-glowTrack { z-index: -1; }
+.daylight-dial-glowTrack span { position: absolute; width: 48%; height: 48%; top: -34%; left: 26%; background: radial-gradient(circle, var(--glow), transparent 68%); filter: blur(18px); opacity: .85; transition: background .5s; }
+.daylight-dial-glowTrack span::after { content: ""; position: absolute; inset: 35%; border-radius: 50%; background: var(--glow); filter: blur(12px); }
+.daylight-dial-dots { position: absolute; inset: -11%; pointer-events: none; }
+.daylight-dial-dots i { position: absolute; top: 0; left: 48.2%; width: 3.6%; height: 3.6%; border-radius: 50%; background: #b6b5ac; transform-origin: 50% 1389%; transform: rotate(var(--angle)); transition: background .4s, box-shadow .4s; }
+.daylight-dial-scene[data-mode="dark"] .daylight-dial-dots i { background: #22222b; }
+.daylight-dial-scene .daylight-dial-dots i[data-active="true"] { background: var(--glow); box-shadow: 0 0 16px 7px color-mix(in srgb, var(--glow) 65%, transparent); }
+.daylight-dial-scene[data-dragging="true"] :is(.daylight-dial-rotor, .daylight-dial-glowTrack) { transition: none; }
+@media (max-width: 480px) { .daylight-dial-assembly { width: 68cqw; height: 68cqw; } }
+@media (prefers-reduced-motion: reduce) { .daylight-dial-scene, .daylight-dial-scene * { transition: none !important; } }

@@ -58,18 +58,18 @@ test("calendar events respect reporting visibility, assignment authors and exclu
   const end = new Date("2026-12-31T18:30:00Z");
   const company = { name: "Test company", sheetOwnerId: null, assignedStaffId: "ae" };
   const followUp = { id: "follow", title: "AE Follow-up", dueAt: start, status: "PENDING", notes: "Private note", assignedToId: "ae", assignedTo: users[8], createdById: "ae", createdBy: users[8], company };
-  const appointment = { id: "appointment", title: "AE Appointment", startsAt: new Date(+end - 1), endsAt: end, description: "Private meeting", location: "Salem", status: "SCHEDULED", assignedStaffId: "ae", assignedStaff: users[8], createdById: "ae", createdBy: users[8], company };
+  const appointment = { ...followUp, id: "appointment", title: "Migrated AE Appointment", type: "IN_PERSON", purpose: "NEGOTIATION", dueAt: new Date(+end - 1), endsAt: end, location: "Salem" };
   const task = { id: "task", title: "Founder assigned AE task", dueDate: "2026-12-04", createdAt: start, status: "TODO", description: "Instructions", project: "CRM", assigneeId: "ae", assignee: users[8], createdById: "founder", createdBy: users[0] };
   const rows = {
-    followUp: [followUp, { ...followUp, id: "too-early", dueAt: before }, { ...followUp, id: "next-month", dueAt: end }],
-    appointment: [appointment, { ...appointment, id: "too-early", startsAt: before }, { ...appointment, id: "next-month", startsAt: end }],
+    followUp: [followUp, appointment, { ...followUp, id: "too-early", dueAt: before }, { ...followUp, id: "next-month", dueAt: end }],
     staffTask: [task, { ...task, id: "undated", dueDate: null }, { ...task, id: "next-month", dueDate: "2027-01-01" }, { ...task, id: "early-undated", dueDate: null, createdAt: before }],
   };
   const stub = (target: object, key: string, replacement: unknown) => { const original = Reflect.get(target, key); Reflect.set(target, key, replacement); t.after(() => { Reflect.set(target, key, original); }); };
   stub(prisma.user, "findUnique", async () => actor);
   stub(prisma.user, "findMany", async () => users);
+  stub(prisma.appointment, "findMany", async () => { throw new Error("The retired appointment model must not be queried by the calendar"); });
   let reads = 0;
-  for (const model of ["followUp", "appointment", "staffTask"] as const) {
+  for (const model of ["followUp", "staffTask"] as const) {
     stub(prisma[model], "findMany", async ({ where }: { where: Row }) => { reads++; return rows[model].filter(row => matches(row, where)); });
   }
   async function call(query = "month=2026-12") {
@@ -93,6 +93,8 @@ test("calendar events respect reporting visibility, assignment authors and exclu
     if (visible) {
       assert.equal(body.events.find((event: Row) => event.id === "follow").date, "2026-12-01");
       assert.equal(body.events.find((event: Row) => event.id === "appointment").date, "2026-12-31");
+      assert.equal(body.events.find((event: Row) => event.id === "appointment").kind, "followUp");
+      assert.equal(body.events.find((event: Row) => event.id === "appointment").purpose, "NEGOTIATION");
       assert.equal(body.events.find((event: Row) => event.id === "task").createdBy.name, "founder");
       assert.equal(body.events.find((event: Row) => event.id === "undated").hasDueDate, false);
     }

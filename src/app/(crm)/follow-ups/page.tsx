@@ -1,4 +1,8 @@
 "use client";
+import { FollowUpDetailsFields, followUpDetailsDraft } from "@/components/FollowUpDetailsFields";
+import { FollowUpEditButton } from "@/components/FollowUpEditButton";
+import { followUpTypeLabel, followUpPurposeLabel } from "@/lib/follow-up-details";
+import { WORKFLOW_CHANGED } from "@/lib/workflow-calendar";
 import { FollowUpReassign } from "@/components/FollowUpReassign";
 import { WORKFLOW_STEPS, WORKFLOW_LABELS } from "@/lib/workflow-calendar";
 
@@ -28,7 +32,8 @@ interface FollowUpRow {
   title: string;
   notes?: string | null;
   dueAt: string;
-  status: "PENDING" | "COMPLETED" | "SNOOZED";
+  status: "PENDING" | "COMPLETED" | "SNOOZED" | "CANCELLED" | "NO_SHOW";
+  type?: string; purpose?: string; purposeOther?: string | null; location?: string | null; endsAt?: string | null;
   reminderMinutesBefore: number;
   company: { id: string; name: string };
   enquiry?: { id: string; title: string; stage: string } | null;
@@ -56,6 +61,8 @@ export default function FollowUpsPage() {
   const [search, setSearch] = useState("");
   const [followUps, setFollowUps] = useState<FollowUpRow[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [actionError, setActionError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
 
   const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
@@ -66,6 +73,7 @@ export default function FollowUpsPage() {
 
   // Create modal
   const [createOpen, setCreateOpen] = useState(false);
+  const [details, setDetails] = useState(() => followUpDetailsDraft());
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
   const [companyId, setCompanyId] = useState("");
@@ -89,8 +97,12 @@ export default function FollowUpsPage() {
       if (assignedToId) params.set("assignedToId", assignedToId);
       const res = await fetch(`/api/follow-ups?${params.toString()}`);
       const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Unable to load follow-ups.");
+      setLoadError("");
       setFollowUps(json.followUps || []);
       setNowMs(Date.now());
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "Unable to load follow-ups.");
     } finally {
       setLoading(false);
     }
@@ -121,6 +133,7 @@ export default function FollowUpsPage() {
   const openCreate = () => {
     const firstCompanyId = companies[0]?.id || "";
     const firstEnq = enquiries.find((e) => e.companyId === firstCompanyId) || enquiries[0];
+    setDetails(followUpDetailsDraft());
     setTitle("");
     setNotes("");
     setCompanyId(firstCompanyId);
@@ -141,6 +154,7 @@ export default function FollowUpsPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          ...details,
           title,
           notes: notes || null,
           dueAt,
@@ -156,6 +170,7 @@ export default function FollowUpsPage() {
         return;
       }
       setCreateOpen(false);
+      window.dispatchEvent(new Event(WORKFLOW_CHANGED));
       loadFollowUps();
     } catch {
       setFormError("Network error.");
@@ -164,23 +179,19 @@ export default function FollowUpsPage() {
     }
   };
 
-  const handleComplete = async (id: string) => {
-    await fetch(`/api/follow-ups/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "COMPLETE" }),
-    });
-    loadFollowUps();
+  const updateFollowUp = async (id: string, body: Record<string, unknown>) => {
+    setActionError("");
+    try {
+      const res = await fetch(`/api/follow-ups/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Unable to update follow-up.");
+      window.dispatchEvent(new Event(WORKFLOW_CHANGED));
+      await loadFollowUps();
+      return true;
+    } catch (error) { setActionError(error instanceof Error ? error.message : "Unable to update follow-up."); return false; }
   };
-
-  const handleSnooze = async (id: string, snoozeMinutes: number) => {
-    await fetch(`/api/follow-ups/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "SNOOZE", snoozeMinutes }),
-    });
-    loadFollowUps();
-  };
+  const handleComplete = (id: string) => updateFollowUp(id, { action: "COMPLETE" });
+  const handleSnooze = (id: string, snoozeMinutes: number) => updateFollowUp(id, { action: "SNOOZE", snoozeMinutes });
 
   const openReschedule = (item: FollowUpRow) => {
     setRescheduleTarget(item);
@@ -191,20 +202,11 @@ export default function FollowUpsPage() {
   const handleReschedule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!rescheduleTarget) return;
-    await fetch(`/api/follow-ups/${rescheduleTarget.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "RESCHEDULE",
-        newDueAt,
-        reminderMinutesBefore: newReminderMins,
-      }),
-    });
-    setRescheduleTarget(null);
-    loadFollowUps();
+    const saved = await updateFollowUp(rescheduleTarget.id, { action: "RESCHEDULE", newDueAt, reminderMinutesBefore: newReminderMins });
+    if (saved) setRescheduleTarget(null);
   };
 
-  const visibleRows = followUps.filter(row => matchesSearch(search, row.title, row.notes, row.company.name, row.enquiry?.title, row.assignedTo.name, row.status, row.dueAt));
+  const visibleRows = followUps.filter(row => matchesSearch(search, row.title, row.notes, row.company.name, row.enquiry?.title, row.assignedTo.name, row.status, row.dueAt, followUpTypeLabel(row.type), followUpPurposeLabel(row.purpose, row.purposeOther), row.location));
 
   return (
     <div className="space-y-6">
@@ -269,7 +271,9 @@ export default function FollowUpsPage() {
 
       <SearchBox value={search} onChange={setSearch} label="Search follow-ups" placeholder="Title, company, enquiry or staff…" />
 
-      {loading ? (
+      {actionError && <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{actionError}</p>}
+      {loadError && <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{loadError} <button type="button" onClick={() => { void loadFollowUps(); }} className="font-semibold underline">Retry</button></p>}
+      {loadError ? null : loading ? (
         <div className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white" />
       ) : visibleRows.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-14 text-center">
@@ -282,7 +286,7 @@ export default function FollowUpsPage() {
         <div className="space-y-3">
           {visibleRows.map((item) => {
             const isOverdue =
-              item.status !== "COMPLETED" && new Date(item.dueAt).getTime() < nowMs;
+              ["PENDING", "SNOOZED"].includes(item.status) && new Date(item.dueAt).getTime() < nowMs;
             return (
               <div
                 key={item.id}
@@ -340,10 +344,16 @@ export default function FollowUpsPage() {
                       Reminder {item.reminderMinutesBefore}m before
                     </span>
                   </div>
+                  <p className="text-xs font-semibold text-indigo-700">{followUpTypeLabel(item.type)} · {followUpPurposeLabel(item.purpose, item.purposeOther)}</p>
+                  {item.location && <p className="break-all text-xs text-slate-600">Location / link: {item.location}</p>}
+                  {item.endsAt && <p className="text-xs text-slate-500">End: {formatInTimezone(item.endsAt)} IST</p>}
                   {item.notes && <p className="text-xs text-slate-500">{item.notes}</p>}
                 </div>
 
-                {canWrite && (item.canManage ?? canEditWork(user, item.assignedTo.id)) && item.status !== "COMPLETED" && (
+                {canWrite && (item.canManage ?? canEditWork(user, item.assignedTo.id)) && (
+                  <FollowUpEditButton item={item} onSaved={() => { void loadFollowUps(); }} />
+                )}
+                {canWrite && (item.canManage ?? canEditWork(user, item.assignedTo.id)) && ["PENDING", "SNOOZED"].includes(item.status) && (
                   <div className="flex flex-wrap items-center gap-2">
                     <FollowUpReassign item={item} onUpdated={() => { void loadFollowUps(); }} />
                     <button
@@ -368,6 +378,7 @@ export default function FollowUpsPage() {
                     >
                       +1 Day
                     </button>
+                    <button type="button" onClick={() => { if (window.confirm("Cancel this follow-up?")) void updateFollowUp(item.id, { action: "CANCEL" }); }} className="rounded-xl border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-700">Cancel follow-up</button>
                     <button
                       type="button"
                       onClick={() => openReschedule(item)}
@@ -402,6 +413,7 @@ export default function FollowUpsPage() {
               required
             />
           </div>
+          <FollowUpDetailsFields value={details} onChange={setDetails} />
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">Company *</label>

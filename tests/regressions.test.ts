@@ -1,9 +1,10 @@
+import { APPOINTMENT_TYPES, appointmentTypeLabel } from "../src/lib/appointment-types";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { afterEach, mock, test } from "node:test";
 import { Prisma } from "@prisma/client";
 import { parseIstDateTime, toIstDateTimeInput } from "../src/lib/timezone";
-import { appointmentSchema, importCommitSchema, normalizePhone, quotationSchema } from "../src/lib/validators";
+import { appointmentPatchSchema, appointmentSchema, importCommitSchema, normalizePhone, quotationSchema } from "../src/lib/validators";
 import { ApiError, handleApiError } from "../src/lib/api-helpers";
 import { validateCompanyLinks } from "../src/lib/record-links";
 import { createRecordReference } from "../src/lib/record-reference";
@@ -192,4 +193,15 @@ test("stale Prisma workflow clients return a specific restart instruction", asyn
   // A programming error unrelated to the generated workflow fields must not
   // be mislabeled as a client setup problem.
   assert.equal(handleApiError(new Prisma.PrismaClientValidationError("Unknown argument `unrelatedField`.", { clientVersion: "6" })).status, 500);
+});
+
+test("appointment types accept Call, In person, Zoom and VR for creation and edits", () => {
+  for (const option of APPOINTMENT_TYPES) {
+    const input = { title: "Client appointment", companyId: "company", startsAt: "2026-12-10T10:00", endsAt: "2026-12-10T11:00", type: option.value };
+    assert(appointmentSchema.safeParse(input).success);
+    assert(appointmentPatchSchema.safeParse({ type: option.value }).success);
+    assert.equal(appointmentTypeLabel(option.value), option.label);
+  }
+  assert.equal(appointmentSchema.shape.type.parse(undefined), "MEETING", "Legacy in-person appointments keep their stored value");
+  assert.equal(appointmentPatchSchema.safeParse({ type: "INVALID" }).success, false);
 });

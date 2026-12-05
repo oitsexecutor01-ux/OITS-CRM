@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS "PersonalNote" (
+  "id" TEXT PRIMARY KEY,
+  "ownerId" TEXT NOT NULL REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "title" TEXT NOT NULL DEFAULT '',
+  "content" TEXT NOT NULL DEFAULT '',
+  "color" TEXT NOT NULL DEFAULT 'DEFAULT',
+  "isPinned" BOOLEAN NOT NULL DEFAULT false,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS "PersonalNote_ownerId_isPinned_updatedAt_idx" ON "PersonalNote"("ownerId", "isPinned", "updatedAt");

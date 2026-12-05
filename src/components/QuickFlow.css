@@ -1,0 +1,41 @@
+/* Explicit component states cover translucent surfaces as well as solid ones. */
+html[data-theme="dark"] .quick-flow-pipeline {
+  background-color: #0f172a;
+  border-color: #334155;
+}
+
+html[data-theme="dark"] .quick-flow-panel {
+  background-color: #151e2f;
+  border-color: #334155;
+}
+
+html[data-theme="dark"] .quick-flow-step {
+  color: #cbd5e1;
+}
+
+html[data-theme="dark"] .quick-flow-step:hover {
+  background-color: #202c40;
+}
+
+html[data-theme="dark"] .quick-flow-step[data-active="true"] {
+  background-color: #292d50;
+  border-color: #6268b9;
+  color: #e0e7ff;
+}
+
+html[data-theme="dark"] .quick-flow-title {
+  color: #cbd5e1;
+}
+
+html[data-theme="dark"] .quick-flow-hint {
+  color: #94a3b8;
+}
+
+html[data-theme="dark"] .quick-flow-step[data-active="true"] .quick-flow-title {
+  color: #e0e7ff;
+}
+
+html[data-theme="dark"] .quick-flow-step[data-active="true"] .quick-flow-hint,
+html[data-theme="dark"] .quick-flow-current {
+  color: #c7d2fe;
+}

@@ -1,0 +1,22 @@
+.note {
+  --surface: #fff;
+  --edge: #dbe2ea;
+  --ink: #172033;
+  --muted: #64748b;
+  background: var(--surface);
+  border-color: var(--edge);
+  color: var(--ink);
+}
+.note[data-color="YELLOW"] { --surface: #fff7d6; --edge: #ebdba1; }
+.note[data-color="GREEN"] { --surface: #e6f4e9; --edge: #b9d8c1; }
+.note[data-color="BLUE"] { --surface: #e7f1fc; --edge: #b8d2ed; }
+.note[data-color="PURPLE"] { --surface: #f0e9fa; --edge: #d2bce8; }
+.note[data-color="PINK"] { --surface: #fce9ee; --edge: #e9bdcb; }
+.muted { color: var(--muted); }
+.swatch { background: var(--surface); border-color: var(--edge); }
+:global(html[data-theme="dark"]) .note { --surface: #151e2f; --edge: #334155; --ink: #e2e8f0; --muted: #afbdd0; }
+:global(html[data-theme="dark"]) .note[data-color="YELLOW"] { --surface: #3b3321; --edge: #6b5b32; }
+:global(html[data-theme="dark"]) .note[data-color="GREEN"] { --surface: #20392c; --edge: #3e6650; }
+:global(html[data-theme="dark"]) .note[data-color="BLUE"] { --surface: #20354d; --edge: #3b5b7b; }
+:global(html[data-theme="dark"]) .note[data-color="PURPLE"] { --surface: #352a46; --edge: #604a7c; }
+:global(html[data-theme="dark"]) .note[data-color="PINK"] { --surface: #412b36; --edge: #765063; }

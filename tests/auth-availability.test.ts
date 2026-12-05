@@ -71,3 +71,39 @@ test("Data reports missing tables/columns as setup pending and recovers after th
   assert.equal(recovered.status, 200);
   assert.deepEqual(await recovered.json(), { records: [] });
 });
+
+test("folder APIs report stale Prisma clients and missing schema, then recover", async t => {
+  const { GET, POST } = await import("../src/app/api/data/folders/route");
+  const { dataFolders } = await import("../src/lib/data-folders");
+  assert.throws(() => dataFolders({} as Parameters<typeof dataFolders>[0]), /CRM server restart/);
+  const token = await signSessionToken({ sub: "folder-owner", name: "Owner", email: "owner@example.invalid", role: "SALES_STAFF" });
+  const originalUser = prisma.user.findUnique;
+  const originalFind = prisma.dataFolder.findMany;
+  const originalCreate = prisma.dataFolder.create;
+  const originalLog = console.error;
+  t.after(() => {
+    prisma.user.findUnique = originalUser;
+    prisma.dataFolder.findMany = originalFind;
+    prisma.dataFolder.create = originalCreate;
+    console.error = originalLog;
+  });
+  console.error = () => {};
+  Reflect.set(prisma.user, "findUnique", async () => ({ id: "folder-owner", role: "SALES_STAFF", isActive: true }));
+  const call = (handler: (request: Request) => Promise<Response>, method = "GET") => workAsyncStorage.run({ route: "/api/data/folders" }, () =>
+    workUnitAsyncStorage.run({ type: "request", phase: "render", cookies: { get: (name: string) => name === SESSION_COOKIE_NAME ? { value: token } : undefined } },
+      () => handler(new Request("http://localhost/api/data/folders?own=true", { method, ...(method === "POST" ? { body: JSON.stringify({ name: "New folder" }) } : {}) }))));
+  for (const code of ["P2021", "P2022"]) {
+    const missing = async () => { throw new Prisma.PrismaClientKnownRequestError("Internal schema details", { code, clientVersion: "6.19.3" }); };
+    Reflect.set(prisma.dataFolder, "findMany", missing);
+    Reflect.set(prisma.dataFolder, "create", missing);
+    for (const [handler, method] of [[GET, "GET"], [POST, "POST"]] as const) {
+      const response = await call(handler, method);
+      assert.equal(response.status, 503);
+      assert.equal((await response.json()).code, "SCHEMA_UPDATE_REQUIRED");
+    }
+  }
+  Reflect.set(prisma.dataFolder, "findMany", async () => []);
+  const response = await call(GET);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { folders: [] });
+});

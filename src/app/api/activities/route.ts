@@ -54,11 +54,11 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const parsed = activitySchema.parse(body);
-    await assertLinkedWork(prisma, user, parsed);
 
     const occurredAt = parsed.occurredAt ? new Date(parsed.occurredAt) : new Date();
 
     const activity = await prisma.$transaction(async (tx) => {
+      await assertLinkedWork(tx, user, parsed);
       const created = await tx.activity.create({
         data: {
           type: parsed.type,

@@ -1,0 +1,55 @@
+import { NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth";
+import { ApiError, handleApiError } from "@/lib/api-helpers";
+import { personalNotes } from "@/lib/personal-notes-server";
+import { personalNoteSchema, personalNotePatchSchema, personalNoteDeleteSchema } from "@/lib/personal-notes";
+import { prisma } from "@/lib/prisma";
+
+type Context = { params: Promise<{ id: string }> };
+const privateHeaders = { "Cache-Control": "private, no-store" };
+
+export async function GET(_request: Request, { params }: Context) {
+  const { user, errorResponse } = await requireAuth();
+  if (errorResponse) return errorResponse;
+  try {
+    const { id } = await params;
+    const note = await personalNotes().findFirst({ where: { id, ownerId: user.id }, omit: { ownerId: true } });
+    if (!note) throw new ApiError("Note not found.", 404);
+    return NextResponse.json({ note }, { headers: privateHeaders });
+  } catch (error) { return handleApiError(error); }
+}
+
+export async function PATCH(request: Request, { params }: Context) {
+  const { user, errorResponse } = await requireAuth();
+  if (errorResponse) return errorResponse;
+  try {
+    const { id } = await params;
+    const { updatedAt, ...changes } = personalNotePatchSchema.parse(await request.json());
+    const note = await prisma.$transaction(async tx => {
+      const model = personalNotes(tx);
+      const existing = await model.findFirst({ where: { id, ownerId: user.id } });
+      if (!existing) throw new ApiError("Note not found.", 404);
+      const data = personalNoteSchema.parse({ title: existing.title, content: existing.content, color: existing.color, isPinned: existing.isPinned, ...changes });
+      const changed = await model.updateMany({ where: { id, ownerId: user.id, updatedAt: new Date(updatedAt) }, data });
+      if (!changed.count) throw new ApiError("This note changed in another window. Reopen the latest note before saving again.", 409);
+      return model.findFirst({ where: { id, ownerId: user.id }, omit: { ownerId: true } });
+    }, { maxWait: 10000, timeout: 30000 });
+    return NextResponse.json({ note }, { headers: privateHeaders });
+  } catch (error) { return handleApiError(error); }
+}
+
+export async function DELETE(request: Request, { params }: Context) {
+  const { user, errorResponse } = await requireAuth();
+  if (errorResponse) return errorResponse;
+  try {
+    const { id } = await params;
+    const { updatedAt } = personalNoteDeleteSchema.parse(await request.json());
+    const model = personalNotes();
+    const deleted = await model.deleteMany({ where: { id, ownerId: user.id, updatedAt: new Date(updatedAt) } });
+    if (!deleted.count) {
+      if (!await model.findFirst({ where: { id, ownerId: user.id }, select: { id: true } })) throw new ApiError("Note not found.", 404);
+      throw new ApiError("This note changed in another window. Reopen the latest note before deleting it.", 409);
+    }
+    return NextResponse.json({ deleted: true }, { headers: privateHeaders });
+  } catch (error) { return handleApiError(error); }
+}

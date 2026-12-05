@@ -10,6 +10,7 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
+      icon: "/pwa/oits-crm-192.png",
       tag: data.reminderId || "oits-crm-reminder",
       data: { url: data.url || "/reminders" },
       requireInteraction: true,

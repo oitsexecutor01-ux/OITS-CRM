@@ -19,24 +19,21 @@ export async function PATCH(request: Request, context: { params: Promise<{ kind:
   if (errorResponse) return errorResponse;
   try {
     const { id, kind: value } = await context.params;
-    const kind = z.enum(["followUp", "appointment"]).parse(value);
-    if (!hasPermission(user.role, kind === "followUp" ? "followups:write" : "appointments:write")) throw new ApiError("You cannot update this work.", 403);
+    z.literal("followUp").parse(value);
+    if (!hasPermission(user.role, "followups:write")) throw new ApiError("You cannot update this work.", 403);
     const input = schema.parse(await request.json());
-    if (kind === "followUp" && input.action === "CANCEL") throw new ApiError("Follow-ups can be completed or rescheduled.");
     await prisma.$transaction(async tx => {
       const scope = await crmReadScopes(user, tx);
-      const record = kind === "followUp"
-        ? await tx.followUp.findFirst({ where: { id, AND: [scope.followUp] } })
-        : await tx.appointment.findFirst({ where: { id, AND: [scope.appointment] } });
+      const record = await tx.followUp.findFirst({ where: { id, AND: [scope.followUp] } });
       if (!record) throw new ApiError("Work record not found.", 404);
-      const currentOwner = "assignedToId" in record ? record.assignedToId : record.assignedStaffId;
+      const currentOwner = record.assignedToId;
       const members = await tx.user.findMany({ where: { archivedAt: null }, select: teamUserSelect });
       if (!canManageScheduledWork(user, currentOwner, members)) throw new ApiError("Only the assigned member and reporting superiors can update this work.", 403);
       if (record.updatedAt.toISOString() !== input.version) throw new ApiError("This record changed. Refresh the calendar and try again.", 409);
       if (!["PENDING", "SNOOZED", "SCHEDULED"].includes(record.status)) throw new ApiError("This work is already closed.", 409);
-      const previousTime = "dueAt" in record ? record.dueAt : record.startsAt;
+      const previousTime = record.dueAt;
       let time = previousTime;
-      let end = "endsAt" in record ? record.endsAt : null;
+      let end = record.endsAt;
       let owner = currentOwner;
       const closed = input.action === "COMPLETE" || input.action === "CANCEL";
       if (input.action === "REASSIGN") {
@@ -47,25 +44,23 @@ export async function PATCH(request: Request, context: { params: Promise<{ kind:
         if (!input.startsAt) throw new ApiError("Choose a date and time.");
         time = parseIstDateTime(input.startsAt);
         if (Number.isNaN(time.getTime())) throw new ApiError("Choose a valid date and time.");
-        if (kind === "appointment") {
-          end = input.endsAt ? parseIstDateTime(input.endsAt) : new Date(time.getTime() + (end!.getTime() - previousTime.getTime()));
+        if (end || input.endsAt) {
+          end = input.endsAt ? parseIstDateTime(input.endsAt) : new Date(time.getTime() + (end ? end.getTime() - previousTime.getTime() : 30 * 60000));
           if (Number.isNaN(end.getTime()) || end <= time) throw new ApiError("End time must be after start time.");
         }
       }
       const where = { id, updatedAt: record.updatedAt };
-      const status = input.action === "COMPLETE" ? "COMPLETED" : input.action === "CANCEL" ? "CANCELLED" : kind === "followUp" ? "PENDING" : "SCHEDULED";
-      const changed = kind === "followUp"
-        ? await tx.followUp.updateMany({ where, data: { assignedToId: owner, dueAt: time, status: status as "PENDING" | "COMPLETED", completedAt: closed ? new Date() : null, snoozedUntil: null } })
-        : await tx.appointment.updateMany({ where, data: { assignedStaffId: owner, startsAt: time, endsAt: end!, status: status as "SCHEDULED" | "COMPLETED" | "CANCELLED" } });
+      const status = input.action === "COMPLETE" ? "COMPLETED" : input.action === "CANCEL" ? "CANCELLED" : "PENDING";
+      const changed = await tx.followUp.updateMany({ where, data: { assignedToId: owner, dueAt: time, endsAt: end, status, completedAt: closed ? new Date() : null, snoozedUntil: null } });
       if (!changed.count) throw new ApiError("This record changed. Refresh and try again.", 409);
-      const reminderWhere = kind === "followUp" ? { followUpId: id } : { appointmentId: id };
+      const reminderWhere = { followUpId: id };
       if (closed) {
         await tx.reminder.updateMany({ where: reminderWhere, data: { status: "COMPLETED", completedAt: new Date() } });
       } else {
         const data = { userId: owner, remindAt: new Date(time.getTime() - record.reminderMinutesBefore * 60000), minutesBefore: record.reminderMinutesBefore,
           status: "PENDING" as const, deliveredAt: null, completedAt: null, snoozedUntil: null };
         const reminders = await tx.reminder.updateMany({ where: reminderWhere, data });
-        if (!reminders.count) await tx.reminder.create({ data: { ...data, ...reminderWhere, title: record.title, targetType: kind === "followUp" ? "FOLLOW_UP" : "APPOINTMENT" } });
+        if (!reminders.count) await tx.reminder.create({ data: { ...data, ...reminderWhere, title: record.title, targetType: "FOLLOW_UP" } });
       }
       await tx.activity.create({ data: {
         type: "NOTE", summary: `${input.action === "REASSIGN" ? `Reassigned from ${members.find(member => member.id === currentOwner)?.name || currentOwner} to ${members.find(member => member.id === owner)?.name || owner}` : input.action.toLowerCase()}: ${record.title}`,

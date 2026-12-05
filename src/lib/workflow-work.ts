@@ -52,5 +52,4 @@ export async function moveWorkflowWork(tx: Prisma.TransactionClient, from: Workf
   const where = { workflowStep: from, workflowRecordId: fromId };
   const data = { workflowStep: to, workflowRecordId: toId, ...(companyId ? { companyId } : {}), ...(to === "ENQUIRY" ? { enquiryId: toId } : {}) };
   await tx.followUp.updateMany({ where: { ...where, status: { in: ["PENDING", "SNOOZED"] } }, data });
-  await tx.appointment.updateMany({ where: { ...where, status: "SCHEDULED" }, data });
 }

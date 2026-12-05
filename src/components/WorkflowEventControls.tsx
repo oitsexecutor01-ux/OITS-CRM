@@ -35,12 +35,12 @@ export function WorkflowEventControls({ event, onUpdated }: { event: CalendarEve
     </div>}
     <div className="flex flex-wrap items-end gap-2">
       <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs">{event.kind === "followUp" ? "Due time (IST)" : "Start (IST)"}<input type="datetime-local" value={startsAt} onChange={e => setStartsAt(e.target.value)} disabled={saving} className={field} /></label>
-      {event.kind === "appointment" && <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs">End (IST)<input type="datetime-local" value={endsAt} onChange={e => setEndsAt(e.target.value)} disabled={saving} className={field} /></label>}
+      {event.kind === "followUp" && !!event.endsAt && <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs">End (IST)<input type="datetime-local" value={endsAt} onChange={e => setEndsAt(e.target.value)} disabled={saving} className={field} /></label>}
       <button disabled={saving || !startsAt} onClick={() => { void update("RESCHEDULE"); }} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold disabled:opacity-50">Reschedule</button>
     </div>
     <div className="flex gap-2">
       <button disabled={saving} onClick={() => { void update("COMPLETE"); }} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Complete</button>
-      {event.kind === "appointment" && <button disabled={saving} onClick={() => { void update("CANCEL"); }} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-600 disabled:opacity-50">Cancel appointment</button>}
+      {event.kind === "followUp" && <button disabled={saving} onClick={() => { void update("CANCEL"); }} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-600 disabled:opacity-50">Cancel follow-up</button>}
     </div>
     {error && <p role="alert" className="text-xs text-rose-600">{error}</p>}
   </div>;
