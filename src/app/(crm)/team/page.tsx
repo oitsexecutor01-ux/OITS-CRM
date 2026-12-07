@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
 
@@ -134,7 +135,7 @@ export default function TeamPage() {
   };
   return <div className="space-y-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-2xl font-bold text-slate-900">Team & Roles</h1>
+      <h1 className="text-2xl font-bold text-slate-900">Team & Roles<PageHelp page="team" /></h1>
       {roles.length > 0 && <button className={`${action} inline-flex items-center gap-2`} onClick={() => start()}><Plus size={16} /> Add Team Member</button>}
     </header>
     {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}

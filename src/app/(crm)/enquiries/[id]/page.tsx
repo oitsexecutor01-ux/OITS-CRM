@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import type { EnquiryStage } from "@prisma/client";
 import { FormScanner } from "@/components/FormScanner";
 import { savedSalesProfile } from "@/lib/sales-flow-client";
@@ -240,7 +241,7 @@ export default function EnquiryDetailPage() {
             Enquiry Pipeline
           </Link>
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-bold text-slate-900">{enquiry.title}</h1>
+            <h1 className="text-2xl font-bold text-slate-900">{enquiry.title}<PageHelp page="enquiry-detail" /></h1>
             <span
               className={`rounded-md border px-2.5 py-0.5 text-xs font-semibold ${
                 stageMeta?.color || ""

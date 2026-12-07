@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { prisma } from "../src/lib/prisma";
 import { signSessionToken, SESSION_COOKIE_NAME } from "../src/lib/auth";
 import { PATCH, DELETE } from "../src/app/api/data/[id]/route";
-import { dataRecordEditSchema, dataRecordStatusSchema } from "../src/lib/data-record-edit";
+import { dataRecordEditSchema, dataRecordStatusSchema, dataRecordRemarkSchema, dataRecordCallSchema } from "../src/lib/data-record-edit";
 import { savedSalesProfile } from "../src/lib/sales-flow-client";
 import type { OrgNode } from "../src/lib/organization";
 
@@ -19,6 +19,14 @@ test("Data edit schema rejects identity injection, invalid primary contacts and 
   for (const status of ["", "NEW", "hot", 1]) assert.equal(dataRecordStatusSchema.safeParse({ status }).success, false);
   assert.equal(dataRecordStatusSchema.safeParse({ status: "HOT", ownerId: "peer" }).success, false);
   assert(dataRecordEditSchema.safeParse(input).success);
+  assert(dataRecordRemarkSchema.safeParse({ remark: "" }).success);
+  assert.equal(dataRecordCallSchema.parse({ action: "LOG_CALL", phone: "+91 98765 43210" }).phone, "919876543210");
+  assert.equal(dataRecordCallSchema.safeParse({ action: "LOG_CALL", phone: "123" }).success, false);
+  assert.equal(dataRecordCallSchema.safeParse({ action: "LOG_CALL", phone: "9876543210", occurredAt: "2000-01-01" }).success, false);
+  assert.equal(dataRecordRemarkSchema.parse({ remark: "  Call: interested  " }).remark, "Call: interested");
+  for (const invalid of [{ remark: 42 }, { remark: "x".repeat(4001) }, { remark: "Reply", ownerId: "peer" }]) {
+    assert.equal(dataRecordRemarkSchema.safeParse(invalid).success, false);
+  }
   for (const patch of [{ ownerId: "peer" }, { folderId: "other" }, { companyId: "other" }, { leadId: "other" }, { service: "" }, { quotedAmount: -1 }, { primaryContactIndex: 1 }, { contacts: [{ name: "Test" }, { name: "Test" }] }]) {
     assert.equal(dataRecordEditSchema.safeParse({ ...input, ...patch }).success, false);
   }
@@ -33,7 +41,7 @@ test("Data row edits and deletion enforce reporting access and preserve original
   ];
   let actor = users[0], signedIn = true, removed = false, companyWrites = 0;
   const company = { id: "company", name: "Clinic", normalizedName: "sheet:exec:clinic", sheetOwnerId: "exec", latitude: 11.6, longitude: 78.1 };
-  let payload: Record<string, unknown> = { mode: "NEW_COMPANY", companyName: "Clinic", service: "General enquiry", importFileName: "directory.xlsx", source: "Bulk Data Import", importedAddress: { address: "Old address" }, primaryContactIndex: 0, contact: { name: "Old contact" } };
+  let payload: Record<string, unknown> = { mode: "NEW_COMPANY", companyName: "Clinic", service: "General enquiry", importFileName: "directory.xlsx", source: "Bulk Data Import", importedAddress: { address: "Old address" }, primaryContactIndex: 0, contact: { name: "Old contact", phone: "9876543210" } };
   const stub = (target: object, key: string, replacement: unknown) => {
     const original = Reflect.get(target, key); Reflect.set(target, key, replacement);
     t.after(() => Reflect.set(target, key, original));
@@ -49,6 +57,10 @@ test("Data row edits and deletion enforce reporting access and preserve original
     assert.equal(data.normalizedName, "sheet:exec:updated clinic");
     assert.equal("latitude" in data, false, "Existing GPS coordinates remain intact");
     return { ...company, ...data };
+  });
+  const calls: Record<string, unknown>[] = [];
+  stub(prisma.activity, "create", async ({ data }: { data: Record<string, unknown> }) => {
+    calls.push(data); return { id: `call-${calls.length}`, ...data };
   });
   stub(prisma.dataRecord, "update", async ({ data }: { data: { payload: Record<string, unknown> } }) => {
     assert.deepEqual(Object.keys(data), ["payload"], "Owner, folder and linked Lead remain unchanged");
@@ -68,9 +80,25 @@ test("Data row edits and deletion enforce reporting access and preserve original
     actor = viewer;
     assert.equal((await call(PATCH, "PATCH", input)).status, 404);
     assert.equal((await call(PATCH, "PATCH", { status: "HOT" })).status, 404);
+    assert.equal((await call(PATCH, "PATCH", { remark: "Peer edit" })).status, 404);
+    assert.equal((await call(PATCH, "PATCH", { action: "LOG_CALL", phone: "9876543210" })).status, 404);
     assert.equal((await call(DELETE, "DELETE", { confirm: true })).status, 404);
   }
   assert.equal(companyWrites, 0);
+  assert.equal(calls.length, 0);
+  actor = users[0];
+  const beforeCall = { ...payload };
+  const startedAt = Date.now();
+  assert.equal((await call(PATCH, "PATCH", { action: "LOG_CALL", phone: "9876543210" })).status, 200);
+  const lastCall = payload.lastCall as { occurredAt: string; staffId: string; phone: string };
+  assert.equal(lastCall.staffId, "exec");
+  assert.equal(lastCall.phone, "919876543210");
+  assert(Date.parse(lastCall.occurredAt) >= startedAt);
+  assert.equal(calls[0].type, "CALL");
+  assert.equal(calls[0].companyId, "company");
+  assert.deepEqual({ ...payload }, { ...beforeCall, lastCall }, "Call logging preserves profile, status and remark");
+  assert.equal((await call(PATCH, "PATCH", { action: "LOG_CALL", phone: "9123456789" })).status, 400);
+  assert.equal(calls.length, 1, "Unsaved numbers cannot generate call activities");
   for (const viewer of [users[0], users[1]]) {
     actor = viewer;
     const originalPayload = { ...payload };
@@ -79,7 +107,13 @@ test("Data row edits and deletion enforce reporting access and preserve original
       assert.equal((await call(PATCH, "PATCH", { status })).status, 200);
       assert.deepEqual(payload, { ...originalPayload, status }, "Status updates preserve all other record metadata");
     }
-    assert.equal(companyWrites, previousCompanyWrites, "Status changes do not edit the company");
+    for (const remark of ["Called: asked to send proposal", "WhatsApp: reply received", ""]) {
+      const before = { ...payload };
+      assert.equal((await call(PATCH, "PATCH", { remark })).status, 200);
+      assert.deepEqual(payload, { ...before, remark }, "Remark updates preserve status, profile and import metadata");
+    }
+    assert.equal((await call(PATCH, "PATCH", { remark: "x".repeat(4001) })).status, 400);
+    assert.equal(companyWrites, previousCompanyWrites, "Status and remark changes do not edit the company");
     assert.equal((await call(PATCH, "PATCH", { status: "INVALID" })).status, 400);
     assert.equal((await call(PATCH, "PATCH", input)).status, 200, "Owners and reporting superiors can edit");
     assert.equal(payload.status, "HOT", "Editing profile details preserves the selected status");
@@ -96,7 +130,11 @@ test("Data row edits and deletion enforce reporting access and preserve original
   assert.equal((await call(PATCH, "PATCH", input)).status, 403);
   assert.equal((await call(PATCH, "PATCH", { status: "HOT" })).status, 403);
   assert.equal((await call(DELETE, "DELETE", { confirm: true })).status, 403);
+  assert.equal((await call(PATCH, "PATCH", { remark: "Blocked" })).status, 403);
+  assert.equal((await call(PATCH, "PATCH", { action: "LOG_CALL", phone: "9876543210" })).status, 403);
   signedIn = false;
+  assert.equal((await call(PATCH, "PATCH", { action: "LOG_CALL", phone: "9876543210" })).status, 401);
+  assert.equal((await call(PATCH, "PATCH", { remark: "Blocked" })).status, 401);
   assert.equal((await call(PATCH, "PATCH", input)).status, 401);
   assert.equal((await call(PATCH, "PATCH", { status: "HOT" })).status, 401);
   assert.equal((await call(DELETE, "DELETE", { confirm: true })).status, 401);

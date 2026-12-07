@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
 
@@ -227,7 +228,7 @@ export default function ClientDetailPage() {
             All Clients
           </Link>
           <div className="mt-1 flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-bold text-slate-900">{client.company.name}</h1>
+            <h1 className="text-2xl font-bold text-slate-900">{client.company.name}<PageHelp page="client-detail" /></h1>
             <span className="rounded-full bg-emerald-50 border border-emerald-200 px-3 py-0.5 text-xs font-semibold text-emerald-700">
               {client.clientCode}
             </span>

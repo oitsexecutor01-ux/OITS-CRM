@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import { DataFolders } from "@/components/DataFolders";
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -8,7 +9,7 @@ import { Download, FileSpreadsheet, Upload } from "lucide-react";
 import { useAuth } from "@/components/AppShell";
 import { hasPermission } from "@/lib/rbac";
 import {
-  BULK_BATCH_SIZE, BULK_FIELDS, BULK_MAX_BYTES, BULK_MAX_ROWS, bulkResultsCsv,
+  BULK_BATCH_SIZE, BULK_FIELDS, BULK_MAX_BYTES, BULK_MAX_ROWS, BULK_FILE_ACCEPT, bulkResultsCsv, validateBulkFile,
   type BulkField, type BulkPreviewRow, type BulkResult, type BulkRow,
 } from "@/lib/bulk-data-import";
 
@@ -67,11 +68,9 @@ function BulkDataImportPageContent() {
     busyRef.current = true; setBusy(true); setError("");
     try {
       if (!folderId) throw new Error("Choose a folder before uploading a file.");
-      if (!/\.(xlsx|xls|csv)$/i.test(selected.name) || selected.size > BULK_MAX_BYTES) throw new Error("Choose an Excel or CSV file up to 5 MB.");
-      const form = new FormData(); form.append("file", selected);
-      if (sheetName) form.append("sheetName", sheetName);
-      if (headerRow) form.append("headerRow", String(headerRow));
-      const data: ParsedFile = await fetch("/api/data/bulk-import/parse", { method: "POST", body: form }).then(responseJson);
+      validateBulkFile(selected);
+      const { parseBulkFileBytes } = await import("@/lib/bulk-file-parser");
+      const data: ParsedFile = parseBulkFileBytes(await selected.arrayBuffer(), selected.name, sheetName, headerRow);
       setReuseExisting(false); setFile(selected); setParsed(data); setMapping(data.suggestedMapping); setPreview([]); setResults([]);
       setSearch(""); setFilter("all"); setPage(1); setProgress(0); setStep(2);
     } catch (error) { setError(error instanceof Error ? error.message : "Unable to read this file."); }
@@ -151,7 +150,7 @@ function BulkDataImportPageContent() {
 
   return <div className="space-y-6">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h1 className="text-2xl font-bold text-slate-900">Bulk Data Import</h1>
+      <div><h1 className="text-2xl font-bold text-slate-900">Bulk Data Import<PageHelp page="bulk-import" /></h1>
         <p className="text-sm text-slate-500">Upload a local spreadsheet and save new records to Data. Review everything before importing.</p></div>
       <Link href={folderId ? `/data?folderId=${encodeURIComponent(folderId)}` : "/data"} className={secondaryClass} aria-disabled={importing} onClick={event => { if (importing) event.preventDefault(); }}>View Data</Link>
     </div>
@@ -164,9 +163,10 @@ function BulkDataImportPageContent() {
     {step === 1 && <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
       <FileSpreadsheet className="mx-auto h-12 w-12 text-indigo-500" />
       <h2 className="mt-3 text-lg font-semibold">Choose an Excel or CSV file</h2>
-      <p className="mt-2 text-sm text-slate-500">.xlsx, .xls or .csv · Up to 5 MB / {BULK_MAX_ROWS.toLocaleString()} data rows · First populated row contains column headings.</p>
+      <p className="mt-2 text-sm text-slate-500">.xlsx, .xls or .csv · Up to {BULK_MAX_BYTES / 1024 / 1024} MB / {BULK_MAX_ROWS.toLocaleString()} data rows · First populated row contains column headings.</p>
+      <p className="mt-2 text-sm text-slate-500">Google Sheets: choose Share &amp; export → Save as → Excel (.xlsx) or CSV (.csv).</p>
       <label className={`mt-5 inline-flex cursor-pointer items-center gap-2 ${buttonClass}`}><Upload className="h-4 w-4" />{busy ? "Reading file…" : "Choose local file"}
-        <input aria-label="Upload Excel or CSV" type="file" accept=".xlsx,.xls,.csv" disabled={busy || !folderId} className="sr-only" onChange={event => { const selected = event.target.files?.[0]; if (selected) void parseFile(selected); event.target.value = ""; }} />
+        <input aria-label="Upload Excel or CSV" type="file" accept={BULK_FILE_ACCEPT} disabled={busy || !folderId} className="sr-only" onChange={event => { const selected = event.target.files?.[0]; if (selected) void parseFile(selected); event.target.value = ""; }} />
       </label>
       <p className="mt-5 text-sm text-slate-500">For connected Google Sheets, continue using <Link href="/sheet-categories" className="font-semibold text-indigo-600 underline">My Sheets</Link>.</p>
     </section>}

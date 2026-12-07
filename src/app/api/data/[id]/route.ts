@@ -5,9 +5,9 @@ import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { crmReadScopes } from "@/lib/org-access";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
-import { dataRecordEditSchema, dataRecordStatusSchema } from "@/lib/data-record-edit";
-import { normalizeCompanyName } from "@/lib/validators";
-import { primaryProfileContact, saveProfileContacts } from "@/lib/profile-contact";
+import { dataRecordEditSchema, dataRecordStatusSchema, dataRecordRemarkSchema, dataRecordCallSchema } from "@/lib/data-record-edit";
+import { normalizeCompanyName, normalizePhone } from "@/lib/validators";
+import { primaryProfileContact, saveProfileContacts, profileContacts } from "@/lib/profile-contact";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -16,15 +16,34 @@ export async function PATCH(request: Request, { params }: Context) {
   if (errorResponse) return errorResponse;
   try {
     const { id } = await params;
-    const input = z.union([dataRecordStatusSchema, dataRecordEditSchema]).parse(await request.json());
+    const input = z.union([dataRecordStatusSchema, dataRecordRemarkSchema, dataRecordCallSchema, dataRecordEditSchema]).parse(await request.json());
     const record = await prisma.$transaction(async tx => {
       const scope = await crmReadScopes(user, tx);
       const existing = await tx.dataRecord.findFirst({ where: { id, ownerId: scope.ownerIds, company: scope.sheetCompany }, include: { company: true } });
       if (!existing) throw new ApiError("Data record not found.", 404);
       const previous = existing.payload && typeof existing.payload === "object" && !Array.isArray(existing.payload) ? existing.payload : {};
+      if ("action" in input) {
+        const people = profileContacts(previous);
+        const person = people.find(contact => normalizePhone(contact.phone || contact.whatsappNumber) === input.phone);
+        if (!person) throw new ApiError("This phone number is no longer saved on this Data record. Refresh and try again.");
+        const occurredAt = new Date();
+        const activity = await tx.activity.create({ data: {
+          type: "CALL", companyId: existing.companyId, staffId: user.id, occurredAt,
+          summary: `Dialer requested for ${person.name || existing.company.name} (+${input.phone}). Call result pending.`,
+        } });
+        const lastCall = { activityId: activity.id, occurredAt: occurredAt.toISOString(), phone: input.phone, contactName: person.name, staffId: user.id, staffName: user.name };
+        return tx.dataRecord.update({ where: { id }, data: {
+          payload: { ...previous, lastCall } as Prisma.InputJsonObject,
+        } });
+      }
       if ("status" in input) {
         return tx.dataRecord.update({ where: { id }, data: {
           payload: { ...previous, status: input.status } as Prisma.InputJsonObject,
+        } });
+      }
+      if ("remark" in input) {
+        return tx.dataRecord.update({ where: { id }, data: {
+          payload: { ...previous, remark: input.remark } as Prisma.InputJsonObject,
         } });
       }
       const companyKey = normalizeCompanyName(input.companyName);

@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import { CampaignActions } from "./CampaignActions";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -36,7 +37,7 @@ export function CampaignDetail({ id }: { id: string }) {
   return <div className="space-y-6">
     <Link href="/campaigns" className="text-sm font-semibold text-indigo-600">← Campaigns</Link>
     <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3"><h1 className="break-words text-2xl font-bold text-slate-900">{campaign.name}</h1><span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">{campaign.status.replaceAll("_", " ")}</span></div>
+      <div className="flex flex-wrap items-start justify-between gap-3"><h1 className="break-words text-2xl font-bold text-slate-900">{campaign.name}<PageHelp page="campaign-detail" /></h1><span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">{campaign.status.replaceAll("_", " ")}</span></div>
       <p className="text-sm text-slate-600">{campaign.date.slice(0, 10).split("-").reverse().join("/")} · {campaign.channel.replaceAll("_", " ")} · Created by {campaign.owner.name}</p>
       {campaign.notes && <p className="whitespace-pre-wrap text-sm text-slate-600">{campaign.notes}</p>}
       <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm font-semibold text-indigo-700">{records.length} campaign Data records</p><CampaignActions campaign={campaign} onSaved={() => setRetry(value => value + 1)} onDeleted={() => router.push("/campaigns")} /></div>

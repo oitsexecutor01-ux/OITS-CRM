@@ -1,8 +1,17 @@
 import { z } from "zod";
-import { companySchema, createClientSchema } from "./validators";
+import { companySchema, createClientSchema, normalizePhone } from "./validators";
 
 export const dataRecordStatusSchema = z.object({
   status: z.enum(["HOT", "WARM", "COLD"]).nullable(),
+}).strict();
+
+export const dataRecordCallSchema = z.object({
+  action: z.literal("LOG_CALL"),
+  phone: z.string().trim().max(40).transform(normalizePhone).refine(value => /^[1-9]\d{6,14}$/.test(value), "Choose a valid phone number."),
+}).strict();
+
+export const dataRecordRemarkSchema = z.object({
+  remark: z.string().trim().max(4000, "Remark must be 4,000 characters or fewer."),
 }).strict();
 
 export const dataRecordEditSchema = z.object({

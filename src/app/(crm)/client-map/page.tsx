@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { MapPinned, Search, RefreshCw } from "lucide-react";
@@ -110,7 +111,7 @@ export default function ClientMapPage() {
   if (user?.role !== "FOUNDER_ADMIN") return <p className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">Client Map is available to administrators.</p>;
 
   return <div className="space-y-5">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><MapPinned className="h-6 w-6 text-indigo-600" />Client Map</h1><p className="mt-1 text-sm text-slate-500">Client and company locations saved by your team and administrators.</p></div><div className="flex gap-2"><Link href="/clients" className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">Add Client</Link><button type="button" disabled={loading} onClick={() => void load()} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm disabled:opacity-50"><RefreshCw className="h-4 w-4" />Refresh</button></div></div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><MapPinned className="h-6 w-6 text-indigo-600" />Client Map<PageHelp page="client-map" /></h1><p className="mt-1 text-sm text-slate-500">Client and company locations saved by your team and administrators.</p></div><div className="flex gap-2"><Link href="/clients" className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">Add Client</Link><button type="button" disabled={loading} onClick={() => void load()} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm disabled:opacity-50"><RefreshCw className="h-4 w-4" />Refresh</button></div></div>
     <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4">
       <form onSubmit={searchPlaces} className="space-y-3 border-b border-slate-100 pb-4">
         <label htmlFor="map-place-query" className="block text-sm font-semibold text-slate-900">Search another location</label>

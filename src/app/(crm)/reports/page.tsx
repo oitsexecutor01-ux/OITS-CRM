@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
 
@@ -141,7 +142,7 @@ export default function ReportsPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Management Reports & Receipts</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Management Reports & Receipts<PageHelp page="reports" /></h1>
           <p className="text-sm text-slate-500">
             Monthly sales performance, team assignments, quotation summaries, and payment receipts.
           </p>

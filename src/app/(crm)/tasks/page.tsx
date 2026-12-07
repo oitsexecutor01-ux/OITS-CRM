@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ClipboardList, Search } from "lucide-react";
 import { DartAssignButton } from "@/components/DartAssignButton";
@@ -92,7 +93,7 @@ export default function TasksPage() {
   const field = (key: keyof typeof form, value: string) => setForm((previous) => ({ ...previous, [key]: value }));
   const canAssign = !!user && creatableRoles(user).length > 0;
   return <div className="space-y-6">
-    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><ClipboardList className="h-6 w-6 text-indigo-600" />Staff Tasks</h1><p className="mt-1 text-sm text-slate-500">View your work and track progress in your reporting team.</p></div>
+    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><ClipboardList className="h-6 w-6 text-indigo-600" />Staff Tasks<PageHelp page="tasks" /></h1><p className="mt-1 text-sm text-slate-500">View your work and track progress in your reporting team.</p></div>
       {canAssign && <DartAssignButton type="button" disabled={loading || !!error || saving} onClick={() => { setForm(emptyForm); setFormError(""); setAssignedTaskId(null); setOpen(true); }} />}
     </div>
     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs"><div className="flex flex-wrap items-end gap-3">

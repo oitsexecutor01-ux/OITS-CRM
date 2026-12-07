@@ -1,4 +1,5 @@
 "use client";
+import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Save, Layers } from "lucide-react";
 import { useAuth } from "@/components/AppShell";
@@ -47,7 +48,7 @@ export default function ServicesPage() {
   if (authLoading) return <p className="text-sm text-slate-500">Loading account…</p>;
   if (!allowed) return <p role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-800">Only Founder, CEO, Director, GM and HR can manage categories and services.</p>;
   return <form onSubmit={save} className="space-y-5">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><Layers />Categories &amp; Services</h1><p className="mt-1 text-sm text-slate-500">Manage the shared service options used by every team. Hide old options to keep existing records intact.</p></div><div className="flex flex-wrap gap-2"><button type="button" disabled={loading || saving || !version} onClick={() => { if (!dirty || confirm("Discard your unsaved changes and reload?")) void load(); }} className="rounded-xl border bg-white px-4 py-2 text-sm disabled:opacity-50">Reload</button><button disabled={loading || saving || !version || !dirty} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"><Save size={16} />{saving ? "Saving…" : "Save changes"}</button></div></div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><Layers />Categories &amp; Services<PageHelp page="services" /></h1><p className="mt-1 text-sm text-slate-500">Manage the shared service options used by every team. Hide old options to keep existing records intact.</p></div><div className="flex flex-wrap gap-2"><button type="button" disabled={loading || saving || !version} onClick={() => { if (!dirty || confirm("Discard your unsaved changes and reload?")) void load(); }} className="rounded-xl border bg-white px-4 py-2 text-sm disabled:opacity-50">Reload</button><button disabled={loading || saving || !version || !dirty} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"><Save size={16} />{saving ? "Saving…" : "Save changes"}</button></div></div>
     {error && <div role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}{!version && <button type="button" onClick={() => void load()} className="ml-2 underline">Retry</button>}</div>}
     {notice && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
     {loading ? <p>Loading catalogue…</p> : <>

@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, Plus, Pencil, Search } from "lucide-react";
 import { Modal } from "@/components/Modal";
@@ -105,7 +106,7 @@ export default function DailyLogsPage() {
 
   return <div className="space-y-6">
     <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-      <div><h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><BookOpen className="h-6 w-6 text-indigo-600" />Daily Logs</h1><p className="mt-1 text-sm text-slate-500">View your own entries and the team logs available to your role.</p></div>
+      <div><h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><BookOpen className="h-6 w-6 text-indigo-600" />Daily Logs<PageHelp page="daily-logs" /></h1><p className="mt-1 text-sm text-slate-500">View your own entries and the team logs available to your role.</p></div>
       <button type="button" onClick={() => start()} disabled={!user} className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-40"><Plus className="h-4 w-4" />Add Daily Log</button>
     </div>
     {notice && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}

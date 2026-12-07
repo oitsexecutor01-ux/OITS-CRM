@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Plus, Search, Phone, Mail, MessageSquare, Users, Pencil, Trash2 } from "lucide-react";
@@ -166,7 +167,7 @@ export default function ContactsPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Contacts</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Contacts<PageHelp page="contacts" /></h1>
           <p className="text-sm text-slate-500">
             Directory of decision-makers across companies with channel preference and consent.
           </p>

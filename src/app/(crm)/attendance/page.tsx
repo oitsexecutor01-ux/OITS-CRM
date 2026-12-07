@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
 
@@ -137,7 +138,7 @@ export default function AttendancePage() {
 
   const visibleRecords = (data?.records || []).filter(record => matchesSearch(search, record.user?.name, record.workDate, time(record.checkInAt), record.checkOutAt ? time(record.checkOutAt) : record.workDate < (data?.today || "") ? "Missing checkout" : "Checked in"));
   return <div className="space-y-6">
-    <div><h1 className="text-2xl font-bold text-slate-900">Staff Attendance</h1><p className="mt-1 text-sm text-slate-500">Check in and out with your current location. All times are in India Standard Time.</p></div>
+    <div><h1 className="text-2xl font-bold text-slate-900">Staff Attendance<PageHelp page="attendance" /></h1><p className="mt-1 text-sm text-slate-500">Check in and out with your current location. All times are in India Standard Time.</p></div>
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div><h2 className="flex items-center gap-2 font-semibold text-slate-900"><Clock3 className="h-5 w-5 text-indigo-600" />My attendance today</h2>

@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import { CampaignActions } from "@/components/CampaignActions";
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -28,7 +29,7 @@ export default function CampaignsPage() {
   }, [retry]);
   const filtered = campaigns.filter(campaign => [campaign.name, campaign.notes, campaign.channel, campaign.status, campaign.owner.name, campaign.date.slice(0, 10)].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
   return <div className="space-y-6">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold text-slate-900">Campaigns</h1><p className="text-sm text-slate-500">Plan outreach using the Data records saved to each campaign.</p></div><Link href="/data" className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">Create from Data →</Link></div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold text-slate-900">Campaigns<PageHelp page="campaigns" /></h1><p className="text-sm text-slate-500">Plan outreach using the Data records saved to each campaign.</p></div><Link href="/data" className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">Create from Data →</Link></div>
     <input type="search" aria-label="Search campaigns" placeholder="Search campaign, date, channel, status or owner…" value={search} onChange={event => setSearch(event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm" />
     {error ? <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{error} <button type="button" onClick={() => setRetry(value => value + 1)} className="font-semibold underline">Retry</button></p> : loading ? <p className="text-sm text-slate-500">Loading campaigns…</p> : <>
       <p className="text-sm text-slate-500">{filtered.length} campaigns</p>

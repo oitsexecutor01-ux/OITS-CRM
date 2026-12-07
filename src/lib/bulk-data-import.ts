@@ -3,7 +3,26 @@ import { companySchema, createClientSchema, normalizeCompanyName, normalizePhone
 
 export const BULK_MAX_ROWS = 10000;
 export const BULK_BATCH_SIZE = 100;
-export const BULK_MAX_BYTES = 5 * 1024 * 1024;
+export const BULK_MAX_BYTES = 20 * 1024 * 1024;
+export const BULK_FILE_ACCEPT = ".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv";
+const spreadsheetTypes = new Set([
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel", "text/csv", "application/csv",
+]);
+
+export function validateBulkFile(file: Pick<File, "name" | "size" | "type">) {
+  // Android document providers can supply a display name without an extension.
+  const name = file.name.trim();
+  const hasExtension = /\.[^.]+$/.test(name);
+  if (!/\.(xlsx|xls|csv)$/i.test(name) && (hasExtension || !spreadsheetTypes.has(file.type.toLowerCase()))) {
+    throw new Error(`“${name}” is not an Excel or CSV file. Choose a .xlsx, .xls or .csv file.`);
+  }
+  if (!file.size) throw new Error(`“${name}” is empty. Choose a file containing spreadsheet data.`);
+  if (file.size > BULK_MAX_BYTES) {
+    throw new Error(`“${name}” is ${(file.size / 1024 / 1024).toFixed(1)} MB. The limit is ${BULK_MAX_BYTES / 1024 / 1024} MB. Split the file and try again.`);
+  }
+}
+
 export const BULK_FIELDS = [
   { key: "companyName", label: "Company Name", aliases: ["company", "business name", "organization", "organisation", "organization name", "organisation name", "business", "firm", "account name"] },
   { key: "contactName", label: "Contact Name", aliases: ["name", "contact person", "contact person name", "full name", "person name", "poc", "member name"] },

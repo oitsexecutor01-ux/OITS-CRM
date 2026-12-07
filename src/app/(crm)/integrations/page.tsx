@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import { SearchBox } from "@/components/SearchBox";
 
 import { useCallback, useEffect, useState } from "react";
@@ -83,7 +84,7 @@ export default function IntegrationsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">Integrations & Activity Logs</h1>
+        <h1 className="text-2xl font-bold text-slate-900">Integrations & Activity Logs<PageHelp page="integrations" /></h1>
         <p className="text-sm text-slate-500">
           Monitor WhatsApp Business API, AI Calling, and Oculix AI webhook health (credentials stored server-side).
         </p>

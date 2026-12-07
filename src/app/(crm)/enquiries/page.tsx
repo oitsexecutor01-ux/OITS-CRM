@@ -1,4 +1,5 @@
 "use client";
+import { PageHelp } from "@/components/PageHelp";
 import { ServicePicker } from "@/components/ServicePicker";
 import { DashboardCalendar } from "@/components/DashboardCalendar";
 import { WorkflowActions } from "@/components/WorkflowActions";
@@ -219,7 +220,7 @@ export default function EnquiriesPage() {
       {actionError && <p role="alert" className="text-sm text-rose-600">{actionError}</p>}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Enquiry Pipeline</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Enquiry Pipeline<PageHelp page="enquiries" /></h1>
           <p className="text-sm text-slate-500">
             New → Proposal Send → Qualified → Quotation → Negotiation → Won → Repeat.
           </p>

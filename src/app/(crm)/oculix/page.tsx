@@ -1,4 +1,5 @@
 "use client";
+import { PageHelp } from "@/components/PageHelp";
 import { ServicePicker } from "@/components/ServicePicker";
 
 import { SearchBox } from "@/components/SearchBox";
@@ -166,7 +167,7 @@ export default function OculixPendingPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Oculix AI Pending Records</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Oculix AI Pending Records<PageHelp page="oculix" /></h1>
           <p className="text-sm text-slate-500">
             Review incoming WhatsApp and AI Phone conversations before entering them into the CRM.
           </p>

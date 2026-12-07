@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
 
@@ -164,7 +165,7 @@ export default function RemindersPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Reminders & Background Worker</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Reminders & Background Worker<PageHelp page="reminders" /></h1>
           <p className="text-sm text-slate-500">
             Server-scheduled reminders (default 5 min before) with Test Alarm, Snooze, and .ics export.
           </p>

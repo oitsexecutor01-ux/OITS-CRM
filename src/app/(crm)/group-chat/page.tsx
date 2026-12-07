@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, MessageCircle, MessagesSquare, Search, Users, X } from "lucide-react";
 import { useAuth } from "@/components/AppShell";
@@ -48,7 +49,7 @@ export default function GroupChatPage() {
   function open(channel: string) { setChannel(channel); setShowMembers(false); }
 
   return <div className="space-y-4">
-    <div><h1 className="text-2xl font-bold text-slate-900">Group Chat</h1><p className="mt-1 text-sm text-slate-500">Your department conversations and personal messages.</p></div>
+    <div><h1 className="text-2xl font-bold text-slate-900">Group Chat<PageHelp page="group-chat" /></h1><p className="mt-1 text-sm text-slate-500">Your department conversations and personal messages.</p></div>
     {error && <div role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error} <button onClick={() => void load()} className="font-semibold underline">Retry</button></div>}
     <div className="flex h-[calc(100dvh-14rem)] min-h-[480px] overflow-hidden rounded-2xl border border-slate-200 bg-white">
       <aside aria-label="Chat list" className={`${channel ? "hidden md:flex" : "flex"} w-full shrink-0 flex-col border-r border-slate-200 md:w-72 xl:w-80`}>

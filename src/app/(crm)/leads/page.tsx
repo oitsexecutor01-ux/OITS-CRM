@@ -1,4 +1,5 @@
 "use client";
+import { PageHelp } from "@/components/PageHelp";
 import { ServicePicker } from "@/components/ServicePicker";
 import { DashboardCalendar } from "@/components/DashboardCalendar";
 import { WorkflowActions } from "@/components/WorkflowActions";
@@ -294,7 +295,7 @@ export default function LeadsPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Leads</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Leads<PageHelp page="leads" /></h1>
           <p className="text-sm text-slate-500">
             New → Proposal Send → Qualified → Quotation. Send a lead to the Enquiry Pipeline when ready.
           </p>

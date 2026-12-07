@@ -1,4 +1,5 @@
 "use client";
+import { PageHelp } from "@/components/PageHelp";
 import { BulkDataImportLink } from "@/components/BulkDataImportLink";
 
 import { SearchBox } from "@/components/SearchBox";
@@ -120,7 +121,7 @@ export default function SheetCategoriesPage() {
   }
   return <div className="space-y-6">
     <div className="flex items-start gap-3"><FileSpreadsheet className="mt-1 h-7 w-7 text-emerald-600" /><div>
-      <h1 className="text-2xl font-bold text-slate-900">Sheet Categories</h1>
+      <h1 className="text-2xl font-bold text-slate-900">Sheet Categories<PageHelp page="sheet-categories" /></h1>
       <p className="text-sm text-slate-500">Each Google Sheets tab becomes a category. New rows and edits sync every 5 minutes while the CRM server or sync worker is running.</p>
     </div></div>
     <BulkDataImportLink />

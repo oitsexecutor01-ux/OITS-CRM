@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LockKeyhole, Pin, PinOff, Plus, Search, StickyNote, Trash2, X } from "lucide-react";
 import { NOTE_COLORS, type PersonalNoteRow } from "@/lib/personal-notes";
@@ -47,7 +48,7 @@ export default function MyNotesPage() {
   const sections = [{ title: "Pinned", notes: matching.filter(note => note.isPinned) }, { title: "Notes", notes: matching.filter(note => !note.isPinned) }];
   return <div className="mx-auto max-w-6xl space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h1 className="text-2xl font-bold text-slate-900">My Notes</h1><p className="mt-1 flex items-center gap-1.5 text-xs text-slate-500"><LockKeyhole className="h-3.5 w-3.5" />Only you can see and manage these notes.</p></div>
+      <div><h1 className="text-2xl font-bold text-slate-900">My Notes<PageHelp page="notes" /></h1><p className="mt-1 flex items-center gap-1.5 text-xs text-slate-500"><LockKeyhole className="h-3.5 w-3.5" />Only you can see and manage these notes.</p></div>
       <span className="text-xs text-slate-500">{notes.length} personal notes</span>
     </div>
     <label className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3"><Search className="h-4 w-4 shrink-0 text-slate-400" /><input aria-label="Search personal notes" type="search" placeholder="Search your notes…" value={query} onChange={event => setQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent text-sm text-slate-700 outline-none" /></label>

@@ -1,0 +1,73 @@
+.not-found-numbers {
+  display: flex;
+  justify-content: center;
+  isolation: isolate;
+  gap: 4px;
+}
+
+.not-found-digit {
+  display: inline-block;
+  position: relative;
+  --float-delay: 0s;
+}
+
+.not-found-digit:nth-of-type(3) {
+  --float-delay: -1.4s;
+}
+
+.not-found-digit:nth-of-type(4) {
+  --float-delay: -2.8s;
+}
+
+.not-found-throw {
+  display: block;
+  position: relative;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  will-change: transform;
+}
+
+.not-found-throw[data-dragging] {
+  cursor: grabbing;
+  z-index: 3;
+}
+
+.not-found-throw:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+
+.not-found-throw[data-moved] .not-found-float {
+  animation: none;
+}
+
+.not-found-float {
+  display: block;
+  mask-image: linear-gradient(to bottom, #000 20%, transparent 80%);
+  animation: not-found-drift 3.6s ease-in-out infinite;
+  animation-delay: var(--float-delay);
+}
+
+@keyframes not-found-drift {
+  0%, 100% { transform: translateY(0) rotate(-1deg); }
+  50% { transform: translateY(-12px) rotate(1.5deg); }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .not-found-digit:hover {
+    z-index: 1;
+  }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .not-found-float { animation: none; }
+}

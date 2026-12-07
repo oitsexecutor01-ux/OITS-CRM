@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useState } from "react";
 import { LockKeyhole, Save, UserRound } from "lucide-react";
 import type { Department, OrgRole, UserRole } from "@prisma/client";
@@ -119,7 +120,7 @@ export default function ProfilePage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">My Profile</h1>
+        <h1 className="text-2xl font-bold text-slate-900">My Profile<PageHelp page="profile" /></h1>
         <p className="mt-1 text-sm text-slate-500">Your personal details and organization information.</p>
       </div>
 

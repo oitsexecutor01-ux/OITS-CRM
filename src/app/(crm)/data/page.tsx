@@ -1,4 +1,7 @@
 "use client";
+import { PageHelp } from "@/components/PageHelp";
+import { DataRecordCall, type DataLastCall } from "@/components/DataRecordCall";
+import { DataRecordRemark } from "@/components/DataRecordRemark";
 import { DataRecordActions } from "@/components/DataRecordActions";
 import { DataRecordStatus, type DataStatus } from "@/components/DataRecordStatus";
 import { CampaignForm } from "@/components/CampaignForm";
@@ -11,7 +14,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useRouter } from "next/navigation";
-import { Phone, MessageSquare, Mail, Trash2, Download, Megaphone, ChevronLeft, ChevronRight } from "lucide-react";
+import { MessageSquare, Mail, Trash2, Download, Megaphone, ChevronLeft, ChevronRight } from "lucide-react";
 import { ClientProfileForm } from "@/components/ClientProfileForm";
 import { useAuth } from "@/components/AppShell";
 import { hasPermission } from "@/lib/rbac";
@@ -25,6 +28,8 @@ interface DataRow {
   owner: { name: string }; company: { name: string; industry: string | null; city: string | null };
   payload: {
     status?: DataStatus;
+    remark?: string;
+    lastCall?: DataLastCall;
     service?: string; quotedAmount?: number | null; acceptedQuoteRef?: string | null; agreedScope?: string | null;
     contact?: ProfileContact | null;
     contacts?: ProfileContact[];
@@ -104,7 +109,7 @@ function DataPageContent() {
   return <div className="min-w-0 space-y-4 sm:space-y-6">
     {campaignRecords && <CampaignForm recordIds={campaignRecords} onClose={() => setCampaignRecords(null)} />}
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h1 className="text-2xl font-bold text-slate-900">Data</h1><p className="text-sm text-slate-500">Save company, service and location details, then send a record to Leads.</p></div>
+      <div><h1 className="text-2xl font-bold text-slate-900">Data<PageHelp page="data" /></h1><p className="text-sm text-slate-500">Save company, service and location details, then send a record to Leads.</p></div>
       <div className="grid w-full grid-cols-1 gap-2 min-[380px]:grid-cols-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center [&>a]:min-h-11 [&>a]:justify-center [&>button]:min-h-11 [&>button]:justify-center"><BulkDataImportLink folderId={folderId} />{user && hasPermission(user.role, "leads:write") && <div className="min-w-0 [&>button]:min-h-11 [&>button]:w-full [&>button]:justify-center"><ClientProfileForm destination="data" onSaved={() => { void load(); }} /></div>}</div>
     </div>
     <DataFolders value={folderId} onChange={setFolderId} disabled={deleting} refreshKey={folderRefresh} onDeleted={(ids, count) => {
@@ -143,7 +148,7 @@ function DataPageContent() {
         <table className="w-full min-w-[1150px] text-left text-sm">
           <caption className="sr-only">Data records matching the current search and folder filters</caption>
           <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-500">
-            <tr>{["#", "Company / Industry", "Contact person", "Phone / Email", "Service / Quote", "Status", "Owner / Date", "Actions"].map(label => <th key={label} scope="col" className="px-4 py-3">{label}</th>)}</tr>
+            <tr>{["#", "Company / Industry", "Contact person", "Phone / Email", "Service / Quote", "Status", "Remark", "Owner / Date", "Actions"].map(label => <th key={label} scope="col" className="px-4 py-3">{label}</th>)}</tr>
           </thead>
           <tbody className="divide-y divide-slate-200">{visibleRecords.map((record, rowIndex) => {
         const people = profileContacts(record.payload);
@@ -177,16 +182,13 @@ function DataPageContent() {
           {record.payload.agreedScope && <p className="whitespace-pre-wrap break-words text-xs text-slate-500">{record.payload.agreedScope}</p>}
         </td>
         <td className="px-4 py-4"><DataRecordStatus id={record.id} companyName={record.company.name} value={record.payload.status ?? null} canManage={record.canManage} onSaved={status => setRecords(current => current.map(row => row.id === record.id ? { ...row, payload: { ...row.payload, status } } : row))} /></td>
+        <td className="px-4 py-4"><DataRecordRemark id={record.id} companyName={record.company.name} value={record.payload.remark ?? ""} canManage={record.canManage} onSaved={remark => setRecords(current => current.map(row => row.id === record.id ? { ...row, payload: { ...row.payload, remark } } : row))} /></td>
         <td className="min-w-32 space-y-1 px-4 py-4 text-xs text-slate-500"><p>{record.owner.name}</p><p className="whitespace-nowrap">{formatDate(record.createdAt)}</p></td>
         <td className="w-80 min-w-80 px-4 py-4">
         <div className="space-y-2">
         <div className="grid grid-cols-3 gap-1.5 whitespace-nowrap [&>a]:justify-center">
-          <a href={canCall ? `tel:+${phone}` : undefined} aria-disabled={!canCall}
-            aria-label={`Call ${contact?.name || record.company.name}`}
-            title={canCall ? `Call +${phone}` : "No valid contact number saved"}
-            className="inline-flex h-8 items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-1.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-50">
-            <Phone className="h-3.5 w-3.5" /> Call
-          </a>
+          <DataRecordCall id={record.id} phone={phone} name={contact?.name || record.company.name} disabled={!canCall || !record.canManage}
+            onSaved={lastCall => setRecords(current => current.map(row => row.id === record.id ? { ...row, payload: { ...row.payload, lastCall } } : row))} />
           <a href={canWhatsApp ? `https://wa.me/${whatsapp}` : undefined} target="_blank" rel="noopener noreferrer" aria-disabled={!canWhatsApp}
             aria-label={`WhatsApp ${contact?.name || record.company.name}`}
             title={canWhatsApp ? `WhatsApp +${whatsapp}` : "No valid WhatsApp or contact number saved"}
@@ -200,6 +202,12 @@ function DataPageContent() {
             <Mail className="h-3.5 w-3.5" /> Email
           </a>
         </div>
+        {record.payload.lastCall && <p className="whitespace-normal text-[11px] text-slate-600">
+          <span className="font-semibold text-sky-700">Last called: </span>
+          {new Date(record.payload.lastCall.occurredAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })} IST
+          <span className="block">{record.payload.lastCall.contactName} · +{record.payload.lastCall.phone} · {record.payload.lastCall.staffName}</span>
+          <span className="block text-slate-400">Dialer requested · Call result pending</span>
+        </p>}
         <div className={`grid items-center gap-1.5 whitespace-nowrap [&>a]:justify-center [&>button]:justify-center [&>button]:min-h-8 ${record.leadId ? "grid-cols-1" : "grid-cols-2"}`}>
         {record.lead ? <Link className="inline-flex h-8 items-center rounded-lg border border-indigo-200 bg-indigo-50 px-1.5 font-semibold text-indigo-600" href="/leads">View Lead →</Link> : record.leadId ? <span className="text-center text-xs text-slate-500">Moved to Leads</span> : record.canManage && <button type="button" disabled={moving !== null} onClick={() => { void move(record.id); }} className="inline-flex h-8 items-center rounded-lg bg-indigo-600 px-1.5 text-xs font-semibold text-white disabled:opacity-50">{moving === record.id ? "Moving…" : "Go to Lead →"}</button>}
           {!record.leadId && <WorkflowActions step="DATA" recordId={record.id} />}

@@ -1,3 +1,5 @@
+import "./not-found-2.css";
+import { ThrowableDigit } from "./throwable-digit";
 import Link from "next/link";
 import { HomeIcon, CompassIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -8,10 +10,16 @@ export function NotFound() {
     <main aria-labelledby="not-found-title" className="relative flex min-h-screen min-h-svh w-full items-center justify-center overflow-hidden bg-background text-foreground">
       <Empty>
         <EmptyHeader>
-          <EmptyTitle className="mask-b-from-20% mask-b-to-80% text-9xl font-extrabold">
-            <h1 id="not-found-title">404<span className="sr-only"> — Page not found</span></h1>
+          <EmptyTitle className="text-9xl font-extrabold">
+            <h1 id="not-found-title" className="not-found-numbers">
+              <span className="sr-only">404 — Page not found</span>
+              {["4", "0", "4"].map((digit, index) => (
+                <ThrowableDigit key={index} digit={digit} />
+              ))}
+            </h1>
           </EmptyTitle>
-          <EmptyDescription className="-mt-8 text-foreground/80">
+          <p className="text-xs text-muted-foreground">Drag &amp; throw the numbers · Double-click to reset</p>
+          <EmptyDescription className="text-foreground/80">
             The page you&apos;re looking for might have been <br className="hidden sm:block" />
             moved or doesn&apos;t exist.
           </EmptyDescription>

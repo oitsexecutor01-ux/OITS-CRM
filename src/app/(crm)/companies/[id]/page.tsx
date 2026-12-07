@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
 
@@ -231,7 +232,7 @@ export default function CompanyDetailPage() {
             All Companies
           </Link>
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-bold text-slate-900">{company.name}</h1>
+            <h1 className="text-2xl font-bold text-slate-900">{company.name}<PageHelp page="company-detail" /></h1>
             {company.client && (
               <Link
                 href={`/clients/${company.client.id}`}

@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -172,7 +173,7 @@ export default function CompaniesPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Companies</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Companies<PageHelp page="companies" /></h1>
           <p className="text-sm text-slate-500">
             Manage prospect and client organizations with duplicate prevention.
           </p>

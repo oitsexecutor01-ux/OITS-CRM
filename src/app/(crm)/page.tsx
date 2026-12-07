@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import { canManageServiceCatalog } from "@/lib/service-catalog";
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
@@ -211,7 +212,7 @@ export default function DashboardPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Welcome back{user ? `, ${user.name.split(" ")[0]}` : ""}
-          </h1>
+          <PageHelp page="dashboard" /></h1>
           <p className="text-sm text-slate-500">
             Overview of leads, sales enquiry pipeline, companies, and client conversions.
           </p>

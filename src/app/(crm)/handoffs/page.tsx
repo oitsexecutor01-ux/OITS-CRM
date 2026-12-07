@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -152,7 +153,7 @@ export default function HandoffsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">Delivery Handoffs</h1>
+        <h1 className="text-2xl font-bold text-slate-900">Delivery Handoffs<PageHelp page="handoffs" /></h1>
         <p className="text-sm text-slate-500">
           Track client onboarding, agreed scope, accepted quote references, contacts, and delivery progress.
         </p>

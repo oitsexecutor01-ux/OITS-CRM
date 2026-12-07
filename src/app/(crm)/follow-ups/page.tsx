@@ -1,4 +1,5 @@
 "use client";
+import { PageHelp } from "@/components/PageHelp";
 import { FollowUpDetailsFields, followUpDetailsDraft } from "@/components/FollowUpDetailsFields";
 import { FollowUpEditButton } from "@/components/FollowUpEditButton";
 import { followUpTypeLabel, followUpPurposeLabel } from "@/lib/follow-up-details";
@@ -217,7 +218,7 @@ export default function FollowUpsPage() {
       </label>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Follow-up Management</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Follow-up Management<PageHelp page="follow-ups" /></h1>
           <p className="text-sm text-slate-500">
             Track daily follow-ups in IST (UTC+05:30) linked to companies and enquiries.
           </p>

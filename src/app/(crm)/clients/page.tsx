@@ -1,4 +1,5 @@
 "use client";
+import { PageHelp } from "@/components/PageHelp";
 import { DashboardCalendar } from "@/components/DashboardCalendar";
 import { WorkflowActions } from "@/components/WorkflowActions";
 
@@ -98,7 +99,7 @@ export default function ClientsPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Clients</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Clients<PageHelp page="clients" /></h1>
           <p className="text-sm text-slate-500">
             Client profiles with preserved quotation details, agreed scope, and delivery handoffs.
           </p>

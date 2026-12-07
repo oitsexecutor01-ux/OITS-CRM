@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHelp } from "@/components/PageHelp";
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch, searchIndexedRows } from "@/lib/search";
 
@@ -208,7 +209,7 @@ export default function ImportPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Excel / CSV Import</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Excel / CSV Import<PageHelp page="import" /></h1>
           <p className="text-sm text-slate-500">
             Upload spreadsheets, map columns, edit preview data, review duplicates, and track import reports.
           </p>
