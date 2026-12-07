@@ -318,7 +318,7 @@ export function MobileStickyQuickActions() {
         />
       )}
 
-      <div className="fixed bottom-5 right-4 z-40 flex flex-col items-end gap-2">
+      <div className="fixed bottom-[calc(104px+env(safe-area-inset-bottom,0px))] right-4 z-40 flex flex-col items-end gap-2">
         {open && (
           <div className="quick-flow-panel w-64 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xl">
             <div className="mb-2 flex items-center justify-between px-1.5">

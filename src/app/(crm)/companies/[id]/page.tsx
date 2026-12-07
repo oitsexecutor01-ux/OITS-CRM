@@ -357,7 +357,7 @@ export default function CompanyDetailPage() {
                     </div>
 
                     <div className="mt-2 space-y-1 text-xs text-slate-600">
-                      {contact.branch && <div className="rounded-lg bg-blue-50 p-2 text-blue-800">{contact.branch.name}{contact.branch.city ? ` · ${contact.branch.city}` : ""}{contact.branch.address ? ` · ${contact.branch.address}` : ""}</div>}
+                      {contact.branch && <div className="rounded-lg bg-accent p-2 text-accent-foreground">{contact.branch.name}{contact.branch.city ? ` · ${contact.branch.city}` : ""}{contact.branch.address ? ` · ${contact.branch.address}` : ""}</div>}
                       {contact.phone && (
                         <div className="flex items-center gap-1.5">
                           <Phone className="h-3 w-3 text-slate-400" />

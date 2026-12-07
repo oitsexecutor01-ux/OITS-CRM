@@ -26,7 +26,7 @@ export function validateBulkFile(file: Pick<File, "name" | "size" | "type">) {
 export const BULK_FIELDS = [
   { key: "companyName", label: "Company Name", aliases: ["company", "business name", "organization", "organisation", "organization name", "organisation name", "business", "firm", "account name"] },
   { key: "contactName", label: "Contact Name", aliases: ["name", "contact person", "contact person name", "full name", "person name", "poc", "member name"] },
-  { key: "phone", label: "Mobile Number", aliases: ["mobile", "phone", "contact number", "phone number", "mobile no", "phone no", "contact no", "telephone", "tel"] },
+  { key: "phone", label: "Mobile Number", aliases: ["mobile", "phone", "contact number", "phone number", "mobile no", "phone no", "contact no", "telephone", "tel", "landline", "landline number", "landline no", "telephone number", "office phone"] },
   { key: "whatsappNumber", label: "WhatsApp Number", aliases: ["whatsapp", "whatsapp no"] },
   { key: "email", label: "Email", aliases: ["mail", "mail id", "email id", "email address", "e mail"] },
   { key: "website", label: "Website", aliases: ["web", "website url", "web url", "url"] },
@@ -146,7 +146,7 @@ export function validateBulkRow(row: BulkRow) {
   if (!profile.success) errors.push(...profile.error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`));
   for (const field of ["phone", "whatsappNumber"] as const) {
     if (row[field] && (!/^\+?[\d\s().-]+$/.test(row[field]) || !/^[1-9]\d{6,14}$/.test(normalizePhone(row[field])))) {
-      errors.push(`${field === "phone" ? "Mobile" : "WhatsApp"} number must contain 7–15 digits including country code.`);
+      errors.push(`${field === "phone" ? "Mobile / landline" : "WhatsApp"} number is invalid: “${row[field].slice(0, 60)}”. Use 7–15 digits with optional country/STD code, spaces, brackets or hyphens. Check the column mapping if this contains a city or other text.`);
     }
   }
   for (const field of ["address", "state", "postalCode", "country"] as const) {

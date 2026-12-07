@@ -296,9 +296,14 @@ export const reminderActionSchema = z.object({
 
 export function normalizePhone(phone: string | null | undefined): string {
   if (!phone) return "";
-  const digits = phone.replace(/\D/g, "").replace(/^00/, "");
+  let digits = phone.replace(/\D/g, "");
+  const international = phone.trim().startsWith("+") || digits.startsWith("00");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  // Indian STD landlines and mobiles may include a domestic trunk prefix.
+  // 0422-4355666, 4224355666 and +91 4224355666 share one identity.
+  if (!international && /^0\d{10}$/.test(digits)) digits = digits.slice(1);
   // This CRM defaults local ten-digit numbers to India; keep explicit country codes.
-  return digits.length === 10 ? `91${digits}` : digits;
+  return !international && digits.length === 10 ? `91${digits}` : digits;
 }
 
 export const importRowSchema = z.object({

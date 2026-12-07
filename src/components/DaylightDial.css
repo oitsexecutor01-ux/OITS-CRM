@@ -18,12 +18,12 @@
   transition: background .65s;
 }
 .daylight-dial-scene[data-mode="dark"] {
-  --glow: #a7a0ff;
-  --dial-edge: #050507;
-  --face-top: #484852;
-  --face-bottom: #34343e;
-  --tick: #656570;
-  background: #13121b;
+  --glow: var(--primary);
+  --dial-edge: #15110b;
+  --face-top: #514839;
+  --face-bottom: #393024;
+  --tick: #756b58;
+  background: #201b13;
 }
 .daylight-dial-assembly {
   position: relative;

@@ -9,8 +9,8 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: "/",
     scope: "/",
     display: "standalone",
-    background_color: "#f8fafc",
-    theme_color: "#0f172a",
+    background_color: "#ffffff",
+    theme_color: "#ffcc6b",
     icons: [
       { src: "/pwa/oits-crm-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
       { src: "/pwa/oits-crm-512.png", sizes: "512x512", type: "image/png", purpose: "any" },

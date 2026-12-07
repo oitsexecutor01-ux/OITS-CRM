@@ -1,0 +1,65 @@
+.crm-parallax {
+  --parallax-x: 0;
+  --parallax-y: 0;
+  --symbol-color: color-mix(in srgb, var(--primary-ink) 16%, transparent);
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  background:
+    radial-gradient(ellipse at 14% 18%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 48%),
+    radial-gradient(ellipse at 88% 78%, color-mix(in srgb, var(--chart-3) 7%, transparent), transparent 46%);
+}
+.crm-parallax__layer {
+  position: absolute;
+  transform: translate3d(calc(var(--parallax-x) * var(--depth)), calc(var(--parallax-y) * var(--depth)), 0);
+}
+.crm-snowflake {
+  position: absolute;
+  top: -8px;
+  width: var(--snow-size);
+  height: var(--snow-size);
+  border-radius: 50%;
+  background: var(--muted-foreground);
+  opacity: 0;
+  animation: crm-snow-fall var(--snow-duration) linear var(--snow-delay) infinite;
+}
+html[data-theme="dark"] .crm-snowflake {
+  background: #fff;
+}
+@keyframes crm-snow-fall {
+  0% { transform: translate3d(0, -8px, 0); opacity: 0; }
+  8%, 85% { opacity: .28; }
+  100% { transform: translate3d(var(--snow-drift), calc(100dvh + 16px), 0); opacity: 0; }
+}
+.crm-parallax__symbol {
+  display: block;
+  color: var(--symbol-color);
+  font-family: Arial, sans-serif;
+  font-size: var(--symbol-size);
+  font-weight: 400;
+  line-height: 1;
+  animation: crm-symbol-drift var(--float-duration) ease-in-out var(--float-delay) infinite alternate;
+}
+html[data-theme="dark"] .crm-parallax {
+  --symbol-color: color-mix(in srgb, var(--primary) 22%, transparent);
+  background:
+    radial-gradient(ellipse at 14% 18%, color-mix(in srgb, var(--primary) 9%, transparent), transparent 48%),
+    radial-gradient(ellipse at 88% 78%, color-mix(in srgb, var(--chart-3) 8%, transparent), transparent 46%);
+}
+@keyframes crm-symbol-drift {
+  from { transform: translateY(-9px) rotate(-8deg); }
+  to { transform: translateY(9px) rotate(8deg); }
+}
+@media (prefers-reduced-motion: reduce), (pointer: coarse) {
+  .crm-parallax__symbol { animation: none; }
+}
+@media (max-width: 639px) {
+  .crm-parallax__symbol { font-size: calc(var(--symbol-size) * .7); }
+  .crm-snowflake:nth-child(even) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .crm-snowflake { display: none; animation: none; }
+}

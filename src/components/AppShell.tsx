@@ -1,7 +1,11 @@
 "use client";
 
 import { canManageServiceCatalog } from "@/lib/service-catalog";
+import { MobileBottomNav } from "@/components/MobileBottomNav";
+import { ParallaxBackground } from "@/components/ParallaxBackground";
+import { SpotlightContainers } from "@/components/SpotlightContainers";
 import { BrandLogo } from "@/components/BrandLogo";
+import { useTheme } from "@/components/ThemeProvider";
 import { LogoLoader } from "@/components/LogoLoader";
 import { useState, createContext, useContext, useEffect, useCallback } from "react";
 import Link from "next/link";
@@ -91,12 +95,18 @@ const NAV_ITEMS = [
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const { setPreferenceUser } = useTheme();
   const pathname = usePathname();
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPreferenceUser(user?.id ?? null);
+    return () => setPreferenceUser(null);
+  }, [user?.id, setPreferenceUser]);
 
   const refreshUser = useCallback(async () => {
     try {
@@ -144,7 +154,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   ];
 
   const SidebarContent = (
-    <div className="flex h-full flex-col bg-slate-900 text-slate-100">
+    <div className="crm-sidebar flex h-full flex-col bg-slate-900 text-slate-100">
       <div className="flex shrink-0 items-center justify-between border-b border-slate-800 px-5 py-4">
         <Link href="/" className="flex items-center gap-2.5">
           <BrandLogo />
@@ -222,7 +232,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider value={{ user, loading, refreshUser }}>
-      <div className="flex min-h-screen bg-slate-50">
+      <div className="relative isolate flex min-h-screen w-full overflow-x-clip bg-slate-50">
+        <ParallaxBackground />
         {/* Desktop Sidebar */}
         <aside className="hidden w-64 shrink-0 lg:sticky lg:top-0 lg:block lg:h-dvh lg:self-start">
           {SidebarContent}
@@ -274,7 +285,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <MainQuickFlowPipeline />
 
-          <main className="flex-1 p-4 pb-20 sm:p-6 lg:p-8 lg:pb-8">
+          <SpotlightContainers className="min-w-0 flex-1 p-4 pb-[calc(112px+env(safe-area-inset-bottom,0px))] sm:p-6 sm:pb-[calc(112px+env(safe-area-inset-bottom,0px))] lg:p-8 lg:pb-8">
             {authError ? (
               <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
                 {authError}
@@ -284,9 +295,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             ) : null}
             {children}
-          </main>
+          </SpotlightContainers>
 
           <MobileStickyQuickActions />
+          <MobileBottomNav items={navItems} />
         </div>
       </div>
     </AuthContext.Provider>

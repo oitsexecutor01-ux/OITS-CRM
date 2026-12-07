@@ -2,7 +2,11 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { RegisterServiceWorker } from "@/components/Pwa";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import { ConnectionBoundary } from "@/components/ConnectionBoundary";
+import { ReloadAnimation } from "@/components/ReloadAnimation";
 import "./globals.css";
+import "./color-themes.css";
+import "../../public/offline.css";
 
 // Use the fonts shipped with our pinned Next.js dependency so builds do not
 // require Google Fonts to be reachable. Next bundles these into static assets.
@@ -26,7 +30,7 @@ export const metadata: Metadata = {
   icons: { icon: "/favicon.ico", apple: "/pwa/oits-crm-apple-touch.png" },
 };
 
-export const viewport: Viewport = { themeColor: "#0f172a" };
+export const viewport: Viewport = { themeColor: "#ffcc6b" };
 
 export default function RootLayout({
   children,
@@ -38,9 +42,9 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: `try{document.documentElement.dataset.theme=localStorage.getItem("oits-crm-theme")==="dark"?"dark":"light"}catch{document.documentElement.dataset.theme="light"}` }} />
       </head>
-      <body className="min-h-full bg-slate-50 text-slate-900 font-sans">
+      <body className="min-h-full bg-background text-foreground font-sans">
         <RegisterServiceWorker />
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider><ConnectionBoundary><ReloadAnimation>{children}</ReloadAnimation></ConnectionBoundary></ThemeProvider>
       </body>
     </html>
   );

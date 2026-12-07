@@ -11,12 +11,30 @@ import { GET as listData } from "../src/app/api/data/route";
 import { POST as uploadData } from "../src/app/api/data/bulk-import/route";
 import { analyzeBulkRows, bulkProfile, bulkResultsCsv, bulkRowSchema, readBulkTable, suggestBulkMapping, validateBulkRow, type BulkRow } from "../src/lib/bulk-data-import";
 import { savedSalesProfile } from "../src/lib/sales-flow-client";
+import { normalizePhone } from "../src/lib/validators";
 
 const require = createRequire(import.meta.url);
 const { workAsyncStorage } = require("next/dist/server/app-render/work-async-storage.external");
 const { workUnitAsyncStorage } = require("next/dist/server/app-render/work-unit-async-storage.external");
 const row = (value: Partial<BulkRow> = {}) => bulkRowSchema.parse({ rowNumber: 2, companyName: "Sivan Films", ...value });
 const emptyIndex = () => ({ companies: new Set<string>(), phones: new Set<string>(), emails: new Set<string>() });
+
+test("landline formats validate, preserve their source values and deduplicate with country codes", () => {
+  for (const phone of ["0422-4355666", "0422 4372244", "(044) 2345 6789", "09876543210", "+91 422 4355666"]) {
+    const value = row({ phone, whatsappNumber: phone });
+    assert.deepEqual(validateBulkRow(value), [], phone);
+    assert.equal(bulkProfile(value).contact?.phone, phone);
+  }
+  assert.equal(normalizePhone("0422-4355666"), "914224355666");
+  assert.equal(normalizePhone("0422-4355666"), normalizePhone("+91 422 4355666"));
+  assert.equal(normalizePhone("0044 7911 123456"), "447911123456");
+  assert.equal(normalizePhone("+1 202 555 0123"), "12025550123");
+  const existing = emptyIndex(); existing.phones.add(normalizePhone("0422-4355666"));
+  assert(analyzeBulkRows([row({ phone: "+91 4224355666" })], existing)[0].duplicateReasons.length > 0);
+  assert(validateBulkRow(row({ phone: "COIMBATORE" })).some(error => error.includes("column mapping")));
+  assert(validateBulkRow(row({ phone: "123" })).length > 0);
+  assert.equal(suggestBulkMapping(["Company Name", "Landline Number"]).phone, "Landline Number");
+});
 
 test("bulk aliases handle arbitrary column order and leave ambiguous columns unmapped", () => {
   assert.deepEqual(suggestBulkMapping(["Mail ID", "Business_Name", "Contact Person", "Contact Number", "Web", "Location"]), {
@@ -255,6 +273,11 @@ test("bulk APIs parse XLSX/XLS/CSV and batch insert only new valid Data without 
   const invalidReuse = await call(uploadData, request({ ...reusePayload, action: "COMMIT", rows: [row({ companyName: "Existing Company", email: "invalid" })] }));
   assert.equal((await invalidReuse.json()).results[0].outcome, "FAILED", "Reuse never bypasses row validation");
   const badRows = Array.from({ length: 101 }, (_, index) => row({ rowNumber: index + 1 }));
+  const landline = row({ companyName: "Landline Import Test", phone: "0422-4355666" });
+  const landlineImport = await call(uploadData, request({ action: "COMMIT", fileName: "landlines.csv", rows: [landline] }));
+  assert.equal(landlineImport.status, 201);
+  assert.equal((await landlineImport.json()).results[0].outcome, "IMPORTED");
+  assert.equal(contacts.at(-1)?.phone, landline.phone);
   assert.equal((await call(uploadData, request({ action: "COMMIT", fileName: "large.csv", rows: badRows }))).status, 400);
   signedIn = false;
   assert.equal((await call(uploadData, request({ action: "PREVIEW", fileName: "x.csv", rows: [row()] }))).status, 401);

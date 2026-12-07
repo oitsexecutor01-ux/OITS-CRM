@@ -1,0 +1,179 @@
+/* Staff palettes, inspired by the supplied color references. */
+html[data-palette="cosmic-night"] {
+  --palette-background: #f6f4ff;
+  --palette-foreground: #2b2540;
+  --palette-card: #ffffff;
+  --palette-primary: #7054c7;
+  --palette-hover: #5940ac;
+  --palette-accent: #e9e3fa;
+}
+html[data-palette="cosmic-night"][data-theme="dark"] {
+  --palette-background: #100e1c;
+  --palette-foreground: #f2f4f7;
+  --palette-card: #201a32;
+  --palette-primary: #b9a1ff;
+  --palette-hover: color-mix(in srgb, #b9a1ff 85%, white);
+  --palette-accent: color-mix(in srgb, #b9a1ff 16%, #201a32);
+}
+html[data-palette="whatsapp"] {
+  --palette-background: #f0f4f2;
+  --palette-foreground: #172e29;
+  --palette-card: #ffffff;
+  --palette-primary: #176b5b;
+  --palette-hover: #105344;
+  --palette-accent: #d9fdd3;
+}
+html[data-palette="whatsapp"][data-theme="dark"] {
+  --palette-background: #0b1713;
+  --palette-foreground: #f2f4f7;
+  --palette-card: #152b24;
+  --palette-primary: #62dba1;
+  --palette-hover: color-mix(in srgb, #62dba1 85%, white);
+  --palette-accent: color-mix(in srgb, #62dba1 16%, #152b24);
+}
+html[data-palette="clean-slate"] {
+  --palette-background: #f8fafc;
+  --palette-foreground: #1e293b;
+  --palette-card: #ffffff;
+  --palette-primary: #6366f1;
+  --palette-hover: #4f46e5;
+  --palette-accent: #e8ecff;
+}
+html[data-palette="clean-slate"][data-theme="dark"] {
+  --palette-background: #0f172a;
+  --palette-foreground: #f2f4f7;
+  --palette-card: #1e293b;
+  --palette-primary: #a5b4fc;
+  --palette-hover: color-mix(in srgb, #a5b4fc 85%, white);
+  --palette-accent: color-mix(in srgb, #a5b4fc 16%, #1e293b);
+}
+html[data-palette="quantum-rose"] {
+  --palette-background: #fdf0f8;
+  --palette-foreground: #6b1748;
+  --palette-card: #fffafd;
+  --palette-primary: #d60078;
+  --palette-hover: #aa005f;
+  --palette-accent: #fce0ef;
+}
+html[data-palette="quantum-rose"][data-theme="dark"] {
+  --palette-background: #210f1c;
+  --palette-foreground: #f2f4f7;
+  --palette-card: #35172c;
+  --palette-primary: #ff91c9;
+  --palette-hover: color-mix(in srgb, #ff91c9 85%, white);
+  --palette-accent: color-mix(in srgb, #ff91c9 16%, #35172c);
+}
+html[data-palette="slate-minimal"] {
+  --palette-background: #b9d3e9;
+  --palette-foreground: #182633;
+  --palette-card: #eaf2f8;
+  --palette-primary: #334155;
+  --palette-hover: #1e293b;
+  --palette-accent: #d0e3f3;
+}
+html[data-palette="slate-minimal"][data-theme="dark"] {
+  --palette-background: #101923;
+  --palette-foreground: #f2f4f7;
+  --palette-card: #1d2b3b;
+  --palette-primary: #91bde5;
+  --palette-hover: color-mix(in srgb, #91bde5 85%, white);
+  --palette-accent: color-mix(in srgb, #91bde5 16%, #1d2b3b);
+}
+html[data-palette="saffron-light"] {
+  --palette-background: #ffffff;
+  --palette-foreground: #33291f;
+  --palette-card: #ffffff;
+  --palette-primary: #b85300;
+  --palette-hover: #924000;
+  --palette-accent: #fff0db;
+}
+html[data-palette="saffron-light"][data-theme="dark"] {
+  --palette-background: #1d160f;
+  --palette-foreground: #f2f4f7;
+  --palette-card: #302319;
+  --palette-primary: #ffb566;
+  --palette-hover: color-mix(in srgb, #ffb566 85%, white);
+  --palette-accent: color-mix(in srgb, #ffb566 16%, #302319);
+}
+html[data-palette="burnt-sienna"] {
+  --palette-background: #fcf8f5;
+  --palette-foreground: #3b271e;
+  --palette-card: #ffffff;
+  --palette-primary: #bf3e0b;
+  --palette-hover: #9a3008;
+  --palette-accent: #f9e3d8;
+}
+html[data-palette="burnt-sienna"][data-theme="dark"] {
+  --palette-background: #20140f;
+  --palette-foreground: #f2f4f7;
+  --palette-card: #342219;
+  --palette-primary: #ffa57f;
+  --palette-hover: color-mix(in srgb, #ffa57f 85%, white);
+  --palette-accent: color-mix(in srgb, #ffa57f 16%, #342219);
+}
+html[data-palette="dark-brown"] {
+  --palette-background: #e5d8ae;
+  --palette-foreground: #48382d;
+  --palette-card: #f1e8cc;
+  --palette-primary: #48382d;
+  --palette-hover: #31261e;
+  --palette-accent: #d5c797;
+}
+html[data-palette="dark-brown"][data-theme="dark"] {
+  --palette-background: #19140f;
+  --palette-foreground: #f2f4f7;
+  --palette-card: #2c231b;
+  --palette-primary: #c9d69a;
+  --palette-hover: color-mix(in srgb, #c9d69a 85%, white);
+  --palette-accent: color-mix(in srgb, #c9d69a 16%, #2c231b);
+}
+
+html[data-palette]:not([data-palette="honey-glow"]) {
+  --background: var(--palette-background);
+  --foreground: var(--palette-foreground);
+  --card: var(--palette-card);
+  --popover: var(--card);
+  --primary: var(--palette-primary);
+  --primary-hover: var(--palette-hover);
+  --primary-foreground: #ffffff;
+  --primary-ink: var(--palette-hover);
+  --secondary: var(--palette-accent);
+  --secondary-foreground: var(--foreground);
+  --muted: color-mix(in srgb, var(--foreground) 5%, var(--card));
+  --muted-foreground: color-mix(in srgb, var(--foreground) 72%, var(--card));
+  --accent: var(--palette-accent);
+  --accent-foreground: var(--foreground);
+  --border: color-mix(in srgb, var(--foreground) 20%, var(--card));
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--primary-ink);
+  --sidebar-border: var(--border);
+  --chart-2: color-mix(in srgb, var(--primary) 80%, var(--foreground));
+  --chart-3: color-mix(in srgb, var(--primary) 65%, var(--foreground));
+  --chart-4: color-mix(in srgb, var(--primary) 45%, var(--foreground));
+  --brand-50: color-mix(in srgb, var(--primary) 8%, var(--card));
+  --brand-100: color-mix(in srgb, var(--primary) 14%, var(--card));
+  --brand-200: color-mix(in srgb, var(--primary) 24%, var(--card));
+  --brand-300: color-mix(in srgb, var(--primary) 40%, var(--card));
+  --brand-400: color-mix(in srgb, var(--primary) 70%, var(--card));
+  --brand-800: var(--primary-ink);
+  --brand-900: color-mix(in srgb, var(--primary) 65%, var(--foreground));
+  --brand-950: var(--foreground);
+  --neutral-50: var(--background);
+  --neutral-100: var(--muted);
+  --neutral-200: var(--border);
+  --neutral-300: color-mix(in srgb, var(--foreground) 28%, var(--card));
+  --neutral-400: color-mix(in srgb, var(--foreground) 55%, var(--card));
+  --neutral-500: var(--muted-foreground);
+  --neutral-600: color-mix(in srgb, var(--foreground) 80%, var(--card));
+  --neutral-700: color-mix(in srgb, var(--foreground) 88%, var(--card));
+  --neutral-800: var(--foreground);
+  --neutral-900: var(--foreground);
+  --neutral-950: var(--foreground);
+}
+html[data-palette]:not([data-palette="honey-glow"])[data-theme="dark"] {
+  --primary-foreground: var(--palette-background);
+  --primary-ink: var(--primary);
+}
+html[data-palette]:not([data-palette="honey-glow"]) :is(.bg-white, .bg-white\/95, .bg-white\/90, .bg-white\/80) { background-color: var(--card); }

@@ -1,0 +1,59 @@
+/* Honey Glow palette from the 21st.dev theme editor, in OKLCH. */
+:root {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: oklch(.851 .125 73.979);
+  --primary-foreground: oklch(0 0 0);
+  --primary-hover: oklch(.815 .125 73.979);
+  --primary-ink: oklch(.47 .09 70);
+  --secondary: oklch(.946 .045 76.328);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(.959 .011 76.597);
+  --muted-foreground: oklch(.532 .041 75.957);
+  --accent: oklch(.92 .068 76.018);
+  --accent-foreground: var(--foreground);
+  --destructive: oklch(.636 .208 25.378);
+  --destructive-foreground: oklch(.985 0 0);
+  --border: oklch(.898 .028 76.475);
+  --input: var(--border);
+  --ring: var(--primary);
+  --sidebar: oklch(1 0 0);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: oklch(.956 .036 76.419);
+  --sidebar-accent-foreground: oklch(.648 .148 63.122);
+  --sidebar-border: oklch(.93 .014 76.578);
+  --sidebar-ring: var(--ring);
+  --chart-1: var(--primary);
+  --chart-2: oklch(.775 .135 72.264);
+  --chart-3: oklch(.689 .128 71.286);
+  --chart-4: oklch(.557 .078 74.335);
+  --chart-5: var(--accent);
+  --radius: .85rem;
+}
+html[data-theme="dark"] {
+  --background: oklch(.165 .014 76.625);
+  --foreground: oklch(.973 .023 76.527);
+  --card: oklch(.204 .021 75.514);
+  --popover: oklch(.178 .016 75.801);
+  --primary-foreground: oklch(.178 .037 79.849);
+  --primary-ink: var(--primary);
+  --secondary: oklch(.29 .035 75.002);
+  --secondary-foreground: oklch(.92 .068 76.018);
+  --muted: oklch(.284 .027 75.653);
+  --muted-foreground: oklch(.741 .034 76.351);
+  --accent: oklch(.363 .062 72.578);
+  --accent-foreground: var(--secondary-foreground);
+  --destructive: oklch(.39 .13 25.574);
+  --border: oklch(.34 .034 75.529);
+  --sidebar: oklch(.193 .021 75.384);
+  --sidebar-foreground: oklch(.854 .019 76.536);
+  --sidebar-accent: var(--secondary);
+  --sidebar-accent-foreground: var(--secondary-foreground);
+  --sidebar-border: var(--muted);
+}

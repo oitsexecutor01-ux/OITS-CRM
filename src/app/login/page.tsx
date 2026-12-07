@@ -42,9 +42,9 @@ export default function LoginPage() {
   if (loading) return <LogoLoader fullScreen label="Signing in…" />;
 
   return (
-    <div className="relative isolate flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 p-4">
+    <div className="relative isolate flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-background via-secondary to-accent p-4">
       <LoginBirdsBackground />
-      <div className="relative z-10 w-full max-w-md rounded-2xl border border-slate-800 bg-white p-8 shadow-2xl">
+      <div className="relative z-10 w-full max-w-md rounded-2xl border border-border bg-card p-8 shadow-2xl">
         <div className="mb-6 flex items-center gap-3">
           <BrandLogo size={64} />
           <div>

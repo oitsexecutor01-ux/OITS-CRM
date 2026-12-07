@@ -101,6 +101,7 @@ export const PAGE_HELP: Record<string, PageHelpContent> = {
   ], ["Choose a department group or person.", "Read the conversation and send your message."], "Group access follows membership. Founders are included in department groups; direct messages are separate conversations."),
   settings: help("Settings", "Choose the appearance of your CRM workspace.", [
     ["Light & Dark", "Use the theme control to switch the workspace appearance."],
+    ["Color theme", "Select a palette preview to apply its colors instantly. Your color choice is saved separately for your staff account on this browser."],
   ], ["Choose your preferred theme.", "Use My Profile to manage account details or change your password."], "Theme preferences apply to your workspace view."),
   profile: help("My Profile", "Review your account, contacts and reporting information.", [
     ["Account details", "Review your name, role, department and reporting information."],

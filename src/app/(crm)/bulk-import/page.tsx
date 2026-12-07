@@ -1,6 +1,7 @@
 "use client";
 
 import { PageHelp } from "@/components/PageHelp";
+import { requestBulkImport } from "@/lib/bulk-import-request";
 import { DataFolders } from "@/components/DataFolders";
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -22,12 +23,6 @@ type ParsedFile = {
 const inputClass = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm";
 const buttonClass = "rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50";
 const secondaryClass = "rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
-
-async function responseJson(response: Response) {
-  const json = await response.json();
-  if (!response.ok) throw new Error(json.error || "Request failed. Please try again.");
-  return json;
-}
 
 export default function BulkDataImportPage() {
   return <Suspense fallback={<p className="text-sm text-slate-500">Loading…</p>}><BulkDataImportPageContent /></Suspense>;
@@ -88,10 +83,7 @@ function BulkDataImportPageContent() {
         ...Object.fromEntries(BULK_FIELDS.map(field => [field.key, mapping[field.key] ? raw.cells[mapping[field.key]!] || "" : ""])),
       })) as BulkRow[];
       for (const row of rows) row.service ||= defaultService.trim();
-      const data = await fetch("/api/data/bulk-import", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "PREVIEW", reuseExisting: reuse, folderId, fileName: parsed.fileName, rows }),
-      }).then(responseJson);
+      const data = await requestBulkImport({ action: "PREVIEW", reuseExisting: reuse, folderId, fileName: parsed.fileName, rows });
       setReuseExisting(reuse); setPreview(data.rows); setStep(3); setPage(1); setSearch(""); setFilter("all");
     } catch (error) { setError(error instanceof Error ? error.message : "Unable to validate this upload."); }
     finally { busyRef.current = false; setBusy(false); }
@@ -107,10 +99,7 @@ function BulkDataImportPageContent() {
     let offset = 0;
     try {
       for (; offset < ready.length; offset += BULK_BATCH_SIZE) {
-        const data: { results: BulkResult[] } = await fetch("/api/data/bulk-import", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "COMMIT", reuseExisting, folderId, fileName: parsed.fileName, rows: ready.slice(offset, offset + BULK_BATCH_SIZE) }),
-        }).then(responseJson);
+        const data: { results: BulkResult[] } = await requestBulkImport({ action: "COMMIT", reuseExisting, folderId, fileName: parsed.fileName, rows: ready.slice(offset, offset + BULK_BATCH_SIZE) });
         completed.push(...data.results); setResults([...completed]);
         setProgress(Math.min(offset + BULK_BATCH_SIZE, ready.length));
       }

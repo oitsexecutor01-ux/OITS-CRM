@@ -51,16 +51,16 @@ export function DartAssignButton({ phase = "idle", disabled, type = "submit", on
 
   return (
     <button type={type} onClick={onClick} disabled={disabled || phase !== "idle"} aria-label={text} aria-busy={phase === "assigning"}
-      className="group relative inline-flex h-12 min-w-40 shrink-0 items-center justify-center rounded-lg px-6 text-sm font-semibold text-white transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-indigo-500 disabled:cursor-default disabled:hover:translate-y-0 motion-reduce:transform-none"
-      style={{ opacity: disabled && phase === "idle" ? 0.45 : 1 }}>
+      className="group relative inline-flex h-12 min-w-40 shrink-0 items-center justify-center rounded-lg px-6 text-sm font-semibold text-primary-foreground transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-indigo-500 disabled:cursor-default disabled:hover:translate-y-0 motion-reduce:transform-none"
+      style={{ opacity: disabled && phase === "idle" ? 0.45 : 1, color: "var(--primary-foreground)" }}>
       <span ref={surface} aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-lg border border-indigo-600 transition-[filter] group-hover:brightness-110"
-        style={{ background: "linear-gradient(180deg, #6366f1 0%, #4f46e5 100%)", boxShadow: "inset 0 1px 0 #ffffff25, 0 2px 3px #312e8115, 0 6px 16px #4f46e51a" }} />
-      <span ref={label} aria-hidden="true" className="relative inline-flex items-center gap-2">{phase === "assigned" && <Check className="h-4 w-4 text-white" />}{text}</span>
+        style={{ background: "linear-gradient(180deg, var(--primary) 0%, var(--primary-hover) 100%)", boxShadow: "inset 0 1px 0 #ffffff25, 0 6px 16px color-mix(in srgb, var(--primary) 15%, transparent)" }} />
+      <span ref={label} aria-hidden="true" className="relative inline-flex items-center gap-2">{phase === "assigned" && <Check className="h-4 w-4" />}{text}</span>
       <svg ref={plane} aria-hidden="true" viewBox="0 0 64 56" width="56" height="50" style={{ position: "absolute", left: "50%", top: "50%", opacity: 0, pointerEvents: "none", transform: "translate(-50%, -50%)", filter: "drop-shadow(0 3px 3px #0f172a22)" }}>
-        <path d="M3 25 59 3 43 51 28 35Z" fill="#6366f1" stroke="#4338ca" strokeWidth=".6" />
-        <path d="M3 25 59 3 28 35Z" fill="#818cf8" />
-        <path d="M28 35 59 3 22 43Z" fill="#3730a3" />
-        <path d="M28 35 43 51 59 3Z" fill="#4f46e5" />
+        <path d="M3 25 59 3 43 51 28 35Z" fill="var(--primary)" stroke="var(--chart-4)" strokeWidth=".6" />
+        <path d="M3 25 59 3 28 35Z" fill="var(--chart-5)" />
+        <path d="M28 35 59 3 22 43Z" fill="var(--chart-4)" />
+        <path d="M28 35 43 51 59 3Z" fill="var(--chart-2)" />
       </svg>
       <span role="status" className="sr-only">{phase === "idle" ? "" : text}</span>
     </button>

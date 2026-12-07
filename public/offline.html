@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#ffcc6b">
+  <title>Connection lost · OITS CRM</title>
+  <link rel="stylesheet" href="/honey-glow.css">
+  <link rel="stylesheet" href="/offline.css">
+  <script src="/offline.js" defer></script>
+</head>
+<body>
+  <main class="connection-screen" id="offline-screen">
+    <div class="connection-content">
+      <div class="connection-brand">OITS CRM <span>STAY CONNECTED</span></div>
+      <div class="connection-orbit" aria-hidden="true">
+        <div class="connection-ring"></div><div class="connection-ring connection-ring-outer"></div>
+        <i class="connection-dot dot-one"></i><i class="connection-dot dot-two"></i><i class="connection-dot dot-three"></i>
+        <img src="/branding/oits-crm-logo.png" width="88" height="88" alt="">
+        <span class="connection-symbol" id="connection-symbol">···</span>
+      </div>
+      <div class="connection-status" role="status" aria-live="polite">
+        <span class="connection-label" id="connection-label">WAITING TO RECONNECT</span>
+        <h1 id="connection-title">You’re offline</h1>
+        <p id="connection-description">Check your internet connection. We’ll reconnect automatically when you’re back.</p>
+      </div>
+      <button class="connection-retry" id="connection-retry" type="button">↻ Try again</button>
+      <p class="connection-footnote">We’ll reopen this page when the connection returns.</p>
+      <noscript>JavaScript is needed to reconnect automatically. Please reload this page after connecting to the internet.</noscript>
+    </div>
+  </main>
+</body>
+</html>

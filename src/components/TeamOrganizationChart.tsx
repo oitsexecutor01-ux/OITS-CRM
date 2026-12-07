@@ -143,11 +143,11 @@ export function TeamOrganizationChart({ members, search, currentUserId, renderAc
         </div>
       </div>
       <div ref={viewport} tabIndex={0} role="region" aria-label="Scrollable reporting hierarchy" className="overflow-auto focus-visible:outline-2 focus-visible:outline-indigo-500"
-        style={{ height: Math.min(640, Math.max(340, layout.height * scale + 32)), backgroundColor: "#fafbf9", backgroundImage: "radial-gradient(#dce2dc 0.6px, transparent 0.6px)", backgroundSize: "18px 18px" }}>
+        style={{ height: Math.min(640, Math.max(340, layout.height * scale + 32)), backgroundColor: "var(--background)", backgroundImage: "radial-gradient(var(--border) 0.6px, transparent 0.6px)", backgroundSize: "18px 18px" }}>
         {forest.length ? <div style={{ position: "relative", width: Math.max(viewportWidth, layout.width * scale + 32), height: layout.height * scale + 32 }}>
           <div style={{ position: "absolute", left: Math.max(16, (viewportWidth - layout.width * scale) / 2), top: 16, width: layout.width, height: layout.height, transform: `scale(${scale})`, transformOrigin: "top left" }}>
             <svg width={layout.width} height={layout.height} viewBox={`0 0 ${layout.width} ${layout.height}`} aria-hidden="true" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
-              {layout.edges.map(edge => <path key={edge.id} d={edge.path} fill="none" stroke="#9ca9a2" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />)}
+              {layout.edges.map(edge => <path key={edge.id} d={edge.path} fill="none" stroke="var(--muted-foreground)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />)}
             </svg>
             {layout.nodes.map(({ branch: { member, children, matches }, x, y }) => {
               const expanded = searching || !collapsed.has(member.id);

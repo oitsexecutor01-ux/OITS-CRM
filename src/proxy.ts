@@ -5,6 +5,10 @@ import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/auth";
 const PUBLIC_PATHS = ["/login", "/api/auth/login", "/api/health", "/api/webhooks"];
 const PUBLIC_ASSETS = new Set([
   "/sw.js",
+  "/offline.html",
+  "/offline.css",
+  "/honey-glow.css",
+  "/offline.js",
   "/manifest.webmanifest",
   "/pwa/icon-192.png",
   "/pwa/icon-512.png",
