@@ -14,8 +14,8 @@
 .note[data-color="PINK"] { --surface: #fce9ee; --edge: #e9bdcb; }
 .muted { color: var(--muted); }
 .swatch { background: var(--surface); border-color: var(--edge); }
-:global(html[data-theme="dark"]) .note[data-color="YELLOW"] { --surface: #3b3321; --edge: #6b5b32; }
-:global(html[data-theme="dark"]) .note[data-color="GREEN"] { --surface: #20392c; --edge: #3e6650; }
-:global(html[data-theme="dark"]) .note[data-color="BLUE"] { --surface: #20354d; --edge: #3b5b7b; }
-:global(html[data-theme="dark"]) .note[data-color="PURPLE"] { --surface: #352a46; --edge: #604a7c; }
-:global(html[data-theme="dark"]) .note[data-color="PINK"] { --surface: #412b36; --edge: #765063; }
+html[data-theme="dark"] .note[data-color="YELLOW"] { --surface: #3b3321; --edge: #6b5b32; }
+html[data-theme="dark"] .note[data-color="GREEN"] { --surface: #20392c; --edge: #3e6650; }
+html[data-theme="dark"] .note[data-color="BLUE"] { --surface: #20354d; --edge: #3b5b7b; }
+html[data-theme="dark"] .note[data-color="PURPLE"] { --surface: #352a46; --edge: #604a7c; }
+html[data-theme="dark"] .note[data-color="PINK"] { --surface: #412b36; --edge: #765063; }
