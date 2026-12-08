@@ -71,7 +71,19 @@ test("online responses including server errors are preserved instead of being ma
 
 test("connection probe is a public, uncached response independent of database availability", () => {
   const response = GET();
-  assert.equal(response.status, 204);
+  assert.equal(response.status, 200);
   assert.equal(response.headers.get("Cache-Control"), "no-store");
   assert.equal(response.headers.get("X-OITS-Connection"), "ok");
+});
+
+test("connection probe survives the response buffering used during prerendering", async () => {
+  const response = GET();
+  const buffered = new Response(await response.arrayBuffer(), {
+    status: response.status,
+    headers: response.headers,
+  });
+  assert.equal(buffered.status, 200);
+  assert.equal(buffered.headers.get("X-OITS-Connection"), "ok");
+  assert.equal(buffered.headers.get("Cache-Control"), "no-store");
+  assert.equal(await buffered.text(), "");
 });

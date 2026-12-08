@@ -39,7 +39,7 @@ export function ConnectionBoundary({ children }: { children: React.ReactNode }) 
         const response = await fetch(`/api/health/connection?t=${Date.now()}`, {
           cache: "no-store", signal: request.signal, redirect: "error",
         });
-        if (response.status !== 204 || response.headers.get("X-OITS-Connection") !== "ok") {
+        if (response.status !== 200 || response.headers.get("X-OITS-Connection") !== "ok") {
           throw new Error("CRM is unreachable");
         }
         if (!active || controller !== request) return;
