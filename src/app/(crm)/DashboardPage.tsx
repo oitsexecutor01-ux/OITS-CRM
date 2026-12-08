@@ -1,5 +1,6 @@
 "use client";
 
+import { DashboardLocationMap } from "@/components/DashboardLocationMap";
 import { PageHelp } from "@/components/PageHelp";
 import { canManageServiceCatalog } from "@/lib/service-catalog";
 import { SearchBox } from "@/components/SearchBox";
@@ -9,6 +10,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Building2,
+  Megaphone,
   Users,
   Sparkles,
   Kanban,
@@ -168,26 +170,28 @@ export default function DashboardPage() {
   const quickActions = [
     ...(canManageServiceCatalog(user) ? [{ name: "Categories & Services", desc: "Manage categories and service options", icon: FileText, color: "bg-violet-600 hover:bg-violet-700 text-white", href: "/services" }] : []),
     {
-      name: "Data",
-      desc: "Save details & send to Leads",
+      name: "Step 1: Data",
+      desc: "Save details & send to Campaigns",
       icon: FileText,
       color: "bg-purple-600 hover:bg-purple-700 text-white",
       href: "/data",
     },
+    { name: "Step 2: Campaigns", desc: "Plan outreach & send to Leads", icon: Megaphone, color: "bg-orange-600 hover:bg-orange-700 text-white", href: "/campaigns" },
     {
-      name: "Manage Leads",
+      name: "Step 3: Leads",
       desc: "Qualify & prepare quotations",
       icon: Sparkles,
       color: "bg-indigo-600 hover:bg-indigo-700 text-white",
       href: "/leads",
     },
     {
-      name: "Enquiry Pipeline",
+      name: "Step 4: Enquiry",
       desc: "Move deals across stages",
       icon: Kanban,
       color: "bg-emerald-600 hover:bg-emerald-700 text-white",
       href: "/enquiries",
     },
+    { name: "Step 5: Clients", desc: "Convert & onboard clients", icon: Users, color: "bg-teal-600 hover:bg-teal-700 text-white", href: "/clients" },
     {
       name: "Follow-ups",
       desc: "Clear today's & overdue tasks",
@@ -381,6 +385,8 @@ export default function DashboardPage() {
                 })}
               </div>
             </div>
+
+            <DashboardLocationMap />
 
             <DashboardCalendar />
 

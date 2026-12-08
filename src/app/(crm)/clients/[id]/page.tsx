@@ -1,5 +1,6 @@
 "use client";
 
+import { RecordDataStatus } from "@/components/RecordDataStatus";
 import { PageHelp } from "@/components/PageHelp";
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
@@ -229,6 +230,7 @@ export default function ClientDetailPage() {
           </Link>
           <div className="mt-1 flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-bold text-slate-900">{client.company.name}<PageHelp page="client-detail" /></h1>
+            <RecordDataStatus step="CLIENTS" recordId={client.id} />
             <span className="rounded-full bg-emerald-50 border border-emerald-200 px-3 py-0.5 text-xs font-semibold text-emerald-700">
               {client.clientCode}
             </span>

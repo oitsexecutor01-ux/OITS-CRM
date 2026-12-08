@@ -5,7 +5,7 @@ import { requireAuth } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-helpers";
 
 export async function GET() {
-  const { user, errorResponse } = await requireAuth("users:manage");
+  const { user, errorResponse } = await requireAuth("clients:read");
   if (errorResponse) return errorResponse;
   try {
     const scope = await crmReadScopes(user);

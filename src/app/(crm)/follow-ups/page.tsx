@@ -1,14 +1,17 @@
 "use client";
+import { RecordDataStatus } from "@/components/RecordDataStatus";
+import { SearchableCompanySelect } from "@/components/SearchableCompanySelect";
 import { PageHelp } from "@/components/PageHelp";
 import { FollowUpDetailsFields, followUpDetailsDraft } from "@/components/FollowUpDetailsFields";
 import { FollowUpEditButton } from "@/components/FollowUpEditButton";
 import { followUpTypeLabel, followUpPurposeLabel } from "@/lib/follow-up-details";
 import { WORKFLOW_CHANGED } from "@/lib/workflow-calendar";
 import { FollowUpReassign } from "@/components/FollowUpReassign";
-import { WORKFLOW_STEPS, WORKFLOW_LABELS } from "@/lib/workflow-calendar";
+import { FOLLOW_UP_SOURCES, FOLLOW_UP_SOURCE_LABELS, WORKFLOW_LABELS, followUpSourceLabel, type WorkflowStep } from "@/lib/workflow-calendar";
 
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
+import { normalizePhone } from "@/lib/validators";
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -21,6 +24,8 @@ import {
   Building2,
   Kanban,
   Bell,
+  Phone,
+  MessageSquare,
 } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { useAuth } from "@/components/AppShell";
@@ -28,19 +33,37 @@ import { canEditWork, canManageAllWork } from "@/lib/work-permissions";
 import { hasPermission } from "@/lib/rbac";
 import { formatInTimezone, toIstDateTimeInput } from "@/lib/timezone";
 
+type FollowUpContact = { id: string; name: string; phone: string | null; whatsappNumber: string | null };
+
 interface FollowUpRow {
   id: string;
   title: string;
   notes?: string | null;
   dueAt: string;
   status: "PENDING" | "COMPLETED" | "SNOOZED" | "CANCELLED" | "NO_SHOW";
-  type?: string; purpose?: string; purposeOther?: string | null; location?: string | null; endsAt?: string | null;
+  type?: string; purpose?: string; purposeOther?: string | null; location?: string | null; endsAt?: string | null; expectedClosingDate?: string | null;
+  workflowRecordId?: string | null;
+  workflowStep?: string | null; workflowOriginStep?: string | null;
+  sourceCampaign?: { id: string; name: string } | null;
   reminderMinutesBefore: number;
-  company: { id: string; name: string };
+  company: { id: string; name: string; contacts?: FollowUpContact[] };
+  contact?: FollowUpContact | null;
   enquiry?: { id: string; title: string; stage: string } | null;
   assignedTo: { id: string; name: string };
   updatedAt: string; canManage?: boolean; reassignMembers?: { id: string; name: string }[];
 }
+
+const FOLLOW_UP_DISPLAY_ORDER = [...FOLLOW_UP_SOURCES].reverse();
+const STEP_PRIORITY = new Map<string, number>(FOLLOW_UP_DISPLAY_ORDER.map((step, index) => [step, index]));
+
+const STEP_COLORS: Record<string, { badge: string; accent: string }> = {
+  DATA: { badge: "border-blue-200 bg-blue-50 text-blue-700", accent: "#3b82f6" },
+  CAMPAIGNS: { badge: "border-violet-200 bg-violet-50 text-violet-700", accent: "#8b5cf6" },
+  LEADS: { badge: "border-orange-200 bg-orange-50 text-orange-700", accent: "#f97316" },
+  ENQUIRY: { badge: "border-rose-200 bg-rose-50 text-rose-700", accent: "#f43f5e" },
+  CLIENTS: { badge: "border-emerald-200 bg-emerald-50 text-emerald-700", accent: "#10b981" },
+};
+const GENERAL_COLOR = { badge: "border-slate-200 bg-slate-50 text-slate-600", accent: "#94a3b8" };
 
 const VIEWS = [
   { key: "YESTERDAY", label: "Yesterday" },
@@ -52,6 +75,7 @@ const VIEWS = [
 
 export default function FollowUpsPage() {
   const searchParams = useSearchParams();
+  const focusedFollowUpId = searchParams.get("followUpId");
   const [stepFilter, setStepFilter] = useState(searchParams.get("step") || "");
   const initialView = (searchParams.get("view") || "TODAY").toUpperCase();
   const { user } = useAuth();
@@ -87,6 +111,9 @@ export default function FollowUpsPage() {
 
   // Reschedule modal
   const [rescheduleTarget, setRescheduleTarget] = useState<FollowUpRow | null>(null);
+  const [rescheduleAssignee, setRescheduleAssignee] = useState("");
+  const [rescheduling, setRescheduling] = useState(false);
+  const [rescheduleError, setRescheduleError] = useState("");
   const [newDueAt, setNewDueAt] = useState("");
   const [newReminderMins, setNewReminderMins] = useState(5);
 
@@ -129,16 +156,14 @@ export default function FollowUpsPage() {
 
   const filteredEnquiries = companyId
     ? enquiries.filter((e) => e.companyId === companyId)
-    : enquiries;
+    : [];
 
   const openCreate = () => {
-    const firstCompanyId = companies[0]?.id || "";
-    const firstEnq = enquiries.find((e) => e.companyId === firstCompanyId) || enquiries[0];
     setDetails(followUpDetailsDraft());
     setTitle("");
     setNotes("");
-    setCompanyId(firstCompanyId);
-    setEnquiryId(firstEnq?.id || "");
+    setCompanyId("");
+    setEnquiryId("");
     setAssigneeId(user?.id || "");
     setDueAt(toIstDateTimeInput(new Date(Date.now() + 60 * 60 * 1000)));
     setReminderMinutesBefore(5);
@@ -148,6 +173,10 @@ export default function FollowUpsPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (details.endsAt && details.endsAt <= dueAt) {
+      setFormError("End time must be after the start time.");
+      return;
+    }
     setSubmitting(true);
     setFormError(null);
     try {
@@ -180,7 +209,7 @@ export default function FollowUpsPage() {
     }
   };
 
-  const updateFollowUp = async (id: string, body: Record<string, unknown>) => {
+  const updateFollowUp = async (id: string, body: Record<string, unknown>, onError?: (message: string) => void) => {
     setActionError("");
     try {
       const res = await fetch(`/api/follow-ups/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -189,31 +218,43 @@ export default function FollowUpsPage() {
       window.dispatchEvent(new Event(WORKFLOW_CHANGED));
       await loadFollowUps();
       return true;
-    } catch (error) { setActionError(error instanceof Error ? error.message : "Unable to update follow-up."); return false; }
+    } catch (error) { const message = error instanceof Error ? error.message : "Unable to update follow-up."; setActionError(message); onError?.(message); return false; }
   };
   const handleComplete = (id: string) => updateFollowUp(id, { action: "COMPLETE" });
   const handleSnooze = (id: string, snoozeMinutes: number) => updateFollowUp(id, { action: "SNOOZE", snoozeMinutes });
 
   const openReschedule = (item: FollowUpRow) => {
     setRescheduleTarget(item);
+    setRescheduleAssignee(item.assignedTo.id);
+    setRescheduleError("");
     setNewDueAt(toIstDateTimeInput(item.dueAt));
     setNewReminderMins(item.reminderMinutesBefore);
   };
 
   const handleReschedule = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!rescheduleTarget) return;
-    const saved = await updateFollowUp(rescheduleTarget.id, { action: "RESCHEDULE", newDueAt, reminderMinutesBefore: newReminderMins });
-    if (saved) setRescheduleTarget(null);
+    if (!rescheduleTarget || rescheduling) return;
+    setRescheduling(true); setRescheduleError("");
+    try {
+      const saved = await updateFollowUp(rescheduleTarget.id, {
+        action: "RESCHEDULE", newDueAt, reminderMinutesBefore: newReminderMins,
+        assignedToId: rescheduleAssignee, version: rescheduleTarget.updatedAt,
+      }, setRescheduleError);
+      if (saved) setRescheduleTarget(null);
+    } finally { setRescheduling(false); }
   };
 
-  const visibleRows = followUps.filter(row => matchesSearch(search, row.title, row.notes, row.company.name, row.enquiry?.title, row.assignedTo.name, row.status, row.dueAt, followUpTypeLabel(row.type), followUpPurposeLabel(row.purpose, row.purposeOther), row.location));
+  const visibleRows = followUps.filter(row => (!focusedFollowUpId || row.id === focusedFollowUpId) && matchesSearch(search, row.title, followUpSourceLabel(row), row.sourceCampaign?.name, row.notes, row.company.name, row.enquiry?.title, row.assignedTo.name, row.status, row.dueAt, followUpTypeLabel(row.type), followUpPurposeLabel(row.purpose, row.purposeOther), row.location)).sort((a, b) => {
+    const aPriority = STEP_PRIORITY.get(a.workflowOriginStep || a.workflowStep || "") ?? FOLLOW_UP_DISPLAY_ORDER.length;
+    const bPriority = STEP_PRIORITY.get(b.workflowOriginStep || b.workflowStep || "") ?? FOLLOW_UP_DISPLAY_ORDER.length;
+    return aPriority - bPriority || new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime() || a.id.localeCompare(b.id);
+  });
 
   return (
     <div className="space-y-6">
       <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">Workflow step
         <select aria-label="Filter by workflow step" value={stepFilter} onChange={e => setStepFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
-          <option value="">All steps</option>{WORKFLOW_STEPS.map(step => <option key={step} value={step}>{WORKFLOW_LABELS[step]}</option>)}
+          <option value="">All steps</option>{FOLLOW_UP_DISPLAY_ORDER.map(step => <option key={step} value={step}>{FOLLOW_UP_SOURCE_LABELS[step]}</option>)}
         </select>
       </label>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -271,7 +312,14 @@ export default function FollowUpsPage() {
       </div>
 
       <SearchBox value={search} onChange={setSearch} label="Search follow-ups" placeholder="Title, company, enquiry or staff…" />
+      <div aria-label="Follow-up step colors" className="flex flex-wrap gap-2">
+        {FOLLOW_UP_DISPLAY_ORDER.map(step => <span key={step} className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${STEP_COLORS[step].badge}`}>
+          <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: STEP_COLORS[step].accent }} />
+          {FOLLOW_UP_SOURCE_LABELS[step]}
+        </span>)}
+      </div>
 
+      {focusedFollowUpId && <Link href="/follow-ups?view=ALL" className="inline-flex text-sm font-semibold text-indigo-600 hover:underline">← View all follow-ups</Link>}
       {actionError && <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{actionError}</p>}
       {loadError && <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{loadError} <button type="button" onClick={() => { void loadFollowUps(); }} className="font-semibold underline">Retry</button></p>}
       {loadError ? null : loading ? (
@@ -286,16 +334,25 @@ export default function FollowUpsPage() {
       ) : (
         <div className="space-y-3">
           {visibleRows.map((item) => {
+            const contact = item.contact || item.company.contacts?.[0];
+            const phone = normalizePhone(contact?.phone || contact?.whatsappNumber);
+            const whatsapp = normalizePhone(contact?.whatsappNumber || contact?.phone);
+            const canCall = /^[1-9]\d{6,14}$/.test(phone);
+            const canWhatsApp = /^[1-9]\d{6,14}$/.test(whatsapp);
+            const contactName = contact?.name || item.company.name;
+            const stepColor = STEP_COLORS[item.workflowOriginStep || item.workflowStep || ""] || GENERAL_COLOR;
             const isOverdue =
               ["PENDING", "SNOOZED"].includes(item.status) && new Date(item.dueAt).getTime() < nowMs;
             return (
               <div
                 key={item.id}
-                className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs sm:flex-row sm:items-center"
+                className="flex flex-col justify-between gap-4 rounded-2xl border border-l-4 border-slate-200 bg-white p-4 shadow-2xs sm:flex-row sm:items-center"
+                style={{ borderLeftColor: stepColor.accent }}
               >
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-base font-bold text-slate-900">{item.title}</span>
+                    <RecordDataStatus step={item.workflowStep} recordId={item.workflowRecordId} />
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                         item.status === "COMPLETED"
@@ -315,6 +372,11 @@ export default function FollowUpsPage() {
                     </span>
                   </div>
 
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className={`rounded-lg border px-2 py-1 font-semibold ${stepColor.badge}`}>Created in: {followUpSourceLabel(item)}</span>
+                    {item.sourceCampaign && <Link href={`/campaigns/${item.sourceCampaign.id}`} className="font-semibold text-indigo-600 hover:underline">{item.sourceCampaign.name}</Link>}
+                    {item.workflowStep && item.workflowOriginStep && item.workflowStep !== item.workflowOriginStep && !(item.workflowOriginStep === "CAMPAIGNS" && item.workflowStep === "DATA") && <span className="text-slate-500">Current step: {WORKFLOW_LABELS[item.workflowStep as WorkflowStep] || item.workflowStep}</span>}
+                  </div>
                   <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
                     <Link
                       href={`/companies/${item.company.id}`}
@@ -347,8 +409,22 @@ export default function FollowUpsPage() {
                   </div>
                   <p className="text-xs font-semibold text-indigo-700">{followUpTypeLabel(item.type)} · {followUpPurposeLabel(item.purpose, item.purposeOther)}</p>
                   {item.location && <p className="break-all text-xs text-slate-600">Location / link: {item.location}</p>}
+                  {item.expectedClosingDate && <p className="text-xs text-slate-500">Expected Closing Date: {item.expectedClosingDate.split("-").reverse().join("/")}</p>}
                   {item.endsAt && <p className="text-xs text-slate-500">End: {formatInTimezone(item.endsAt)} IST</p>}
                   {item.notes && <p className="text-xs text-slate-500">{item.notes}</p>}
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {contact && <span className="text-xs text-slate-500">{contact.name}</span>}
+                    <a href={canCall ? `tel:+${phone}` : undefined} aria-label={`Call ${contactName}`} aria-disabled={!canCall}
+                      title={canCall ? `Call +${phone}` : "No valid phone number saved"}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-50">
+                      <Phone className="h-3.5 w-3.5" />Call
+                    </a>
+                    <a href={canWhatsApp ? `https://wa.me/${whatsapp}` : undefined} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${contactName}`} aria-disabled={!canWhatsApp}
+                      title={canWhatsApp ? `WhatsApp +${whatsapp}` : "No valid WhatsApp number saved"}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-50">
+                      <MessageSquare className="h-3.5 w-3.5" />WhatsApp
+                    </a>
+                  </div>
                 </div>
 
                 {canWrite && (item.canManage ?? canEditWork(user, item.assignedTo.id)) && (
@@ -401,8 +477,9 @@ export default function FollowUpsPage() {
         onClose={() => setCreateOpen(false)}
         title="Schedule Follow-up (IST)"
         subtitle="Creates a server-side reminder automatically."
+        maxWidth="2xl"
       >
-        <form onSubmit={handleCreate} className="space-y-4">
+        <form onSubmit={handleCreate} className="min-w-0 space-y-4 whitespace-normal text-left">
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">Title *</label>
             <input
@@ -414,29 +491,12 @@ export default function FollowUpsPage() {
               required
             />
           </div>
-          <FollowUpDetailsFields value={details} onChange={setDetails} />
+          <FollowUpDetailsFields value={details} onChange={setDetails} startTime={{ value: dueAt, onChange: setDueAt }} />
           <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Company *</label>
-              <select
-                value={companyId}
-                onChange={(e) => {
-                  const cid = e.target.value;
-                  setCompanyId(cid);
-                  const first = enquiries.find((enq) => enq.companyId === cid);
-                  setEnquiryId(first?.id || "");
-                }}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                required
-              >
-                <option value="">Select company</option>
-                {companies.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <SearchableCompanySelect key={createOpen ? "open" : "closed"} companies={companies} value={companyId} disabled={submitting} onChange={cid => {
+              setCompanyId(cid);
+              setEnquiryId("");
+            }} />
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
                 Enquiry (Optional)
@@ -455,19 +515,7 @@ export default function FollowUpsPage() {
               </select>
             </div>
           </div>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Due Date & Time (IST) *
-              </label>
-              <input
-                type="datetime-local"
-                value={dueAt}
-                onChange={(e) => setDueAt(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                required
-              />
-            </div>
+          <div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
                 Reminder Before
@@ -532,13 +580,21 @@ export default function FollowUpsPage() {
       {/* Reschedule Modal */}
       <Modal
         open={Boolean(rescheduleTarget)}
-        onClose={() => setRescheduleTarget(null)}
+        onClose={() => { if (!rescheduling) setRescheduleTarget(null); }}
         title="Reschedule Follow-up"
+        subtitle={rescheduleTarget?.title}
       >
         <form onSubmit={handleReschedule} className="space-y-4">
+          <fieldset disabled={rescheduling} className="space-y-4">
+          <label className="block text-xs font-semibold text-slate-700">Reassign To
+            <select required value={rescheduleAssignee} disabled={rescheduling || !rescheduleTarget?.reassignMembers?.length} onChange={event => setRescheduleAssignee(event.target.value)} className="mt-1 block w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm disabled:opacity-60">
+              <option value={rescheduleTarget?.assignedTo.id}>{rescheduleTarget?.assignedTo.name} (Current)</option>
+              {rescheduleTarget?.reassignMembers?.filter(member => member.id !== rescheduleTarget.assignedTo.id).map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
+            </select>
+          </label>
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              New Due Date & Time (IST)
+              New Start time (IST)
             </label>
             <input
               type="datetime-local"
@@ -564,9 +620,12 @@ export default function FollowUpsPage() {
               <option value={60}>1 hour</option>
             </select>
           </div>
+          </fieldset>
+          {rescheduleError && <p role="alert" className="text-sm text-rose-600">{rescheduleError}</p>}
           <div className="flex justify-end gap-2">
             <button
               type="button"
+              disabled={rescheduling}
               onClick={() => setRescheduleTarget(null)}
               className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700"
             >
@@ -574,9 +633,10 @@ export default function FollowUpsPage() {
             </button>
             <button
               type="submit"
+              disabled={rescheduling}
               className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
             >
-              Save New Time
+              {rescheduling ? "Saving…" : "Save Changes"}
             </button>
           </div>
         </form>

@@ -3,6 +3,7 @@ import type { OrgRole, UserRole } from "@prisma/client";
 
 export type CalendarPerson = { name: string; role: UserRole; orgRole: OrgRole | null };
 export type CalendarEvent = {
+  expectedClosingDate?: string | null;
   followUpType?: string; purpose?: string; purposeOther?: string | null;
   id: string; kind: "followUp" | "task"; title: string;
   date: string; startsAt: string | null; endsAt?: string; status: string;

@@ -22,7 +22,7 @@ export async function GET(request: Request) {
 
     const scope = await crmReadScopes(user);
     const where: Prisma.EnquiryWhereInput = { AND: [scope.enquiry] };
-    if (stage) where.stage = stage as Prisma.EnumEnquiryStageFilter;
+    if (stage) where.stage = enquirySchema.shape.stage.parse(stage);
     if (ownerId) where.ownerId = ownerId;
     if (companyId) where.companyId = companyId;
     if (search) {
@@ -43,6 +43,7 @@ export async function GET(request: Request) {
             id: true,
             name: true,
             city: true,
+            address: true, state: true, postalCode: true, country: true, latitude: true, longitude: true,
             client: { where: scope.client, select: { id: true, clientCode: true } },
           },
         },

@@ -1,0 +1,25 @@
+.follow-up-notice-wrapper { display: flex; width: 100%; min-width: 0; justify-content: center; padding: 12px 4px; white-space: normal; }
+.follow-up-notice-card {
+  width: min(100%, 470px); min-width: 0; box-sizing: border-box; padding: 20px; border-radius: 18px; text-align: center;
+  color: var(--foreground); border: 1px solid color-mix(in srgb, var(--primary) 60%, var(--border));
+  background: linear-gradient(145deg, color-mix(in srgb, var(--primary) 10%, var(--card)), var(--card));
+  overflow-wrap: anywhere;
+}
+.follow-up-notice-label { display: inline-block; padding: 4px 10px; border-radius: 99px; font-size: 9px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--muted-foreground); background: var(--muted); }
+.follow-up-notice-heading { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 12px 0 10px; font-size: 15px; font-weight: 800; }
+.follow-up-notice-company { font-size: 14px; font-weight: 700; }
+.follow-up-notice-title { margin-top: 4px; font-size: 12px; color: var(--muted-foreground); }
+.follow-up-notice-transfer { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 10px; margin: 16px 0 12px; padding: 12px; border-radius: 12px; background: var(--muted); }
+.follow-up-notice-transfer span { display: block; margin-bottom: 3px; font-size: 10px; color: var(--muted-foreground); }
+.follow-up-notice-transfer strong { font-size: 12px; }
+.follow-up-notice-detail { margin-top: 6px; font-size: 11px; color: var(--muted-foreground); }
+.follow-up-notice-schedule { display: flex; justify-content: center; align-items: center; gap: 6px; margin-top: 9px; font-size: 11px; font-weight: 600; }
+.follow-up-notice-link { display: inline-flex; align-items: center; justify-content: center; gap: 6px; margin-top: 14px; padding: 8px 14px; border-radius: 9px; background: var(--primary); color: var(--primary-foreground); font-size: 12px; font-weight: 700; }
+.follow-up-notice-access { margin: 12px auto 0; max-width: 300px; font-size: 10px; color: var(--muted-foreground); }
+.follow-up-notice-time { display: block; margin-top: 13px; color: var(--muted-foreground); font-size: 9px; }
+.follow-up-notice-fresh { animation: reassignment-glow 1s ease-in-out 3; }
+@keyframes reassignment-glow {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 35%, transparent), 0 0 20px color-mix(in srgb, var(--primary) 15%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { .follow-up-notice-fresh { animation: none; } }

@@ -1,5 +1,6 @@
 "use client";
 
+import { hasPermission } from "@/lib/rbac";
 import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -20,6 +21,7 @@ const inputClass = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2
 
 export default function ClientMapPage() {
   const { user, loading: authLoading } = useAuth();
+  const canReadMap = !!user && hasPermission(user.role, "clients:read");
   const [locations, setLocations] = useState<MapLocation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -50,14 +52,14 @@ export default function ClientMapPage() {
     } finally { if (!signal?.aborted) setLoading(false); }
   }, []);
   useEffect(() => {
-    if (user?.role !== "FOUNDER_ADMIN") return;
+    if (!canReadMap) return;
     const controller = new AbortController();
     void Promise.resolve().then(() => load(controller.signal));
     const refresh = () => { void load(controller.signal, true); };
     const timer = window.setInterval(() => { if (document.visibilityState === "visible") refresh(); }, 30000);
     window.addEventListener("focus", refresh);
     return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener("focus", refresh); };
-  }, [user?.role, load]);
+  }, [canReadMap, load]);
 
   const filtered = filterMapLocations(locations, filters);
   const selected = filtered.find((location) => location.id === selectedId) || filtered[0];
@@ -108,10 +110,10 @@ export default function ClientMapPage() {
   };
 
   if (authLoading) return <p className="text-sm text-slate-500">Loading…</p>;
-  if (user?.role !== "FOUNDER_ADMIN") return <p className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">Client Map is available to administrators.</p>;
+  if (!canReadMap) return <p className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">Client Map access is unavailable for this account.</p>;
 
   return <div className="space-y-5">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><MapPinned className="h-6 w-6 text-indigo-600" />Client Map<PageHelp page="client-map" /></h1><p className="mt-1 text-sm text-slate-500">Client and company locations saved by your team and administrators.</p></div><div className="flex gap-2"><Link href="/clients" className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">Add Client</Link><button type="button" disabled={loading} onClick={() => void load()} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm disabled:opacity-50"><RefreshCw className="h-4 w-4" />Refresh</button></div></div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><MapPinned className="h-6 w-6 text-indigo-600" />Client Map<PageHelp page="client-map" /></h1><p className="mt-1 text-sm text-slate-500">Client and company locations available to you and your reporting team.</p></div><div className="flex gap-2"><Link href="/clients" className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">Add Client</Link><button type="button" disabled={loading} onClick={() => void load()} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm disabled:opacity-50"><RefreshCw className="h-4 w-4" />Refresh</button></div></div>
     <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4">
       <form onSubmit={searchPlaces} className="space-y-3 border-b border-slate-100 pb-4">
         <label htmlFor="map-place-query" className="block text-sm font-semibold text-slate-900">Search another location</label>

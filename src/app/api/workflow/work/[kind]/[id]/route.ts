@@ -1,3 +1,4 @@
+import { notifyFollowUpReassignment } from "@/lib/follow-up-chat-server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -5,7 +6,7 @@ import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { crmReadScopes, teamUserSelect } from "@/lib/org-access";
-import { appointmentAssignees } from "@/lib/appointment-assignment";
+import { followUpReassignmentMembers } from "@/lib/follow-up-assignment";
 import { canManageScheduledWork } from "@/lib/workflow-work";
 import { hasPermission } from "@/lib/rbac";
 import { parseIstDateTime } from "@/lib/timezone";
@@ -37,7 +38,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ kind:
       let owner = currentOwner;
       const closed = input.action === "COMPLETE" || input.action === "CANCEL";
       if (input.action === "REASSIGN") {
-        if (!input.assignedToId || !appointmentAssignees(user, currentOwner, members).some(member => member.id === input.assignedToId)) throw new ApiError("Choose an active lower-level member in your reporting team.", 403);
+        if (!input.assignedToId || !followUpReassignmentMembers(user, currentOwner, members).some(member => member.id === input.assignedToId)) throw new ApiError("Choose an active reporting-team member or same-level colleague in your department.", 403);
         owner = input.assignedToId;
       }
       if (input.action === "RESCHEDULE") {
@@ -62,6 +63,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ kind:
         const reminders = await tx.reminder.updateMany({ where: reminderWhere, data });
         if (!reminders.count) await tx.reminder.create({ data: { ...data, ...reminderWhere, title: record.title, targetType: "FOLLOW_UP" } });
       }
+      await notifyFollowUpReassignment(tx, {
+        id, title: record.title, companyId: record.companyId, fromId: currentOwner, toId: owner,
+        actorName: user.name, startsAt: time, version: record.updatedAt, sourceStep: record.workflowOriginStep || record.workflowStep,
+      });
       await tx.activity.create({ data: {
         type: "NOTE", summary: `${input.action === "REASSIGN" ? `Reassigned from ${members.find(member => member.id === currentOwner)?.name || currentOwner} to ${members.find(member => member.id === owner)?.name || owner}` : input.action.toLowerCase()}: ${record.title}`,
         staffId: user.id, companyId: record.companyId, enquiryId: record.enquiryId,

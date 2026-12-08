@@ -4,16 +4,16 @@ import { crmReadScopes } from "@/lib/org-access";
 import { assertWorkOwner, assertScopedAssignment } from "@/lib/work-access";
 import { validateCompanyLinks } from "@/lib/record-links";
 import { NextResponse } from "next/server";
-import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { enquirySchema } from "@/lib/validators";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 
 const patchEnquirySchema = enquirySchema.partial().extend({
-  stage: z
-    .enum(["NEW", "PROPOSAL_SENT", "QUALIFIED", "QUOTATION", "NEGOTIATION", "WON", "REPEAT", "LOST"])
-    .optional(),
+  // Zod applies create defaults inside partial objects. PATCH must preserve
+  // omitted values, including non-INR quotes and the current pipeline stage.
+  stage: enquirySchema.shape.stage.removeDefault().optional(),
+  currency: enquirySchema.shape.currency.removeDefault().optional(),
 });
 
 export async function GET(

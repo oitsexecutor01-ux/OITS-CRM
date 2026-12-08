@@ -1,4 +1,7 @@
 "use client";
+import { RecordLocations } from "@/components/RecordLocations";
+import type { LocationCompany } from "@/lib/location";
+import { RecordDataStatus } from "@/components/RecordDataStatus";
 import { PageHelp } from "@/components/PageHelp";
 import { ServicePicker } from "@/components/ServicePicker";
 import { DashboardCalendar } from "@/components/DashboardCalendar";
@@ -43,7 +46,7 @@ interface EnquiryRow {
   companyId: string;
   contactId?: string | null;
   ownerId?: string | null;
-  company: {
+  company: LocationCompany & {
     id: string;
     name: string;
     city?: string | null;
@@ -73,6 +76,8 @@ export default function EnquiriesPage() {
   const [stageFilter, setStageFilter] = useState(initialStage);
   const [ownerFilter, setOwnerFilter] = useState("");
   const [draggedId, setDraggedId] = useState<string | null>(null);
+  const stageUpdatePending = useRef(false);
+  const [updatingStage, setUpdatingStage] = useState(false);
 
   // Create Enquiry modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -93,6 +98,7 @@ export default function EnquiriesPage() {
   const searchSequence = useRef(0);
   const loadEnquiries = useCallback(async () => {
     const sequence = ++searchSequence.current;
+    setLoading(true);
     try {
       const params = new URLSearchParams();
       if (search.trim()) params.set("search", search.trim());
@@ -105,6 +111,7 @@ export default function EnquiriesPage() {
       setEnquiries(json.enquiries || []);
     } catch (error) {
       if (sequence !== searchSequence.current) return;
+      setEnquiries([]);
       setActionError(error instanceof Error ? error.message : "Unable to load enquiries.");
     } finally {
       if (sequence === searchSequence.current) setLoading(false);
@@ -183,28 +190,35 @@ export default function EnquiriesPage() {
   };
 
   const handleStageChange = async (enquiryId: string, newStage: EnquiryRow["stage"]) => {
-    if (!canWrite || !canEditWork(user, enquiries.find((e) => e.id === enquiryId)?.ownerId)) return;
+    const enquiry = enquiries.find((e) => e.id === enquiryId);
+    if (stageUpdatePending.current || convertingId || !enquiry || enquiry.stage === newStage || !canWrite || !canEditWork(user, enquiry.ownerId)) return;
+    stageUpdatePending.current = true;
+    setUpdatingStage(true);
     setActionError("");
     try {
-    // Optimistic update
-    setEnquiries((prev) =>
-      prev.map((e) => (e.id === enquiryId ? { ...e, stage: newStage } : e))
-    );
-    const res = await fetch(`/api/enquiries/${enquiryId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ stage: newStage }),
-    });
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.error || "Unable to update stage.");
-    await loadEnquiries();
+      // Optimistic update
+      setEnquiries((prev) =>
+        prev.map((e) => (e.id === enquiryId ? { ...e, stage: newStage } : e))
+      );
+      const res = await fetch(`/api/enquiries/${enquiryId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stage: newStage }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Unable to update stage.");
+      await loadEnquiries();
     } catch (error) {
       setActionError(error instanceof Error ? error.message : "Unable to update stage.");
       await loadEnquiries();
+    } finally {
+      stageUpdatePending.current = false;
+      setUpdatingStage(false);
     }
   };
 
   const goToClient = async (id: string) => {
+    if (stageUpdatePending.current || convertingId) return;
     setConvertingId(id); setActionError("");
     try {
       const res = await fetch(`/api/enquiries/${id}/convert-client`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
@@ -307,6 +321,8 @@ export default function EnquiriesPage() {
         </select>
       </div>
 
+      <RecordLocations title="Enquiry" loading={loading} records={enquiries.map(enquiry => ({ id: enquiry.id, name: `${enquiry.company.name} · ${enquiry.title}`, location: enquiry.company, href: `/enquiries/${enquiry.id}` }))} />
+
       {loading ? (
         <div className="h-72 animate-pulse rounded-2xl border border-slate-200 bg-white" />
       ) : viewMode === "kanban" ? (
@@ -322,10 +338,11 @@ export default function EnquiriesPage() {
               <div
                 key={col.key}
                 onDragOver={(e) => {
-                  if (canWrite) e.preventDefault();
+                  if (draggedId && canWrite && !updatingStage) e.preventDefault();
                 }}
-                onDrop={() => {
-                  if (draggedId && canWrite) {
+                onDrop={(event) => {
+                  event.preventDefault();
+                  if (draggedId && canWrite && !updatingStage) {
                     handleStageChange(draggedId, col.key);
                     setDraggedId(null);
                   }
@@ -355,8 +372,13 @@ export default function EnquiriesPage() {
                     items.map((enq) => (
                       <div
                         key={enq.id}
-                        draggable={canWrite && canEditWork(user, enq.ownerId)}
-                        onDragStart={() => setDraggedId(enq.id)}
+                        draggable={!updatingStage && canWrite && canEditWork(user, enq.ownerId)}
+                        onDragStart={(event) => {
+                          event.dataTransfer.setData("text/plain", enq.id);
+                          event.dataTransfer.effectAllowed = "move";
+                          setDraggedId(enq.id);
+                        }}
+                        onDragEnd={() => setDraggedId(null)}
                         className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs hover:border-indigo-300 transition"
                       >
                         <div className="flex items-start justify-between gap-2">
@@ -373,7 +395,7 @@ export default function EnquiriesPage() {
 
                         <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
                           <Building2 className="h-3.5 w-3.5 shrink-0" />
-                          <span className="truncate">{enq.company.name}</span>
+                          <span className="truncate">{enq.company.name}</span><RecordDataStatus step="ENQUIRY" recordId={enq.id} />
                         </div>
 
                         <div className="mt-2 flex items-center justify-between text-xs">
@@ -456,6 +478,12 @@ export default function EnquiriesPage() {
                         </Link>
                         <div className="text-xs text-slate-500">{enq.service}</div>
                         {!enq.client && enq.stage !== "REPEAT" && <WorkflowActions step="ENQUIRY" recordId={enq.id} />}
+                        {enq.stage === "REPEAT" && <Link href="/leads" className="mt-2 block text-xs font-semibold text-indigo-600">Repeat sent to Leads →</Link>}
+                        {enq.stage === "WON" && (enq.client ? (
+                          <Link href={`/clients/${enq.client.id}`} className="mt-2 block text-xs font-semibold text-emerald-700">Client {enq.client.clientCode} →</Link>
+                        ) : canEditWork(user, enq.ownerId) && user && hasPermission(user.role, "enquiries:convert_client") && (
+                          <button type="button" disabled={convertingId !== null || updatingStage} onClick={() => { void goToClient(enq.id); }} className="mt-2 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{convertingId === enq.id ? "Moving…" : "Go to Client →"}</button>
+                        ))}
                       </td>
                       <td className="px-5 py-3.5">
                         <Link
@@ -463,6 +491,7 @@ export default function EnquiriesPage() {
                           className="text-sm font-medium text-indigo-600 hover:underline"
                         >
                           {enq.company.name}
+                          <RecordDataStatus step="ENQUIRY" recordId={enq.id} />
                         </Link>
                       </td>
                       <td className="px-5 py-3.5 font-semibold text-slate-900">
@@ -471,7 +500,7 @@ export default function EnquiriesPage() {
                       <td className="px-5 py-3.5">
                         <select
                           value={enq.stage}
-                          disabled={!canWrite || !canEditWork(user, enq.ownerId)}
+                          disabled={updatingStage || !canWrite || !canEditWork(user, enq.ownerId)}
                           onChange={(e) =>
                             handleStageChange(enq.id, e.target.value as EnquiryRow["stage"])
                           }

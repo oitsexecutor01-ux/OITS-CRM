@@ -5,7 +5,7 @@ import { Modal } from "./Modal";
 import { FollowUpDetailsFields, followUpDetailsDraft } from "./FollowUpDetailsFields";
 import { WORKFLOW_CHANGED } from "@/lib/workflow-calendar";
 
-type Item = { id: string; title: string; notes?: string | null; type?: string; purpose?: string; purposeOther?: string | null; location?: string | null; endsAt?: string | null };
+type Item = { id: string; title: string; notes?: string | null; type?: string; purpose?: string; purposeOther?: string | null; location?: string | null; endsAt?: string | null; expectedClosingDate?: string | null };
 export function FollowUpEditButton({ item, onSaved }: { item: Item; onSaved: () => void }) {
   const [open, setOpen] = useState(false);
   return <>

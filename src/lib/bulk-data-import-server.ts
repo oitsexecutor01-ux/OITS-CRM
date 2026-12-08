@@ -1,6 +1,7 @@
 import { dataFolders } from "./data-folders";
 import { ApiError } from "./api-helpers";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { campaignModel } from "./campaign-access";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { crmReadScopes } from "./org-access";
@@ -36,14 +37,35 @@ export async function bulkDuplicateIndex(user: OrgAccount, db: Prisma.Transactio
   };
 }
 
-export async function commitBulkData(user: OrgAccount, fileName: string, rows: BulkRow[], folderId: string, reuseExisting = false) {
+export async function bulkImportCampaign(user: OrgAccount, campaignId: string, db: Prisma.TransactionClient = prisma) {
+  const scope = await crmReadScopes(user, db);
+  const campaign = await campaignModel(db).findFirst({ where: { id: campaignId, ownerId: scope.ownerIds }, select: { id: true, name: true } });
+  if (!campaign) throw new ApiError("Campaign not found or outside your reporting team.", 404);
+  return campaign;
+}
+
+export function campaignImportFolderId(campaignId: string, userId: string) {
+  return `campaign-import-${createHash("sha256").update(`${campaignId}:${userId}`).digest("hex").slice(0, 48)}`;
+}
+
+export async function commitBulkData(user: OrgAccount, fileName: string, rows: BulkRow[], folderId: string | undefined, reuseExisting = false, campaignId?: string) {
   return prisma.$transaction(async tx => {
-    const folder = await dataFolders(tx).findFirst({ where: { id: folderId, ownerId: user.id } });
-    if (!folder) throw new ApiError("Choose one of your own folders before importing.", 404);
+    const campaign = campaignId ? await bulkImportCampaign(user, campaignId, tx) : null;
+    if (!folderId && !campaign) throw new ApiError("Choose a folder before importing.");
+    if (folderId && !await dataFolders(tx).findFirst({ where: { id: folderId, ownerId: user.id } })) throw new ApiError("Choose one of your own folders before importing.", 404);
     // Serialize bulk commits, including concurrent uploads/retries. Recheck after
     // taking the lock so a preview or a lost HTTP response cannot add rows twice.
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(843201)::text AS locked`;
-    const index = await bulkDuplicateIndex(user, tx, reuseExisting, folderId);
+    let destinationFolderId = folderId;
+    if (!destinationFolderId && campaign) {
+      const id = campaignImportFolderId(campaign.id, user.id);
+      const folder = await dataFolders(tx).upsert({ where: { id }, update: {}, create: {
+        id, name: `${campaign.name.slice(0, 100)} (Campaign)`, ownerId: user.id,
+      } });
+      if (folder.ownerId !== user.id) throw new ApiError("Import folder is outside your account.", 403);
+      destinationFolderId = folder.id;
+    }
+    const index = await bulkDuplicateIndex(user, tx, reuseExisting, destinationFolderId);
     const analyzed = analyzeBulkRows(rows, index);
     const results: BulkResult[] = analyzed.map(row => ({
       ...row,
@@ -52,7 +74,7 @@ export async function commitBulkData(user: OrgAccount, fileName: string, rows: B
     }));
     const accepted = results.filter(row => row.outcome === "IMPORTED").map(row => {
       const existingId = index.reusableCompanies?.get(bulkCompanyKey(row.companyName));
-      return { row, companyId: existingId || randomUUID(), isNew: !existingId };
+      return { row, companyId: existingId || randomUUID(), dataRecordId: randomUUID(), isNew: !existingId };
     });
     if (accepted.length) {
       const newCompanies = accepted.filter(item => item.isNew);
@@ -69,14 +91,17 @@ export async function commitBulkData(user: OrgAccount, fileName: string, rows: B
         return contact ? [{ ...contact, id: randomUUID(), companyId, isPrimary: true, consentStatus: "UNKNOWN" as const }] : [];
       });
       if (contacts.length) await tx.contact.createMany({ data: contacts });
-      await tx.dataRecord.createMany({ data: accepted.map(({ row, companyId }) => ({
-        id: randomUUID(), ownerId: user.id, companyId, folderId,
+      await tx.dataRecord.createMany({ data: accepted.map(({ row, companyId, dataRecordId }) => ({
+        id: dataRecordId, ownerId: user.id, companyId, folderId: destinationFolderId,
         payload: {
           ...bulkProfile(row), companyId, source: "Bulk Data Import", importFileName: fileName,
           // Address-only imports do not invent GPS coordinates required by locationSchema.
           importedAddress: { address: row.address, city: row.city, state: row.state, postalCode: row.postalCode, country: row.country },
         } as Prisma.InputJsonObject,
       })) });
+      if (campaign) await tx.campaignMember.createMany({ data: accepted.map(({ dataRecordId }) => ({
+        campaignId: campaign.id, dataRecordId,
+      })), skipDuplicates: true });
     }
     const batch = await tx.importBatch.create({ data: {
       fileName, importedById: user.id, totalRows: results.length,

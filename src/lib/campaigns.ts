@@ -11,8 +11,12 @@ export const campaignSchema = z.object({
   channel: z.enum(CAMPAIGN_CHANNELS),
   status: z.enum(CAMPAIGN_STATUSES).default("PLANNED"),
   notes: z.string().trim().max(4000).default(""),
-  recordIds: z.array(z.string().min(1).max(128)).min(1, "No Data records selected.").max(50000)
-    .refine(ids => new Set(ids).size === ids.length, "Duplicate Data records selected."),
+  recordIds: z.array(z.string().min(1).max(128)).max(50000)
+    .refine(ids => new Set(ids).size === ids.length, "Duplicate Data records selected.").default([]),
 }).strict();
 
 export const campaignEditSchema = campaignSchema.omit({ recordIds: true }).required();
+
+export const campaignMembersSchema = z.object({
+  recordIds: campaignSchema.shape.recordIds.removeDefault().refine(ids => ids.length > 0, "No Data records selected."),
+}).strict();

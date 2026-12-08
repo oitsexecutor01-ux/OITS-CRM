@@ -31,6 +31,21 @@ export default function BulkDataImportPage() {
 function BulkDataImportPageContent() {
   const { user, loading: authLoading } = useAuth();
   const params = useSearchParams();
+  const campaignId = params.get("campaignId") || "";
+  const [targetCampaign, setTargetCampaign] = useState<{ id: string; name: string } | null>(null);
+  const [campaignError, setCampaignError] = useState("");
+  const campaignReady = !campaignId || targetCampaign?.id === campaignId;
+  useEffect(() => {
+    if (!campaignId) return;
+    const controller = new AbortController();
+    fetch(`/api/campaigns/${encodeURIComponent(campaignId)}?summary=1`, { signal: controller.signal, cache: "no-store" })
+      .then(async response => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Unable to load campaign.");
+        if (!controller.signal.aborted) { setTargetCampaign(data.campaign); setCampaignError(""); }
+      }).catch(error => { if (!controller.signal.aborted) setCampaignError(error.message); });
+    return () => controller.abort();
+  }, [campaignId]);
   const [selectedFolder, setFolderId] = useState<string | null>(null);
   const folderId = selectedFolder ?? params.get("folderId") ?? "";
   const [step, setStep] = useState(1);
@@ -62,7 +77,8 @@ function BulkDataImportPageContent() {
     if (busyRef.current) return;
     busyRef.current = true; setBusy(true); setError("");
     try {
-      if (!folderId) throw new Error("Choose a folder before uploading a file.");
+      if (!campaignReady) throw new Error("Wait for the campaign to load before importing.");
+      if (!folderId && !campaignId) throw new Error("Choose a folder before uploading a file.");
       validateBulkFile(selected);
       const { parseBulkFileBytes } = await import("@/lib/bulk-file-parser");
       const data: ParsedFile = parseBulkFileBytes(await selected.arrayBuffer(), selected.name, sheetName, headerRow);
@@ -83,7 +99,7 @@ function BulkDataImportPageContent() {
         ...Object.fromEntries(BULK_FIELDS.map(field => [field.key, mapping[field.key] ? raw.cells[mapping[field.key]!] || "" : ""])),
       })) as BulkRow[];
       for (const row of rows) row.service ||= defaultService.trim();
-      const data = await requestBulkImport({ action: "PREVIEW", reuseExisting: reuse, folderId, fileName: parsed.fileName, rows });
+      const data = await requestBulkImport({ action: "PREVIEW", reuseExisting: reuse, folderId: folderId || undefined, ...(campaignId ? { campaignId } : {}), fileName: parsed.fileName, rows });
       setReuseExisting(reuse); setPreview(data.rows); setStep(3); setPage(1); setSearch(""); setFilter("all");
     } catch (error) { setError(error instanceof Error ? error.message : "Unable to validate this upload."); }
     finally { busyRef.current = false; setBusy(false); }
@@ -99,7 +115,7 @@ function BulkDataImportPageContent() {
     let offset = 0;
     try {
       for (; offset < ready.length; offset += BULK_BATCH_SIZE) {
-        const data: { results: BulkResult[] } = await requestBulkImport({ action: "COMMIT", reuseExisting, folderId, fileName: parsed.fileName, rows: ready.slice(offset, offset + BULK_BATCH_SIZE) });
+        const data: { results: BulkResult[] } = await requestBulkImport({ action: "COMMIT", reuseExisting, folderId: folderId || undefined, ...(campaignId ? { campaignId } : {}), fileName: parsed.fileName, rows: ready.slice(offset, offset + BULK_BATCH_SIZE) });
         completed.push(...data.results); setResults([...completed]);
         setProgress(Math.min(offset + BULK_BATCH_SIZE, ready.length));
       }
@@ -140,10 +156,15 @@ function BulkDataImportPageContent() {
   return <div className="space-y-6">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h1 className="text-2xl font-bold text-slate-900">Bulk Data Import<PageHelp page="bulk-import" /></h1>
-        <p className="text-sm text-slate-500">Upload a local spreadsheet and save new records to Data. Review everything before importing.</p></div>
+        <p className="text-sm text-slate-500">{campaignId ? "Import spreadsheet records directly into this campaign and Data. Review everything before importing." : "Upload a local spreadsheet and save new records to Data. Review everything before importing."}</p></div>
       <Link href={folderId ? `/data?folderId=${encodeURIComponent(folderId)}` : "/data"} className={secondaryClass} aria-disabled={importing} onClick={event => { if (importing) event.preventDefault(); }}>View Data</Link>
     </div>
-    <DataFolders value={folderId} onChange={setFolderId} ownOnly disabled={busy || step !== 1} />
+    {campaignId ? <section className="rounded-xl border border-violet-200 bg-violet-50 p-4">
+      <p className="text-sm font-semibold text-violet-700">Campaign: {targetCampaign?.id === campaignId ? targetCampaign.name : campaignError ? "Unavailable" : "Loading…"}</p>
+      <p className="mt-1 text-xs text-slate-600">Imported records will be added to this campaign automatically and remain available in Data.</p>
+      {campaignError && <p role="alert" className="mt-2 text-sm text-rose-700">{campaignError}</p>}
+      <Link href={`/campaigns/${encodeURIComponent(campaignId)}`} className="mt-2 inline-flex text-xs font-semibold text-violet-700 underline" aria-disabled={importing} onClick={event => { if (importing) event.preventDefault(); }}>← Back to campaign</Link>
+    </section> : <DataFolders value={folderId} onChange={setFolderId} ownOnly disabled={busy || step !== 1} />}
     <ol className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-3 text-xs font-semibold sm:grid-cols-4">
       {["Upload file", "Map columns", "Review & confirm", "Import report"].map((label, index) => <li key={label} aria-current={step === index + 1 ? "step" : undefined} className={`rounded-xl p-3 text-center ${step === index + 1 ? "bg-indigo-600 text-white" : "bg-slate-50 text-slate-500"}`}>{index + 1}. {label}</li>)}
     </ol>
@@ -155,9 +176,9 @@ function BulkDataImportPageContent() {
       <p className="mt-2 text-sm text-slate-500">.xlsx, .xls or .csv · Up to {BULK_MAX_BYTES / 1024 / 1024} MB / {BULK_MAX_ROWS.toLocaleString()} data rows · First populated row contains column headings.</p>
       <p className="mt-2 text-sm text-slate-500">Google Sheets: choose Share &amp; export → Save as → Excel (.xlsx) or CSV (.csv).</p>
       <label className={`mt-5 inline-flex cursor-pointer items-center gap-2 ${buttonClass}`}><Upload className="h-4 w-4" />{busy ? "Reading file…" : "Choose local file"}
-        <input aria-label="Upload Excel or CSV" type="file" accept={BULK_FILE_ACCEPT} disabled={busy || !folderId} className="sr-only" onChange={event => { const selected = event.target.files?.[0]; if (selected) void parseFile(selected); event.target.value = ""; }} />
+        <input aria-label="Upload Excel or CSV" type="file" accept={BULK_FILE_ACCEPT} disabled={busy || !campaignReady || (!folderId && !campaignId)} className="sr-only" onChange={event => { const selected = event.target.files?.[0]; if (selected) void parseFile(selected); event.target.value = ""; }} />
       </label>
-      <p className="mt-5 text-sm text-slate-500">For connected Google Sheets, continue using <Link href="/sheet-categories" className="font-semibold text-indigo-600 underline">My Sheets</Link>.</p>
+      {campaignId ? <p className="mt-5 text-sm text-slate-500">For Google Sheets, export as Excel or CSV and upload here to add records to this campaign.</p> : <p className="mt-5 text-sm text-slate-500">For connected Google Sheets, continue using <Link href="/sheet-categories" className="font-semibold text-indigo-600 underline">My Sheets</Link>.</p>}
     </section>}
 
     {step === 2 && parsed && <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5">
@@ -208,14 +229,14 @@ function BulkDataImportPageContent() {
           <button className={secondaryClass} disabled={busy} onClick={() => { setStep(2); setError(""); }}>Back to mapping</button>
           <button className={secondaryClass} disabled={busy} onClick={() => { setFilter("SKIPPED"); setPage(1); }}>Review duplicates ({duplicates})</button>
           {invalid > 0 && <button className={secondaryClass} disabled={busy} onClick={() => { setFilter("FAILED"); setPage(1); }}>Review invalid rows ({invalid})</button>}
-          <button className={buttonClass} disabled={busy || readyCount === 0} onClick={() => void commit()}>{importing ? "Importing…" : `Confirm & import ${readyCount.toLocaleString()} records into folder`}</button>
+          <button className={buttonClass} disabled={busy || readyCount === 0} onClick={() => void commit()}>{importing ? "Importing…" : `Confirm & import ${readyCount.toLocaleString()} records into ${campaignId ? "campaign" : "folder"}`}</button>
         </div>
         {importing && <div role="status" aria-live="polite"><p className="mb-2 text-sm text-indigo-700">Processed {progress.toLocaleString()} of {readyCount.toLocaleString()} new records. Keep this page open.</p><progress aria-label="Import progress" className="h-3 w-full accent-indigo-600" value={progress} max={readyCount || 1} /></div>}
       </section>}
       {step === 4 && <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
         <h2 className="font-bold">Import report</h2>
         <p role="status" className="text-sm text-slate-600">{imported.toLocaleString()} imported · {results.filter(row => row.outcome === "SKIPPED").length.toLocaleString()} skipped · {failed.toLocaleString()} failed or unconfirmed.</p>
-        <div className="flex flex-wrap gap-2"><Link href={folderId ? `/data?folderId=${encodeURIComponent(folderId)}` : "/data"} className={buttonClass}>View imported Data</Link>
+        <div className="flex flex-wrap gap-2">{campaignId && <Link href={`/campaigns/${encodeURIComponent(campaignId)}`} className={buttonClass}>View campaign records</Link>}<Link href={folderId ? `/data?folderId=${encodeURIComponent(folderId)}` : "/data"} className={buttonClass}>View imported Data</Link>
           {failed > 0 && <button className={secondaryClass} onClick={downloadFailed}><Download className="mr-2 inline h-4 w-4" />Download failed records CSV</button>}
           <button className={secondaryClass} onClick={() => { setStep(1); setFile(null); setParsed(null); setPreview([]); setResults([]); setError(""); setProgress(0); }}>Start new import</button>
         </div>

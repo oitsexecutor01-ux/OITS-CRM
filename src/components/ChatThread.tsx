@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { FollowUpSystemCard } from "./FollowUpSystemCard";
+import { followUpChatEvent } from "@/lib/follow-up-chat-event";
 import { Send } from "lucide-react";
 import type { ChatMessage } from "@/lib/chat-types";
 
@@ -10,6 +12,7 @@ function mergeMessages(previous: ChatMessage[], incoming: ChatMessage[]) {
 }
 
 export function ChatThread({ channel, userId, onSent }: { channel: string; userId: string; onSent: () => void }) {
+  const [openedAt] = useState(() => Date.now());
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [body, setBody] = useState("");
   const [loading, setLoading] = useState(true);
@@ -119,6 +122,7 @@ export function ChatThread({ channel, userId, onSent }: { channel: string; userI
       {hasMore && <div className="text-center"><button type="button" disabled={loadingOlder} onClick={() => void loadOlder()} className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-indigo-600 disabled:opacity-50">{loadingOlder ? "Loading…" : "Load earlier messages"}</button></div>}
       {loading ? <p className="text-center text-sm text-slate-500">Loading messages…</p> : !messages.length && !blocked && <div className="py-16 text-center"><p className="font-semibold text-slate-700">Start the conversation</p><p className="mt-1 text-sm text-slate-500">Send the first message to this chat.</p></div>}
       {messages.map(message => {
+        if (followUpChatEvent(message)) return <FollowUpSystemCard key={message.id} message={message} fresh={new Date(message.createdAt).getTime() >= openedAt} />;
         const own = message.senderId === userId;
         return <div key={message.id} className={`flex ${own ? "justify-end" : "justify-start"}`}>
           <div className={`max-w-[88%] rounded-2xl px-4 py-3 sm:max-w-[75%] ${own ? "rounded-br-sm bg-indigo-600 text-white" : "rounded-bl-sm border border-slate-200 bg-white text-slate-800"}`}>

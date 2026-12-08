@@ -249,6 +249,7 @@ model User {
   attendance        Attendance[]
   dailyLogs         DailyLog[] @relation("DailyLogAuthor")
   editedDailyLogs   DailyLog[] @relation("DailyLogEditor")
+  dailyLogReviews   DailyLogHistory[]
   assignedTasks     StaffTask[] @relation("StaffTaskAssignee")
   createdTasks      StaffTask[] @relation("StaffTaskCreator")
   taskUpdates       TaskUpdate[]
@@ -323,7 +324,7 @@ model DailyLog {
   title       String
   project     String   @default("")
   details     String
-  status      String   @default("IN_PROGRESS")
+  status      String   @default("PENDING_APPROVAL")
   minutes     Int      @default(0)
   pendingWork String   @default("")
   blockers    String   @default("")
@@ -333,9 +334,29 @@ model DailyLog {
   version     Int      @default(1)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  reviewRemark String @default("")
+  approvedAt DateTime?
+  startedAt DateTime?
+  history DailyLogHistory[]
 
   @@index([workDate, createdAt])
   @@index([authorId, workDate])
+}
+
+model DailyLogHistory {
+  id String @id @default(cuid())
+  logId String
+  log DailyLog @relation(fields: [logId], references: [id], onDelete: Cascade)
+  actorId String
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  action String
+  fromStatus String?
+  toStatus String
+  remark String @default("")
+  snapshot Json
+  createdAt DateTime @default(now())
+
+  @@index([logId, createdAt])
 }
 
 model Attendance {
@@ -641,6 +662,7 @@ model Activity {
 }
 
 model FollowUp {
+  expectedClosingDate   String?
   type                  String @default("CASUAL")
   purpose               String @default("FOLLOW_UP")
   purposeOther          String?

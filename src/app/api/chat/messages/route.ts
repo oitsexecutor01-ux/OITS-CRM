@@ -1,3 +1,4 @@
+import { chatFollowUpAccess } from "@/lib/follow-up-chat-server";
 import { z } from "zod";
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
       orderBy: [{ createdAt: after ? "asc" : "desc" }, { id: after ? "asc" : "desc" }], take: 51,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
-    return NextResponse.json({ messages: after ? rows.slice(0, 50) : rows.slice(0, 50).reverse(), hasMore: rows.length > 50 });
+    return NextResponse.json({ messages: await chatFollowUpAccess(user, after ? rows.slice(0, 50) : rows.slice(0, 50).reverse()), hasMore: rows.length > 50 });
   } catch (error) { return handleApiError(error); }
 }
 

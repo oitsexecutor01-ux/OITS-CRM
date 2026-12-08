@@ -19,7 +19,7 @@ test("admin location filters combine state, city, industry, saver, role, and dis
   assert.deepEqual(ids({ search: "no match" }), []);
 });
 
-test("map endpoint is admin-only and staff location writes enforce ownership and record saver", async () => {
+test("map reads follow staff scope and location writes enforce ownership and record saver", async () => {
   const require = createRequire(import.meta.url);
   const { workAsyncStorage } = require("next/dist/server/app-render/work-async-storage.external");
   const { workUnitAsyncStorage } = require("next/dist/server/app-render/work-unit-async-storage.external");
@@ -34,7 +34,11 @@ test("map endpoint is admin-only and staff location writes enforce ownership and
   let mapReads = 0;
   let writes = 0;
   stub(prisma.user, "findUnique", async () => ({ ...current, email: "test@example.invalid", isActive: true }));
-  stub(prisma.company, "findMany", async () => { mapReads++; return records; });
+  stub(prisma.company, "findMany", async (args: { where: unknown }) => {
+    mapReads++;
+    if (current.id === staff.id) assert.deepEqual(args.where, { OR: [{ sheetOwnerId: null, assignedStaffId: { in: [staff.id] } }, { sheetOwnerId: { in: [staff.id] } }] });
+    return records;
+  });
   stub(prisma.company, "findUnique", async () => ({ assignedStaffId: owner }));
   stub(prisma.company, "update", async (args: { data: { locationUpdatedById: string; locationUpdatedAt: Date } }) => { writes++; assert.equal(args.data.locationUpdatedById, current.id); assert(args.data.locationUpdatedAt instanceof Date); return base; });
   stub(prisma, "$transaction", async (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma));
@@ -45,12 +49,12 @@ test("map endpoint is admin-only and staff location writes enforce ownership and
     return workAsyncStorage.run({ route: "/api/client-map" }, () => workUnitAsyncStorage.run({ type: "request", phase: "render", cookies: { get: (name: string) => name === SESSION_COOKIE_NAME ? { value: token } : undefined } }, handler));
   };
   try {
-    assert.equal((await call(map.GET)).status, 403); assert.equal(mapReads, 0);
+    assert.equal((await call(map.GET)).status, 200); assert.equal(mapReads, 1);
     assert.equal((await call(write)).status, 200); assert.equal(writes, 1);
     owner = "other-staff";
     assert.equal((await call(write)).status, 403); assert.equal(writes, 1);
     current = admin;
-    assert.equal((await call(map.GET)).status, 200); assert.equal(mapReads, 1);
+    assert.equal((await call(map.GET)).status, 200); assert.equal(mapReads, 2);
     assert.equal((await call(write)).status, 200); assert.equal(writes, 2);
   } finally { restores.reverse().forEach((restore) => restore()); }
 });
@@ -75,7 +79,7 @@ test("place search validates provider results and rejects invalid GPS", async ()
   assert.equal(result[0].longitude, 78.14);
 });
 
-test("place search is admin-only, cached, throttled and handles provider failure", async () => {
+test("place search supports staff and admins, caches, throttles and handles provider failure", async () => {
   const require = createRequire(import.meta.url);
   const { workAsyncStorage } = require("next/dist/server/app-render/work-async-storage.external");
   const { workUnitAsyncStorage } = require("next/dist/server/app-render/work-unit-async-storage.external");
@@ -98,11 +102,10 @@ test("place search is admin-only, cached, throttled and handles provider failure
     return workAsyncStorage.run({ route: "/api/client-map/places" }, () => workUnitAsyncStorage.run({ type: "request", phase: "render", cookies: { get: (name: string) => name === SESSION_COOKIE_NAME ? { value: token } : undefined } }, () => places.GET(new Request(`http://localhost/api/client-map/places?q=${encodeURIComponent(q)}`))));
   };
   try {
-    assert.equal((await call("Salem, Tamil Nadu")).status, 403); assert.equal(requests, 0);
-    current = admin;
     assert.equal((await call("ab")).status, 400); assert.equal(requests, 0);
     const response = await call("Salem, Tamil Nadu");
     assert.equal(response.status, 200); assert.equal((await response.json()).places[0].latitude, 11.67);
+    current = admin;
     assert.equal((await call("Salem, Tamil Nadu")).status, 200); assert.equal(requests, 1);
     assert.equal((await call("Kochi, Kerala")).status, 429); assert.equal(requests, 1);
     await new Promise((resolve) => setTimeout(resolve, 1050));

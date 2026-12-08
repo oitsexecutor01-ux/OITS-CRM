@@ -1,5 +1,6 @@
 "use client";
 
+import { chatMessagePreview } from "@/lib/follow-up-chat-event";
 import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, MessageCircle, MessagesSquare, Search, Users, X } from "lucide-react";
@@ -67,7 +68,7 @@ export default function GroupChatPage() {
             return <button key={entry.channel} type="button" onClick={() => open(entry.channel)} className={`mb-1 flex w-full gap-3 rounded-xl p-3 text-left ${channel === entry.channel ? "bg-indigo-50" : "hover:bg-slate-50"}`}>
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600">{tab === "groups" ? <Users className="h-5 w-5" /> : <MessageCircle className="h-5 w-5" />}</span>
               <span className="min-w-0 flex-1"><span className="flex items-center justify-between gap-2"><span className="truncate text-sm font-semibold text-slate-900">{entry.name}</span>{!!summary?.unread && <span aria-label={`${summary.unread} unread messages`} className="rounded-full bg-indigo-600 px-1.5 py-0.5 text-[10px] text-white">{summary.unread > 99 ? "99+" : summary.unread}</span>}</span>
-                <span className="mt-0.5 block truncate text-xs text-slate-500">{summary?.latest ? `${summary.latest.senderId === user?.id ? "You" : summary.latest.senderName}: ${summary.latest.body}` : entry.detail}</span></span>
+                <span className="mt-0.5 block truncate text-xs text-slate-500">{summary?.latest ? chatMessagePreview(summary.latest, user?.id) : entry.detail}</span></span>
             </button>;
           })}
         </div>

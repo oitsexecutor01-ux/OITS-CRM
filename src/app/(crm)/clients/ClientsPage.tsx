@@ -1,4 +1,5 @@
 "use client";
+import { RecordDataStatus } from "@/components/RecordDataStatus";
 import { PageHelp } from "@/components/PageHelp";
 import { DashboardCalendar } from "@/components/DashboardCalendar";
 import { WorkflowActions } from "@/components/WorkflowActions";
@@ -191,6 +192,7 @@ export default function ClientsPage() {
                   <h2 className="mt-3 flex items-center gap-2 text-base font-bold text-slate-900">
                     <Building2 className="h-4 w-4 text-slate-400" />
                     {client.company.name}
+                    <RecordDataStatus step="CLIENTS" recordId={client.id} />
                   </h2>
                   <p className="mt-1 text-xs font-medium text-indigo-600">{client.service}</p>
                   <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-slate-500">

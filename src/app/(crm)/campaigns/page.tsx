@@ -1,7 +1,11 @@
 "use client";
 
+import { CampaignForm } from "@/components/CampaignForm";
+import { useAuth } from "@/components/AppShell";
+import { hasPermission } from "@/lib/rbac";
 import { PageHelp } from "@/components/PageHelp";
 import { CampaignActions } from "@/components/CampaignActions";
+import { BulkDataImportLink } from "@/components/BulkDataImportLink";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CalendarDays, Megaphone, Users } from "lucide-react";
@@ -12,6 +16,8 @@ type Campaign = {
 };
 
 export default function CampaignsPage() {
+  const { user } = useAuth();
+  const [creating, setCreating] = useState(false);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -29,11 +35,12 @@ export default function CampaignsPage() {
   }, [retry]);
   const filtered = campaigns.filter(campaign => [campaign.name, campaign.notes, campaign.channel, campaign.status, campaign.owner.name, campaign.date.slice(0, 10)].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
   return <div className="space-y-6">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold text-slate-900">Campaigns<PageHelp page="campaigns" /></h1><p className="text-sm text-slate-500">Plan outreach using the Data records saved to each campaign.</p></div><Link href="/data" className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">Create from Data →</Link></div>
+    {creating && <CampaignForm onClose={() => setCreating(false)} />}
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold text-slate-900">Campaigns<PageHelp page="campaigns" /></h1><p className="text-sm text-slate-500">Plan outreach using the Data records saved to each campaign.</p></div>{user && hasPermission(user.role, "leads:write") && <button type="button" onClick={() => setCreating(true)} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">Create campaign</button>}</div>
     <input type="search" aria-label="Search campaigns" placeholder="Search campaign, date, channel, status or owner…" value={search} onChange={event => setSearch(event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm" />
     {error ? <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{error} <button type="button" onClick={() => setRetry(value => value + 1)} className="font-semibold underline">Retry</button></p> : loading ? <p className="text-sm text-slate-500">Loading campaigns…</p> : <>
       <p className="text-sm text-slate-500">{filtered.length} campaigns</p>
-      {!filtered.length && <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-slate-500">{search ? "No matching campaigns." : "No campaigns yet. Open Data, filter your records, then choose Move to campaign."}</p>}
+      {!filtered.length && <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-slate-500">{search ? "No matching campaigns." : "No campaigns yet. Choose Create campaign, then bulk import records or add records from Data."}</p>}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{filtered.map(campaign => <article key={campaign.id} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 hover:border-indigo-300">
         <Link href={`/campaigns/${campaign.id}`} className="block space-y-3">
         <div className="flex items-start justify-between gap-3"><Megaphone className="h-6 w-6 text-indigo-600" /><span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">{campaign.status.replaceAll("_", " ")}</span></div>
@@ -43,7 +50,10 @@ export default function CampaignsPage() {
         {campaign.notes && <p className="line-clamp-3 whitespace-pre-wrap text-sm text-slate-500">{campaign.notes}</p>}
         <p className="text-xs text-slate-500">Created by {campaign.owner.name}</p>
         </Link>
-        <CampaignActions campaign={campaign} onSaved={() => setRetry(value => value + 1)} onDeleted={() => setCampaigns(current => current.filter(row => row.id !== campaign.id))} />
+        <div className="flex flex-wrap items-start gap-2">
+          <BulkDataImportLink campaignId={campaign.id} />
+          <CampaignActions campaign={campaign} onSaved={() => setRetry(value => value + 1)} onDeleted={() => setCampaigns(current => current.filter(row => row.id !== campaign.id))} />
+        </div>
       </article>)}</div>
     </>}
   </div>;

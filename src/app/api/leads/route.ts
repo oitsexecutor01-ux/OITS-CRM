@@ -37,6 +37,7 @@ export async function GET(request: Request) {
       where,
       orderBy: { updatedAt: "desc" },
       include: {
+        company: { where: scope.company, select: { address: true, city: true, state: true, postalCode: true, country: true, latitude: true, longitude: true } },
         assignedStaff: { select: { id: true, name: true, role: true } },
         convertedEnquiry: { where: scope.enquiry, select: { id: true, title: true, stage: true } },
         _count: { select: { activities: { where: scope.activity } } },

@@ -1,5 +1,8 @@
 "use client";
 
+import { hasPermission } from "@/lib/rbac";
+
+import { DataStatusProvider } from "@/components/RecordDataStatus";
 import { canManageServiceCatalog } from "@/lib/service-catalog";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { ParallaxBackground } from "@/components/ParallaxBackground";
@@ -35,9 +38,10 @@ import {
   PlugZap,
   UserRound,
   Settings,
+  CreditCard,
 } from "lucide-react";
 import type { Department, OrgRole, UserRole } from "@prisma/client";
-import { ORG_LABELS } from "@/lib/organization";
+import { isLeadership, ORG_LABELS } from "@/lib/organization";
 import { ROLE_LABELS } from "@/lib/rbac";
 import { cn } from "@/lib/utils";
 import {
@@ -144,9 +148,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ...(canManageServiceCatalog(user) ? [{ href: "/services", label: "Categories & Services", icon: FileText }] : []),
     { href: "/sheet-categories", label: "My Sheets", icon: FileSpreadsheet },
     { href: "/team", label: "Team & Roles", icon: ShieldCheck },
+    ...(user && isLeadership(user)
+      ? [{ href: "/subscription", label: "Subscription", icon: CreditCard }]
+      : []),
+    ...(user && hasPermission(user.role, "clients:read") ? [{ href: "/client-map", label: "Client Map", icon: MapPinned }] : []),
     ...(user?.role === "FOUNDER_ADMIN"
       ? [
-          { href: "/client-map", label: "Client Map", icon: MapPinned },
           { href: "/oculix", label: "Oculix AI Pending", icon: Bot },
         ]
       : []),
@@ -294,7 +301,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </button>
               </div>
             ) : null}
-            {children}
+            <DataStatusProvider key={user?.id || "anonymous"}>{children}</DataStatusProvider>
           </SpotlightContainers>
 
           <MobileStickyQuickActions />

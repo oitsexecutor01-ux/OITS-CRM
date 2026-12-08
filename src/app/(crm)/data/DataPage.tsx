@@ -1,32 +1,31 @@
 "use client";
+import { RecordLocations } from "@/components/RecordLocations";
+import type { LocationCompany } from "@/lib/location";
 import { PageHelp } from "@/components/PageHelp";
 import { DataTableScroll } from "@/components/DataTableScroll";
-import { DataRecordCall, type DataLastCall } from "@/components/DataRecordCall";
+import { type DataLastCall } from "@/components/DataRecordCall";
 import { DataRecordRemark } from "@/components/DataRecordRemark";
-import { DataRecordActions } from "@/components/DataRecordActions";
+import { DataRowActions } from "@/components/DataRowActions";
 import { DataRecordStatus, type DataStatus } from "@/components/DataRecordStatus";
-import { CampaignForm } from "@/components/CampaignForm";
+import { MoveToCampaign } from "@/components/MoveToCampaign";
 import { downloadDataRecords } from "@/lib/data-export";
 import { DataFolders } from "@/components/DataFolders";
 import { BulkDataImportLink } from "@/components/BulkDataImportLink";
 import { DashboardCalendar } from "@/components/DashboardCalendar";
-import { WorkflowActions } from "@/components/WorkflowActions";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useRouter } from "next/navigation";
-import { MessageSquare, Mail, Trash2, Download, Megaphone, ChevronLeft, ChevronRight } from "lucide-react";
+import { Trash2, Download, Megaphone, ChevronLeft, ChevronRight } from "lucide-react";
 import { ClientProfileForm } from "@/components/ClientProfileForm";
 import { useAuth } from "@/components/AppShell";
 import { hasPermission } from "@/lib/rbac";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { profileContacts, primaryProfileContact, type ProfileContact } from "@/lib/profile-contact";
-import { normalizePhone } from "@/lib/validators";
 
 interface DataRow {
   id: string; ownerId: string; leadId: string | null; lead: { id: string } | null; createdAt: string;
   canManage: boolean;
-  owner: { name: string }; company: { name: string; industry: string | null; city: string | null };
+  owner: { name: string }; company: LocationCompany & { id: string; name: string; industry: string | null; city: string | null };
   payload: {
     status?: DataStatus;
     remark?: string;
@@ -43,7 +42,6 @@ export default function DataPage() {
 
 function DataPageContent() {
   const { user } = useAuth();
-  const router = useRouter();
   const [records, setRecords] = useState<DataRow[]>([]);
   const params = useSearchParams();
   const [selectedFolder, setFolderId] = useState<string | null>(null);
@@ -56,7 +54,6 @@ function DataPageContent() {
   const [deleting, setDeleting] = useState(false);
   const [folderRefresh, setFolderRefresh] = useState(0);
   const [notice, setNotice] = useState("");
-  const [moving, setMoving] = useState<string | null>(null);
   const [pageInput, setPageInput] = useState("");
   const [rowsPerPage, setRowsPerPage] = useState(25);
   const [pagination, setPagination] = useState({ page: 1, filterKey: "" });
@@ -74,16 +71,6 @@ function DataPageContent() {
     } finally { if (!signal?.aborted) setLoading(false); }
   }, [search, folderId]);
   useEffect(() => { const controller = new AbortController(); void Promise.resolve().then(() => load(controller.signal)); return () => controller.abort(); }, [load]);
-  const move = async (id: string) => {
-    setMoving(id); setError("");
-    try {
-      const res = await fetch(`/api/data/${id}/to-lead`, { method: "POST" });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Unable to move data to Leads.");
-      router.push("/leads");
-    } catch (error) { setError(error instanceof Error ? error.message : "Unable to move data."); }
-    finally { setMoving(null); }
-  };
   async function deleteAll() {
     if (deleting || !window.confirm("Delete ALL Data records available to your account, across every folder? Search and folder filters do not limit this action.\n\nFolders, existing companies, contacts and promoted leads will be kept. This cannot be undone.")) return;
     setDeleting(true); setError(""); setNotice("");
@@ -108,9 +95,9 @@ function DataPageContent() {
   const changePage = (page: number) => setPagination({ page: Math.max(1, Math.min(page, totalPages)), filterKey });
   const resultsReady = !loading && !deleting && !error && loadedFilter === JSON.stringify([search, folderId]) && records.length > 0;
   return <div className="min-w-0 space-y-4 sm:space-y-6">
-    {campaignRecords && <CampaignForm recordIds={campaignRecords} onClose={() => setCampaignRecords(null)} />}
+    {campaignRecords && <MoveToCampaign recordIds={campaignRecords} onClose={() => setCampaignRecords(null)} />}
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h1 className="text-2xl font-bold text-slate-900">Data<PageHelp page="data" /></h1><p className="text-sm text-slate-500">Save company, service and location details, then send a record to Leads.</p></div>
+      <div><h1 className="text-2xl font-bold text-slate-900">Data<PageHelp page="data" /></h1><p className="text-sm text-slate-500">Save company, service and location details, then move matching records to Campaigns.</p></div>
       <div className="grid w-full grid-cols-1 gap-2 min-[380px]:grid-cols-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center [&>a]:min-h-11 [&>a]:justify-center [&>button]:min-h-11 [&>button]:justify-center"><BulkDataImportLink folderId={folderId} />{user && hasPermission(user.role, "leads:write") && <div className="min-w-0 [&>button]:min-h-11 [&>button]:w-full [&>button]:justify-center"><ClientProfileForm destination="data" onSaved={() => { void load(); }} /></div>}</div>
     </div>
     <DataFolders value={folderId} onChange={setFolderId} disabled={deleting} refreshKey={folderRefresh} onDeleted={(ids, count) => {
@@ -133,7 +120,7 @@ function DataPageContent() {
         </select>
       </label>
       <div className="flex items-center gap-3 sm:ml-auto">
-        {user && hasPermission(user.role, "leads:write") && <button type="button" disabled={deleting || moving !== null} onClick={() => void deleteAll()} className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" />{deleting ? "Deleting…" : "Delete all"}</button>}
+        {user && hasPermission(user.role, "leads:write") && <button type="button" disabled={deleting} onClick={() => void deleteAll()} className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" />{deleting ? "Deleting…" : "Delete all"}</button>}
       </div>
       {resultsReady && <p className="w-full text-xs sm:order-last sm:w-auto" aria-live="polite">Showing {pageStart + 1}–{Math.min(pageStart + rowsPerPage, records.length)} of {records.length} records</p>}
     </div>
@@ -142,6 +129,7 @@ function DataPageContent() {
       <p>{error}</p>
       <button type="button" onClick={() => { void load(); }} className="mt-2 font-semibold underline">Retry</button>
     </div>}
+    <RecordLocations title="Data" loading={loading || loadedFilter !== filterKey} records={error ? [] : records.map(record => ({ id: record.id, name: record.company.name, location: record.company, href: `/companies/${record.company.id}` }))} />
     {loading ? <p className="text-sm text-slate-500">Loading data…</p> : error && records.length === 0 ? null : records.length === 0 ? <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-slate-500">{folderId ? "This folder has no matching data. Use Bulk Data Import to upload records." : "No data found. Add a data profile to get started."}</p> :
       <DataTableScroll>
         <table className="w-full min-w-[1150px] text-left text-sm">
@@ -153,12 +141,7 @@ function DataPageContent() {
         const people = profileContacts(record.payload);
         const contactIndex = contactChoices[record.id] ?? record.payload.primaryContactIndex ?? 0;
         const contact = people[contactIndex] || primaryProfileContact(record.payload);
-        const phone = normalizePhone(contact?.phone || contact?.whatsappNumber);
-        const whatsapp = normalizePhone(contact?.whatsappNumber || contact?.phone);
-        const canCall = /^[1-9]\d{6,14}$/.test(phone);
-        const canWhatsApp = /^[1-9]\d{6,14}$/.test(whatsapp);
         const email = contact?.email?.trim() || "";
-        const canEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
         return <tr key={record.id} className="align-top hover:bg-slate-50">
         <td className="px-4 py-4 text-xs tabular-nums text-slate-500">{pageStart + rowIndex + 1}</td>
         <th scope="row" className="min-w-52 max-w-72 px-4 py-4 font-normal">
@@ -184,36 +167,7 @@ function DataPageContent() {
         <td className="px-4 py-4"><DataRecordRemark id={record.id} companyName={record.company.name} value={record.payload.remark ?? ""} canManage={record.canManage} onSaved={remark => setRecords(current => current.map(row => row.id === record.id ? { ...row, payload: { ...row.payload, remark } } : row))} /></td>
         <td className="min-w-32 space-y-1 px-4 py-4 text-xs text-slate-500"><p>{record.owner.name}</p><p className="whitespace-nowrap">{formatDate(record.createdAt)}</p></td>
         <td className="w-80 min-w-80 px-4 py-4">
-        <div className="space-y-2">
-        <div className="grid grid-cols-3 gap-1.5 whitespace-nowrap [&>a]:justify-center">
-          <DataRecordCall id={record.id} phone={phone} name={contact?.name || record.company.name} disabled={!canCall || !record.canManage}
-            onSaved={lastCall => setRecords(current => current.map(row => row.id === record.id ? { ...row, payload: { ...row.payload, lastCall } } : row))} />
-          <a href={canWhatsApp ? `https://wa.me/${whatsapp}` : undefined} target="_blank" rel="noopener noreferrer" aria-disabled={!canWhatsApp}
-            aria-label={`WhatsApp ${contact?.name || record.company.name}`}
-            title={canWhatsApp ? `WhatsApp +${whatsapp}` : "No valid WhatsApp or contact number saved"}
-            className="inline-flex h-8 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-1.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-50">
-            <MessageSquare className="h-3.5 w-3.5" /> WhatsApp
-          </a>
-          <a href={canEmail ? `mailto:${encodeURIComponent(email)}` : undefined} aria-disabled={!canEmail}
-            aria-label={`Email ${contact?.name || record.company.name}`}
-            title={canEmail ? `Email ${email}` : "No valid email address saved"}
-            className="inline-flex h-8 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-1.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-50">
-            <Mail className="h-3.5 w-3.5" /> Email
-          </a>
-        </div>
-        {record.payload.lastCall && <p className="whitespace-normal text-[11px] text-slate-600">
-          <span className="font-semibold text-sky-700">Last called: </span>
-          {new Date(record.payload.lastCall.occurredAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })} IST
-          <span className="block">{record.payload.lastCall.contactName} · +{record.payload.lastCall.phone} · {record.payload.lastCall.staffName}</span>
-          <span className="block text-slate-400">Dialer requested · Call result pending</span>
-        </p>}
-        <div className={`grid items-center gap-1.5 whitespace-nowrap [&>a]:justify-center [&>button]:justify-center [&>button]:min-h-8 grid-cols-2`}>
-        {record.lead ? <Link className="inline-flex h-8 items-center rounded-lg border border-indigo-200 bg-indigo-50 px-1.5 font-semibold text-indigo-600" href="/leads">View Lead →</Link> : record.leadId ? <span className="text-center text-xs text-slate-500">Moved to Leads</span> : record.canManage && <button type="button" disabled={moving !== null} onClick={() => { void move(record.id); }} className="inline-flex h-8 items-center rounded-lg bg-indigo-600 px-1.5 text-xs font-semibold text-white disabled:opacity-50">{moving === record.id ? "Moving…" : "Go to Lead →"}</button>}
-          {(!record.leadId || record.lead) && <WorkflowActions step={record.lead ? "LEADS" : "DATA"} recordId={record.lead?.id || record.id} />}
-        </div>
-        {record.canManage && <div className="grid grid-cols-2 gap-1.5 [&>button]:justify-center [&>p]:col-span-2"><DataRecordActions record={record} onChanged={() => { setFolderRefresh(value => value + 1); void load(); }} /></div>}
-        </div>
-        {!canCall && !canWhatsApp && <p className="mt-2 text-xs text-slate-400">No contact number saved.</p>}
+        <DataRowActions record={record} contact={contact} onChanged={() => { setFolderRefresh(value => value + 1); void load(); }} onMoveToCampaign={() => setCampaignRecords([record.id])} />
         </td>
       </tr>;
       })}</tbody></table></DataTableScroll>}

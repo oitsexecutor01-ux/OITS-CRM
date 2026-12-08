@@ -7,10 +7,66 @@ import { prisma } from "../src/lib/prisma";
 import { signSessionToken, SESSION_COOKIE_NAME } from "../src/lib/auth";
 import { GET as authMe } from "../src/app/api/auth/me/route";
 import { GET as dashboard } from "../src/app/api/dashboard/route";
+import { handleApiError } from "../src/lib/api-helpers";
 
 const require = createRequire(import.meta.url);
 const { workAsyncStorage } = require("next/dist/server/app-render/work-async-storage.external");
 const { workUnitAsyncStorage } = require("next/dist/server/app-render/work-unit-async-storage.external");
+
+test("stale Daily Log clients return setup instructions for reads and saves", async t => {
+  const originalLog = console.error;
+  console.error = () => {};
+  t.after(() => { console.error = originalLog; });
+  for (const message of [
+    'Invalid `prisma.dailyLog.create()` invocation: Unknown argument `history`. Available options are marked with ?.',
+    'Unknown field `history` for include statement on model `DailyLog`. Available options are marked with ?.',
+    'Invalid `prisma.dailyLog.updateMany()` invocation: Unknown argument `reviewRemark`.',
+    'Unknown field `approvedAt` for select statement on model `DailyLog`.',
+    'Unknown field `startedAt` for select statement on model `DailyLog`.',
+  ]) {
+    const response = handleApiError(new Prisma.PrismaClientValidationError(message, { clientVersion: "6.19.3" }));
+    assert.equal(response.status, 503);
+    const body = await response.json();
+    assert.equal(body.code, "CLIENT_RESTART_REQUIRED");
+    assert.match(body.error, /Daily Log/);
+    assert.match(body.error, /npm run dev/);
+    assert.match(body.error, /database update/);
+  }
+});
+
+test("legacy Daily Log status constraints report the pending approval migration", async t => {
+  const originalLog = console.error;
+  console.error = () => {};
+  t.after(() => { console.error = originalLog; });
+  for (const error of [
+    new Prisma.PrismaClientUnknownRequestError('PostgresError: new row violates check constraint "DailyLog_status_check"', { clientVersion: "6.19.3" }),
+    new Prisma.PrismaClientKnownRequestError("Constraint failed", { code: "P2004", clientVersion: "6.19.3", meta: { database_error: "DailyLog_status_check" } }),
+  ]) {
+    const response = handleApiError(error);
+    assert.equal(response.status, 503);
+    const body = await response.json();
+    assert.equal(body.code, "SCHEMA_UPDATE_REQUIRED");
+    assert.match(body.error, /npm run dev/);
+  }
+});
+
+test("stale follow-up clients give restart instructions for both save and calendar reads", async t => {
+  const originalLog = console.error;
+  console.error = () => {};
+  t.after(() => { console.error = originalLog; });
+  for (const message of [
+    "Unknown argument `expectedClosingDate`. Available options are marked with ?.",
+    "Unknown field `expectedClosingDate` for select statement on model `FollowUp`.",
+  ]) {
+    const response = handleApiError(new Prisma.PrismaClientValidationError(message, { clientVersion: "6.19.3" }));
+    assert.equal(response.status, 503);
+    const body = await response.json();
+    assert.equal(body.code, "CLIENT_RESTART_REQUIRED");
+    assert.match(body.error, /npm run dev/);
+    assert.match(body.error, /database update/);
+    assert.doesNotMatch(body.error, /Unknown argument|Unknown field/);
+  }
+});
 
 test("auth and dashboard return JSON 503 during database outages and recover with the same session", async () => {
   const token = await signSessionToken({ sub: "test-user", name: "Test", email: "test@example.invalid", role: "SALES_STAFF" });

@@ -17,14 +17,14 @@ function help(title: string, description: string, features: [string, string][], 
 export const PAGE_HELP: Record<string, PageHelpContent> = {
   dashboard: help("Dashboard", "Your daily overview of sales and team work.", [
     ["Summary cards", "Review the totals available to your account."],
-    ["Quick Actions", "Open Data, Leads, Enquiry and Clients from the workflow shortcuts."],
+    ["Quick Actions", "Open Data, Campaigns, Leads, Enquiry and Clients from the workflow shortcuts."],
     ["Calendar", "Review scheduled follow-ups and staff tasks. Use the calendar legend to identify each colour."],
   ], ["Review today's work and follow-ups.", "Open the relevant page from a shortcut or calendar item."]),
   data: help("Data", "Collect company and contact details before moving them into your sales pipeline.", [
     ["Add Data", "Save company details, contacts, services and location. Use front/back scan to help fill the form, then review the result."],
     ["Folders & import", "Create a folder first, then import records into it using Bulk Data Import."],
     ["Search & status", "Find records and set Hot, Warm or Cold when needed. New records can have an empty status."],
-    ["Campaigns & Leads", "Save selected records to a campaign or use Go to Lead to begin sales follow-up."],
+    ["Campaigns", "Move matching records to a campaign, then use Go to Lead inside the campaign to begin sales follow-up."],
   ], ["Add a record or import into a folder.", "Review contact details and update the status.", "Move the record to Leads when ready."]),
   "bulk-import": help("Bulk Data Import", "Import many Data records from a spreadsheet.", [
     ["Choose a folder", "Select the destination folder before importing."],
@@ -60,14 +60,16 @@ export const PAGE_HELP: Record<string, PageHelpContent> = {
     ["Status", "Update the task status as work progresses."],
   ], ["Open a task or use Assign Task if available.", "Review the instructions and deadline.", "Update progress and mark completed work accordingly."]),
   "daily-logs": help("Daily Logs", "Record daily work and review entries available to your reporting chain.", [
-    ["Work entry", "Record your daily activities and progress."],
+    ["Submit for approval", "New work starts as Pending approval. A reporting superior can approve it or return it with a remark."],
+    ["Corrections", "Read the review remark, correct your entry and resubmit. Each submission and review remains in the history."],
+    ["Start work", "After approval, use Start Work. You can then record time and update progress or completion."],
     ["Find entries", "Use search and the available date or staff filters to find a log."],
-  ], ["Choose the work date and enter your update.", "Save the entry and review it in the list."], "Your own logs and permitted team logs are shown. Lower roles and unrelated teams do not automatically gain access to your entries."),
+  ], ["Choose the work date and submit your plan.", "Correct and resubmit if changes are requested.", "Wait for approval, then start work and update progress."], "Your own logs and your reporting team's logs are shown. Only reporting superiors can approve; you cannot approve your own work."),
   campaigns: help("Campaigns", "Organise outreach around a saved set of Data records.", [
-    ["Create from Data", "Go to Data, filter or select records, then save them to a named campaign."],
+    ["Create campaign", "Create a campaign, open it and use Bulk Data Import to add spreadsheet records directly. You can also move existing search/filter results from Data."],
     ["Campaign records", "Open a campaign to work with the records added to it."],
     ["Manage", "Use the available edit and delete actions to maintain the campaign."],
-  ], ["Select the relevant records on Data.", "Create a campaign with a name and date.", "Open it here to review the saved records."]),
+  ], ["Create a campaign with a name and date.", "Search or filter Data, then move matching records into the campaign.", "Open it here to review the saved records."]),
   team: help("Team & Roles", "View your organisation and manage staff within your permissions.", [
     ["Team views", "Use the list or organisation tree to see reporting relationships."],
     ["Create members", "Select the role, department and reporting manager from the available options."],
@@ -142,7 +144,7 @@ export const PAGE_HELP: Record<string, PageHelpContent> = {
     ["Map locations", "Review records with saved location details."],
     ["Refresh", "Reload the map after location details change."],
     ["Add Client", "Open Clients to add a profile and its location."],
-  ], ["Review the map and available filters.", "Open a location to inspect its details."], "This page is available to authorised administrators."),
+  ], ["Review the map and available filters.", "Open a location to inspect its details."], "Locations follow your account and reporting team access."),
   oculix: help("Oculix AI Pending Records", "Review incoming AI records before entering them into the CRM.", [
     ["Review", "Read the sender, company, contact information and conversation summary."],
     ["Enter to CRM", "Verify the details and complete the confirmation before saving."],
@@ -168,6 +170,6 @@ PAGE_HELP["enquiry-detail"] = help("Enquiry Details", "Manage the details and pr
 ], ["Review the enquiry details and current stage.", "Update the opportunity using the available actions."]);
 
 PAGE_HELP["campaign-detail"] = help("Campaign Records", "Work with the Data records saved to this campaign.", [
-  ["Saved records", "Review and search the records associated with this campaign."],
+  ["Saved records", "Review and search the records associated with this campaign. Use Bulk Data Import to save spreadsheet records directly into this campaign and Data."],
   ["Outreach", "Use the available record actions and contact shortcuts for your outreach."],
 ], ["Review the campaign name, date and status.", "Find a saved record and take the next available action."]);

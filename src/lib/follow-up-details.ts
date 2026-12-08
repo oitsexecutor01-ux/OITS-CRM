@@ -24,6 +24,7 @@ export const followUpDetailsSchema = z.object({
   purposeOther: z.string().trim().max(300).nullable().optional(),
   location: z.string().trim().max(300).nullable().optional(),
   endsAt: z.string().nullable().optional(),
+  expectedClosingDate: z.union([z.iso.date(), z.literal("")]).nullable().optional(),
   timezone: z.string().trim().max(100).default("Asia/Kolkata"),
   contactTimezone: z.string().trim().max(100).nullable().optional(),
 });

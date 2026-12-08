@@ -13,11 +13,16 @@ export function locationDraft(company: LocationCompany): LocationDraft {
 export function LocationMap({ company, name }: { company: LocationCompany; name: string }) {
   if (!hasCoordinates(company)) return <p className="text-sm text-slate-500">Location has not been saved yet.</p>;
   const { latitude: lat, longitude: lng } = company;
+  const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+  const address = [company.address, company.city, company.state, company.postalCode, company.country].filter(Boolean).join(", ");
   const bbox = [Math.max(-180, lng - .015), Math.max(-90, lat - .01), Math.min(180, lng + .015), Math.min(90, lat + .01)].join(",");
   return <div className="space-y-3">
-    <p className="text-sm text-slate-600">{[company.address, company.city, company.state, company.postalCode, company.country].filter(Boolean).join(", ")}</p>
-    <iframe title={`${name} location map`} className="h-64 w-full rounded-xl border border-slate-200" loading="lazy" referrerPolicy="no-referrer" src={`https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${lat},${lng}`} />
-    <div className="flex flex-wrap justify-between gap-2 text-xs"><span className="text-slate-500">{lat.toFixed(6)}, {lng.toFixed(6)}</span><a className="font-semibold text-indigo-600 hover:underline" href={`https://www.google.com/maps/search/?api=1&query=${lat},${lng}`} target="_blank" rel="noopener noreferrer">Open in Google Maps ↗</a></div>
+    <a href={googleMapsUrl} target="_blank" rel="noopener noreferrer" className="block text-sm text-indigo-600 hover:underline">{address || `${name} location`} ↗</a>
+    <a href={googleMapsUrl} target="_blank" rel="noopener noreferrer" aria-label={`Open ${name} location in Google Maps`} className="relative block overflow-hidden rounded-xl focus-visible:outline-2 focus-visible:outline-indigo-600">
+      <iframe title={`${name} location map`} tabIndex={-1} aria-hidden="true" className="pointer-events-none h-64 w-full rounded-xl border border-slate-200" loading="lazy" referrerPolicy="no-referrer" src={`https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${lat},${lng}`} />
+      <span aria-hidden="true" className="absolute bottom-3 right-3 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-indigo-600 shadow-sm">Open in Google Maps ↗</span>
+    </a>
+    <div className="flex flex-wrap justify-between gap-2 text-xs"><span className="text-slate-500">{lat.toFixed(6)}, {lng.toFixed(6)}</span><a className="font-semibold text-indigo-600 hover:underline" href={googleMapsUrl} target="_blank" rel="noopener noreferrer">Open in Google Maps ↗</a></div>
   </div>;
 }
 export function LocationFields({ value, onChange }: { value: LocationDraft; onChange: (value: LocationDraft) => void }) {

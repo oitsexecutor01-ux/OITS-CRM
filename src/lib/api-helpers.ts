@@ -28,6 +28,31 @@ export function handleApiError(error: unknown) {
 
   // Prisma's external module can remain cached in a running Next.js process
   // after generation. Distinguish this from a missing database column (P2022).
+  if ((error instanceof Prisma.PrismaClientUnknownRequestError || error instanceof Prisma.PrismaClientKnownRequestError) &&
+    /DailyLog_status_check/.test(error.message + (error instanceof Prisma.PrismaClientKnownRequestError ? JSON.stringify(error.meta ?? {}) : ""))) {
+    console.error("[CRM Daily Log Database Update Required]:", error);
+    return NextResponse.json(
+      { error: "Daily Log approval database update is pending. Restart using npm run dev to apply it, then refresh and submit again.", code: "SCHEMA_UPDATE_REQUIRED" },
+      { status: 503 }
+    );
+  }
+  if (error instanceof Prisma.PrismaClientValidationError &&
+    /(?:prisma\.dailyLog\.|model [`'"]DailyLog[`'"])/.test(error.message) &&
+    /Unknown (?:argument|field) [`'"](?:history|reviewRemark|approvedAt|startedAt)[`'"]/.test(error.message)) {
+    console.error("[CRM Daily Log Client Restart Required]:", error);
+    return NextResponse.json(
+      { error: "Daily Log approval setup needs a CRM server restart. Stop the running server and run npm run dev to apply the database update and reload Prisma. Then refresh and submit your log again.", code: "CLIENT_RESTART_REQUIRED" },
+      { status: 503 }
+    );
+  }
+  if (error instanceof Prisma.PrismaClientValidationError &&
+    /Unknown (?:argument|field) [`'"]expectedClosingDate[`'"]/.test(error.message)) {
+    console.error("[CRM Follow-up Client Restart Required]:", error);
+    return NextResponse.json(
+      { error: "Follow-up update needs a CRM server restart. Stop the running server, run npm run dev to apply the database update and reload Prisma, then refresh this page and save again.", code: "CLIENT_RESTART_REQUIRED" },
+      { status: 503 }
+    );
+  }
   if (error instanceof Prisma.PrismaClientValidationError &&
     /Unknown (?:argument|field) [`'"](?:workflowStep|workflowRecordId|workflowOriginStep|workflowOriginRecordId)[`'"]/.test(error.message)) {
     console.error("[CRM Client Restart Required]:", error);

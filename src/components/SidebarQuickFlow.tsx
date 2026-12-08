@@ -9,12 +9,13 @@ import "./QuickFlow.css";
 
 export const FLOW_STEPS = [
   { step: 1, label: "Data", shortLabel: "Data", hint: "Save company details", href: "/data" },
-  { step: 2, label: "Leads", shortLabel: "Leads", hint: "Qualify & prepare quotation", href: "/leads" },
-  { step: 3, label: "Enquiry Pipeline", shortLabel: "Pipeline", hint: "Negotiate, win or repeat", href: "/enquiries" },
-  { step: 4, label: "Clients", shortLabel: "Clients", hint: "Convert & onboard", href: "/clients" },
+  { step: 2, label: "Campaigns", shortLabel: "Campaigns", hint: "Plan outreach & select leads", href: "/campaigns" },
+  { step: 3, label: "Leads", shortLabel: "Leads", hint: "Qualify & prepare quotation", href: "/leads" },
+  { step: 4, label: "Enquiry", shortLabel: "Enquiry", hint: "Negotiate, win or repeat", href: "/enquiries" },
+  { step: 5, label: "Clients", shortLabel: "Clients", hint: "Convert & onboard", href: "/clients" },
 ];
 
-const STORAGE_KEY = "oits_crm_sales_flow_v2_done";
+const STORAGE_KEY = "oits_crm_sales_flow_v3_done";
 
 const EMPTY_STEPS: number[] = [];
 const CHANGE_EVENT = "oits-quick-flow-change";
@@ -87,7 +88,7 @@ export function SidebarQuickActionLink({ onNavigate }: { onNavigate?: () => void
             isActive ? "bg-white/20 text-white" : "bg-indigo-500/15 text-indigo-400"
           )}
         >
-          4 Steps
+          5 Steps
         </span>
       </Link>
     </div>
@@ -158,7 +159,7 @@ export function MainQuickFlowPipeline() {
               ) : (
                 <>
                   <Check className="h-3 w-3" />
-                  <span>Complete Step 4</span>
+                  <span>Complete Step 5</span>
                 </>
               )}
             </button>
@@ -166,7 +167,7 @@ export function MainQuickFlowPipeline() {
         </div>
 
         <div className="quick-flow-panel overflow-x-auto rounded-xl border border-slate-200/90 bg-white p-1 shadow-xs sm:rounded-2xl sm:p-2">
-          {/* Desktop / Tablet: 4-step pipeline */}
+          {/* Desktop / Tablet: 5-step pipeline */}
           <div className="hidden min-w-max items-center gap-2 sm:flex lg:min-w-0">
             {FLOW_STEPS.map((item, idx) => {
               const isActive = idx === activeIdx;
@@ -178,6 +179,7 @@ export function MainQuickFlowPipeline() {
                     href={item.href}
                     aria-current={isActive ? "step" : undefined}
                     data-active={isActive}
+                    data-flow-step={item.step}
                     className={cn(
                       "quick-flow-step flex min-w-[185px] flex-1 items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 transition-all lg:min-w-0",
                       isActive
@@ -188,7 +190,7 @@ export function MainQuickFlowPipeline() {
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span
                         className={cn(
-                          "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold transition-colors",
+                          "quick-flow-number flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold transition-colors",
                           isDone && !isActive
                             ? "border border-emerald-200 bg-emerald-50 text-emerald-600"
                             : isActive
@@ -228,9 +230,9 @@ export function MainQuickFlowPipeline() {
             })}
           </div>
 
-          {/* Mobile: Four equal steps with compact Done/Next control */}
+          {/* Mobile: Five equal steps with compact Done/Next control */}
           <div className="flex items-center justify-between gap-2 sm:hidden">
-            <div className="grid min-w-0 flex-1 grid-cols-4 gap-1">
+            <div className="grid min-w-0 flex-1 grid-cols-5 gap-1">
               {FLOW_STEPS.map((item, idx) => {
                 const isActive = idx === activeIdx;
                 const isDone = completed.includes(item.step);
@@ -241,6 +243,7 @@ export function MainQuickFlowPipeline() {
                     href={item.href}
                     aria-current={isActive ? "step" : undefined}
                     data-active={isActive}
+                    data-flow-step={item.step}
                     className={cn(
                       "quick-flow-step flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 rounded-lg border px-1 py-1.5 transition-all",
                       isActive
@@ -250,7 +253,7 @@ export function MainQuickFlowPipeline() {
                   >
                     <span
                       className={cn(
-                        "flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold",
+                        "quick-flow-number flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold",
                         isDone && !isActive
                           ? "bg-emerald-100 text-emerald-700"
                           : isActive
@@ -323,7 +326,7 @@ export function MobileStickyQuickActions() {
           <div className="quick-flow-panel w-64 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xl">
             <div className="mb-2 flex items-center justify-between px-1.5">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Quick Actions · 4 Steps
+                Quick Actions · 5 Steps
               </span>
               <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-600">
                 {completed.length}/{FLOW_STEPS.length}
@@ -340,6 +343,7 @@ export function MobileStickyQuickActions() {
                     href={item.href}
                     aria-current={isActive ? "step" : undefined}
                     data-active={isActive}
+                    data-flow-step={item.step}
                     onClick={() => setOpen(false)}
                     className={cn(
                       "quick-flow-step flex items-center justify-between rounded-xl px-2.5 py-2 text-xs font-semibold transition",
@@ -351,7 +355,7 @@ export function MobileStickyQuickActions() {
                     <div className="flex items-center gap-2">
                       <span
                         className={cn(
-                          "flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold",
+                          "quick-flow-number flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold",
                           isDone && !isActive
                             ? "bg-emerald-100 text-emerald-700"
                             : isActive
@@ -361,7 +365,7 @@ export function MobileStickyQuickActions() {
                       >
                         {isDone && !isActive ? <Check className="h-3 w-3" /> : item.step}
                       </span>
-                      <span>
+                      <span className="quick-flow-title">
                         Step {item.step}: {item.label}
                       </span>
                     </div>
@@ -379,7 +383,7 @@ export function MobileStickyQuickActions() {
               >
                 {nextStep
                   ? `Done Step ${currentStep.step} → Step ${nextStep.step}`
-                  : "Complete Step 4 ✓"}
+                  : "Complete Step 5 ✓"}
               </button>
             )}
           </div>

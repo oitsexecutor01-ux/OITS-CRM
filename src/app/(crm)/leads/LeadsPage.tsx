@@ -1,4 +1,7 @@
 "use client";
+import { RecordLocations } from "@/components/RecordLocations";
+import { hasCoordinates, locationSchema, type LocationCompany } from "@/lib/location";
+import { RecordDataStatus } from "@/components/RecordDataStatus";
 import { PageHelp } from "@/components/PageHelp";
 import { ServicePicker } from "@/components/ServicePicker";
 import { DashboardCalendar } from "@/components/DashboardCalendar";
@@ -31,6 +34,7 @@ import { LEAD_SOURCES, formatDateTime } from "@/lib/utils";
 interface LeadRow {
   id: string;
   companyId?: string | null;
+  company?: LocationCompany | null;
   companyName: string;
   contactName: string;
   jobTitle?: string | null;
@@ -133,9 +137,13 @@ export default function LeadsPage() {
 
   useEffect(() => {
     let active = true;
-    loadLeads()
+    Promise.resolve().then(() => {
+      if (!active) return null;
+      setLoading(true);
+      return loadLeads();
+    })
       .then((loadedLeads) => {
-        if (!active) return;
+        if (!active || !loadedLeads) return;
         setLeads(loadedLeads);
         setLoadError(null);
       })
@@ -342,6 +350,11 @@ export default function LeadsPage() {
         </select>
       </div>
 
+      <RecordLocations title="Lead" loading={loading} records={leads.filter(lead => viewMode !== "pipeline" || LEAD_PIPELINE.some(column => (!statusFilter || column.key === statusFilter) && column.key === leadPipelineStage(lead.status))).map(lead => {
+        const savedLocation = locationSchema.safeParse(savedSalesProfile(lead.profile)?.location);
+        return { id: lead.id, name: lead.companyName, location: lead.company && hasCoordinates(lead.company) ? lead.company : savedLocation.success ? savedLocation.data : {}, href: lead.companyId ? `/companies/${lead.companyId}` : undefined };
+      })} />
+
       <div className="flex gap-2">
         <button type="button" onClick={() => setViewMode("pipeline")} className={`rounded-lg px-4 py-2 text-xs font-semibold ${viewMode === "pipeline" ? "bg-indigo-600 text-white" : "bg-white text-slate-600"}`}>Pipeline</button>
         <button type="button" onClick={() => setViewMode("list")} className={`rounded-lg px-4 py-2 text-xs font-semibold ${viewMode === "list" ? "bg-indigo-600 text-white" : "bg-white text-slate-600"}`}>List & History</button>
@@ -355,7 +368,7 @@ export default function LeadsPage() {
               <h2 className="flex justify-between px-1 text-sm font-bold text-slate-700"><span>{column.label}</span><span>{items.length}</span></h2>
               {items.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-400">No leads</p>}
               {items.map((lead) => <article key={lead.id} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-                <div><h3 className="text-sm font-bold text-slate-900">{lead.companyName}</h3><p className="text-xs text-slate-500">{lead.contactName}</p></div>
+                <div><h3 className="text-sm font-bold text-slate-900">{lead.companyName}</h3><RecordDataStatus step="LEADS" recordId={lead.id} /><p className="text-xs text-slate-500">{lead.contactName}</p></div>
                 <p className="text-xs text-slate-600">{[lead.phone, lead.email].filter(Boolean).join(" · ")}</p>
                 <p className="text-xs text-slate-500">{lead.source} · {lead.assignedStaff?.name || "Unassigned"}</p>
                 {canWrite && canEditWork(user, lead.assignedStaffId) && <select aria-label={`Stage for ${lead.companyName}`} value={leadPipelineStage(lead.status)} disabled={movingId !== null} onChange={(event) => { void moveLead(lead, event.target.value as LeadRow["status"]); }} className="w-full rounded-lg border border-slate-200 p-2 text-xs">{LEAD_PIPELINE.map((stage) => <option key={stage.key} value={stage.key}>{stage.label}</option>)}</select>}
@@ -426,7 +439,7 @@ export default function LeadsPage() {
                 leads.map((lead) => (
                   <tr key={lead.id} className="hover:bg-slate-50/70">
                     <td className="px-5 py-3.5">
-                      <div className="font-semibold text-slate-900">{lead.companyName}</div>
+                      <div className="font-semibold text-slate-900">{lead.companyName}</div><RecordDataStatus step="LEADS" recordId={lead.id} />
                       <div className="text-xs text-slate-600">
                         {lead.contactName}
                         {lead.jobTitle ? ` • ${lead.jobTitle}` : ""}

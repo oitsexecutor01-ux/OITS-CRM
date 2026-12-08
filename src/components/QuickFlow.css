@@ -9,33 +9,43 @@ html[data-theme="dark"] .quick-flow-panel {
   border-color: var(--border);
 }
 
-html[data-theme="dark"] .quick-flow-step {
-  color: var(--foreground);
-}
+/* Keep the five workflow colors consistent with the Follow-ups source badges. */
+.quick-flow-step[data-flow-step="1"] { --flow-color: #3b82f6; --flow-ink: #1d4ed8; }
+.quick-flow-step[data-flow-step="2"] { --flow-color: #8b5cf6; --flow-ink: #6d28d9; }
+.quick-flow-step[data-flow-step="3"] { --flow-color: #f97316; --flow-ink: #c2410c; }
+.quick-flow-step[data-flow-step="4"] { --flow-color: #f43f5e; --flow-ink: #be123c; }
+.quick-flow-step[data-flow-step="5"] { --flow-color: #10b981; --flow-ink: #047857; }
 
-html[data-theme="dark"] .quick-flow-step:hover {
-  background-color: var(--secondary);
+html .quick-flow-step[data-flow-step] {
+  --flow-surface: color-mix(in srgb, var(--flow-color) 7%, var(--card, white));
+  background-color: var(--flow-surface);
+  border: 1px solid color-mix(in srgb, var(--flow-color) 24%, transparent);
+  color: var(--flow-ink);
 }
-
-html[data-theme="dark"] .quick-flow-step[data-active="true"] {
-  background-color: var(--accent);
-  border-color: var(--primary);
-  color: var(--accent-foreground);
+html .quick-flow-step[data-flow-step]:hover {
+  background-color: color-mix(in srgb, var(--flow-color) 14%, var(--card, white));
 }
-
-html[data-theme="dark"] .quick-flow-title {
-  color: var(--foreground);
+html .quick-flow-step[data-flow-step][data-active="true"] {
+  background-color: color-mix(in srgb, var(--flow-color) 15%, var(--card, white));
+  border-color: var(--flow-color);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--flow-color) 35%, transparent);
 }
-
-html[data-theme="dark"] .quick-flow-hint {
-  color: var(--muted-foreground);
+html .quick-flow-step[data-flow-step] .quick-flow-title,
+html .quick-flow-step[data-flow-step] .quick-flow-current {
+  color: var(--flow-ink);
 }
-
-html[data-theme="dark"] .quick-flow-step[data-active="true"] .quick-flow-title {
-  color: var(--primary);
+html .quick-flow-step[data-flow-step] .quick-flow-number {
+  color: var(--flow-ink);
+  background-color: color-mix(in srgb, var(--flow-color) 16%, var(--card, white));
+  border: 1px solid color-mix(in srgb, var(--flow-color) 30%, transparent);
+  box-shadow: none;
 }
-
-html[data-theme="dark"] .quick-flow-step[data-active="true"] .quick-flow-hint,
-html[data-theme="dark"] .quick-flow-current {
-  color: var(--accent-foreground);
+html .quick-flow-step[data-flow-step][data-active="true"] .quick-flow-number {
+  color: white;
+  background-color: var(--flow-color);
+  border-color: var(--flow-color);
 }
+html[data-theme="dark"] .quick-flow-step[data-flow-step] {
+  --flow-ink: color-mix(in srgb, var(--flow-color) 48%, white);
+}
+html[data-theme="dark"] .quick-flow-hint { color: var(--muted-foreground); }

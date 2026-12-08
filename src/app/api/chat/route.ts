@@ -19,7 +19,7 @@ export async function GET() {
       channels.length ? prisma.$queryRaw<ChatMessage[]>`SELECT DISTINCT ON ("channel") * FROM "ChatMessage"
         WHERE "channel" IN (${Prisma.join(channels)}) ORDER BY "channel", "createdAt" DESC, "id" DESC` : Promise.resolve([] as ChatMessage[]),
       prisma.chatMessage.groupBy({ by: ["channel"], where: {
-        senderId: { not: user.id },
+        AND: [{ OR: [{ senderId: null }, { senderId: { not: user.id } }] }],
         OR: channels.map(channel => ({ channel, createdAt: { gt: reads.find(read => read.channel === channel)?.readAt ?? new Date(0) } })),
       }, _count: { _all: true } }),
     ]);

@@ -255,6 +255,8 @@ export const followUpActionSchema = z.object({
   title: z.string().trim().min(2).max(180).optional(),
   notes: z.string().trim().max(2000).nullable().optional(),
   action: z.enum(["COMPLETE", "SNOOZE", "RESCHEDULE", "EDIT", "CANCEL"]),
+  assignedToId: z.string().trim().min(1).optional(),
+  version: z.string().datetime().optional(),
   snoozeMinutes: z.coerce.number().int().min(5).max(10080).optional(),
   newDueAt: optionalDateSchema.optional().nullable(),
   reminderMinutesBefore: z.coerce.number().int().min(0).max(10080).optional(),

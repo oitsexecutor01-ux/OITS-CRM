@@ -8,6 +8,7 @@ import { GET as listData, POST as createData } from "../src/app/api/data/route";
 import { POST as toLead } from "../src/app/api/data/[id]/to-lead/route";
 import { POST as toEnquiry } from "../src/app/api/leads/[id]/convert/route";
 import { PATCH as updateEnquiry } from "../src/app/api/enquiries/[id]/route";
+import { GET as listEnquiries } from "../src/app/api/enquiries/route";
 import { PATCH as updateLead } from "../src/app/api/leads/[id]/route";
 import { POST as createClient } from "../src/app/api/clients/route";
 import { POST as toClient } from "../src/app/api/enquiries/[id]/convert-client/route";
@@ -153,10 +154,19 @@ test("Data → Lead → Enquiry → Repeat → Lead → Won → Client preserves
   assert.equal(enquiries[0].stage, "NEW");
   assert.equal(contacts.find(contact => contact.id === enquiries[0].contactId)?.name, profile.contact.name, "A shared phone cannot select another person");
   assert.deepEqual(enquiries[0].profile, records[0].payload);
+  response = await call(updateEnquiry, `enquiries/${enquiries[0].id}`, { currency: "USD" }, "PATCH");
+  assert.equal(response.status, 200);
   for (const stage of ["PROPOSAL_SENT", "QUALIFIED", "QUOTATION", "NEGOTIATION", "WON", "REPEAT", "REPEAT", "WON", "REPEAT"]) {
     response = await call(updateEnquiry, `enquiries/${enquiries[0].id}`, { stage }, "PATCH");
     assert.equal(response.status, 200, JSON.stringify(await response.json()));
+    assert.equal(enquiries[0].currency, "USD", "A stage-only update must preserve the quoted currency");
   }
+  response = await call(updateEnquiry, `enquiries/${enquiries[0].id}`, { notes: "Updated repeat notes" }, "PATCH");
+  assert.equal(response.status, 200);
+  assert.equal(enquiries[0].stage, "REPEAT", "A notes-only update must preserve the stage");
+  assert.equal(enquiries[0].currency, "USD");
+  response = await call(listEnquiries, "enquiries?stage=INVALID");
+  assert.equal(response.status, 400, "Invalid stage filters must be rejected before querying Prisma");
   assert.equal(leads.length, 2, "Repeat toggles must reuse the same new lead");
   assert.equal(enquiries.length, 1, "Original enquiry history survives Repeat");
   const repeatHistory = activities.find(a => a.enquiryId === enquiries[0].id && a.summary.includes("returned to Leads"));

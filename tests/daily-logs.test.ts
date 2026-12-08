@@ -2,10 +2,22 @@ import "./helpers/next-request-context";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
-import { dailyLogSchema, logDateSchema } from "../src/lib/daily-logs";
+import { dailyLogSchema, logDateSchema, DAILY_LOG_STATUSES } from "../src/lib/daily-logs";
+import { readFileSync } from "node:fs";
 import { attendanceDate } from "../src/lib/attendance";
 
-const input = { workDate: attendanceDate(), title: "Client follow-ups", project: "CRM", details: "Called clients and updated enquiries.", status: "IN_PROGRESS", minutes: 60, pendingWork: "Send proposal", blockers: "Waiting for pricing", nextPlan: "Follow up tomorrow" };
+const input = { workDate: attendanceDate(), title: "Client follow-ups", project: "CRM", details: "Call clients and update enquiries.", status: "PENDING_APPROVAL", minutes: 0, pendingWork: "Send proposal", blockers: "Waiting for pricing", nextPlan: "Follow up tomorrow" };
+
+test("approval migration replaces the legacy status constraint with all supported workflow states", () => {
+  const sql = readFileSync(new URL("../prisma/updates/20261208_daily_log_approval.sql", import.meta.url), "utf8");
+  assert.match(sql, /DROP CONSTRAINT IF EXISTS "DailyLog_status_check"/);
+  const check = sql.match(/CHECK \("status" IN \(([^)]+)\)\)/);
+  assert(check, "Migration must update the status CHECK, not just its default");
+  const allowed = [...check[1].matchAll(/'([^']+)'/g)].map(match => match[1]);
+  assert.deepEqual(allowed.sort(), Object.keys(DAILY_LOG_STATUSES).sort());
+  assert.match(sql, /^BEGIN;/m);
+  assert.match(sql, /COMMIT;\s*$/);
+});
 test("daily logs reject invalid dates, blank work, invalid time and identity injection", () => {
   assert(dailyLogSchema.safeParse(input).success);
   assert(logDateSchema.safeParse("2024-02-29").success);
@@ -13,7 +25,7 @@ test("daily logs reject invalid dates, blank work, invalid time and identity inj
   for (const extra of [{ title: " " }, { details: " " }, { minutes: -1 }, { minutes: 1441 }, { minutes: 1.5 }, { status: "OTHER" }, { authorId: "other" }]) assert.equal(dailyLogSchema.safeParse({ ...input, ...extra }).success, false);
 });
 
-test("daily log creation, filters, read scopes, author-only edits and conflicts", async () => {
+test("daily logs require superior approval, preserve resubmission history and block unauthorized or stale actions", async t => {
   const require = createRequire(import.meta.url);
   const { workAsyncStorage } = require("next/dist/server/app-render/work-async-storage.external");
   const { workUnitAsyncStorage } = require("next/dist/server/app-render/work-unit-async-storage.external");
@@ -37,85 +49,152 @@ test("daily log creation, filters, read scopes, author-only edits and conflicts"
     { id: "ceo", orgRole: "CEO", role: "SALES_STAFF", reportsToId: null },
   ].map(member => ({ ...member, email: `${member.id}@example.invalid`, name: member.id, isActive: true }));
   let person = team[0];
-  const saved = { id: "log", authorId: "staff", updatedById: "staff", version: 1, ...input };
-  let writes = 0;
-  let lastList: { where: Record<string, unknown>; skip: number; take: number };
+  // Prisma test doubles hold snapshots and relations with heterogeneous shapes.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  type Row = Record<string, any>;
+  let saved: Row = {};
+  const history: Row[] = [];
   let conflict = false;
-  const restores: Array<() => void> = [];
-  const stub = (target: object, key: string, value: unknown) => { const original = Reflect.get(target, key); Reflect.set(target, key, value); restores.push(() => { Reflect.set(target, key, original); }); };
-  type AuthorFilter = { id?: string | { in: string[] }; orgRole?: string; reportsToId?: string; OR?: AuthorFilter[] };
-  type LogFilter = { id?: string; authorId?: string; author?: AuthorFilter };
-  const matchesAuthor = (member: typeof person, filter: AuthorFilter): boolean =>
-    (filter.id === undefined || (typeof filter.id === "string" ? member.id === filter.id : filter.id.in.includes(member.id))) &&
-    (filter.orgRole === undefined || member.orgRole === filter.orgRole) &&
-    (filter.reportsToId === undefined || member.reportsToId === filter.reportsToId) &&
-    (!filter.OR || filter.OR.some(option => matchesAuthor(member, option)));
-  const matchesLog = (filter: LogFilter) => (!filter.id || filter.id === saved.id) &&
-    (!filter.authorId || filter.authorId === saved.authorId) &&
-    (!filter.author || matchesAuthor(team[0], filter.author));
-  stub(prisma.user, "findUnique", async () => person);
-  stub(prisma.user, "findMany", async ({ where }: { where?: AuthorFilter }) => where ? team.filter(member => matchesAuthor(member, where)) : team);
-  stub(prisma.dailyLog, "findMany", async (args: typeof lastList) => { lastList = args; return matchesLog(args.where) ? [saved] : []; });
-  stub(prisma.dailyLog, "count", async ({ where }: { where: LogFilter }) => matchesLog(where) ? 1 : 0);
-  stub(prisma.dailyLog, "create", async ({ data }: { data: typeof saved }) => { writes++; assert.equal(data.authorId, person.id); assert.equal(data.updatedById, person.id); return saved; });
-  stub(prisma.dailyLog, "findUnique", async ({ where }: { where: LogFilter }) => matchesLog(where) ? saved : null);
-  stub(prisma.dailyLog, "updateMany", async ({ where, data }: { where: { version: number; authorId: string }; data: { updatedById: string } }) => {
-    writes++;
-    assert.equal(where.version, 1);
-    assert.equal(where.authorId, person.id);
-    assert.equal(data.updatedById, person.id);
-    return { count: conflict ? 0 : 1 };
+  let failHistory = false;
+  let lastList: Row = {};
+  const stub = (target: object, key: string, value: unknown) => { const original = Reflect.get(target, key); Reflect.set(target, key, value); t.after(() => { Reflect.set(target, key, original); }); };
+  const matches = (row: Row, where: Row): boolean => Object.entries(where).every(([key, value]) => {
+    if (value === undefined) return true;
+    if (key === "OR") return value.some((part: Row) => matches(row, part));
+    if (typeof value !== "object" || value === null) return row[key] === value;
+    if ("in" in value) return value.in.includes(row[key]);
+    if ("startsWith" in value) return row[key]?.startsWith(value.startsWith);
+    if ("contains" in value) return row[key]?.toLowerCase().includes(value.contains.toLowerCase());
+    return matches(row[key] ?? {}, value);
   });
-  const token = await signSessionToken({ ...person, sub: person.id, role: "SALES_STAFF" });
+  const hydrate = () => ({ ...saved, author: team.find(member => member.id === saved.authorId), history });
+  stub(prisma.user, "findUnique", async () => person);
+  stub(prisma.user, "findMany", async ({ where = {} }: Row = {}) => team.filter(member => matches(member, where)));
+  stub(prisma.dailyLog, "findMany", async (args: Row) => { lastList = args; return matches(hydrate(), args.where) ? [hydrate()] : []; });
+  stub(prisma.dailyLog, "count", async ({ where }: Row) => matches(hydrate(), where) ? 1 : 0);
+  stub(prisma.dailyLog, "create", async ({ data }: Row) => {
+    const { history: nested, ...fields } = data;
+    saved = { id: "log", version: 1, reviewRemark: "", ...fields };
+    history.push({ ...nested.create, snapshot: structuredClone(nested.create.snapshot) });
+    return hydrate();
+  });
+  stub(prisma.dailyLog, "findUnique", async ({ where }: Row) => matches(hydrate(), where) ? hydrate() : null);
+  stub(prisma.dailyLog, "findUniqueOrThrow", async () => ({ ...saved }));
+  stub(prisma.dailyLog, "updateMany", async ({ where, data }: Row) => {
+    if (conflict || !matches(hydrate(), where)) return { count: 0 };
+    saved = { ...saved, ...data, version: saved.version + 1 };
+    return { count: 1 };
+  });
+  stub(prisma.dailyLogHistory, "create", async ({ data }: Row) => {
+    if (failHistory) throw new Error("History write failed");
+    history.push(structuredClone(data)); return data;
+  });
+  stub(prisma, "$transaction", async (fn: (tx: typeof prisma) => Promise<unknown>) => {
+    const before = structuredClone(saved), historyCount = history.length;
+    try { return await fn(prisma); } catch (error) { saved = before; history.splice(historyCount); throw error; }
+  });
   let authenticated = true;
-  const run = (fn: () => Promise<Response>): Promise<Response> => workAsyncStorage.run({ route: "/api/daily-logs" }, () => workUnitAsyncStorage.run({ type: "request", phase: "render", cookies: { get: (name: string) => authenticated && name === SESSION_COOKIE_NAME ? { value: token } : undefined } }, fn));
+  const run = async (fn: () => Promise<Response>): Promise<Response> => {
+    const token = await signSessionToken({ ...person, sub: person.id, role: person.role as "SALES_STAFF" });
+    return workAsyncStorage.run({ route: "/api/daily-logs" }, () => workUnitAsyncStorage.run({ type: "request", phase: "render", cookies: { get: (name: string) => authenticated && name === SESSION_COOKIE_NAME ? { value: token } : undefined } }, fn));
+  };
   const get = (query = "") => run(() => GET(new Request(`http://localhost/api/daily-logs?${query}`)));
-  const post = (data = input) => run(() => POST(new Request("http://localhost/api/daily-logs", { method: "POST", body: JSON.stringify(data) })));
-  const patch = () => run(() => PATCH(new Request("http://localhost/api/daily-logs/log", { method: "PATCH", body: JSON.stringify({ ...input, version: 1 }) }), { params: Promise.resolve({ id: "log" }) }));
-  try {
-    authenticated = false;
-    assert.equal((await get()).status, 401); assert.equal((await post()).status, 401); assert.equal((await patch()).status, 401);
-    authenticated = true;
-    assert.equal((await post()).status, 201);
-    const visibleTo = ["staff", "manager", "hr", "gm", "founder", "director", "ceo"];
-    const expectedMembers: Record<string, string[]> = {
-      manager: ["staff", "manager", "peer"], hr: ["staff", "peer", "hr"],
-      gm: ["staff", "peer", "gm", "other-executive"], founder: ["staff", "peer", "founder", "other-executive"],
-      director: ["staff", "peer", "other-executive", "director"], ceo: ["staff", "peer", "other-executive", "ceo"],
-      "other-manager": ["other-manager", "other-executive"], "other-hr": ["other-hr", "other-executive"],
-    };
-    for (const viewer of team) {
-      person = viewer;
-      const response = await get("userId=staff&search=pricing");
-      assert.equal(response.status, 200);
-      const json = await response.json();
-      const visible = visibleTo.includes(viewer.id);
-      assert.equal(json.total, visible ? 1 : 0, viewer.id);
-      assert.equal(json.logs.length, visible ? 1 : 0, viewer.id);
-      assert.deepEqual(json.members.map((member: { id: string }) => member.id), expectedMembers[viewer.id] ?? [viewer.id]);
-      if (visible) {
-        assert.equal(json.logs[0].blockers, input.blockers);
-        assert.equal(json.logs[0].pendingWork, input.pendingWork);
-      }
-    }
-    assert.equal((await get("month=2026-11&date=2026-12-01")).status, 400);
-    assert.equal((await get("page=0")).status, 400);
-    assert.equal((await get("status=OTHER")).status, 400);
-    assert.equal((await get("month=2026-11&userId=other&status=BLOCKED&search=pricing&page=2")).status, 200);
-    assert.equal(lastList!.where.authorId, "other"); assert.equal(lastList!.where.status, "BLOCKED"); assert.equal(lastList!.skip, 25); assert.equal(lastList!.take, 25); assert(lastList!.where.OR);
-    const before = writes;
-    assert.equal((await post({ ...input, title: " " })).status, 400);
-    assert.equal((await post({ ...input, workDate: "2099-01-01" })).status, 400);
-    for (const viewer of team.slice(1)) {
-      person = viewer;
-      assert.equal((await patch()).status, visibleTo.includes(viewer.id) ? 403 : 404, viewer.id);
-    }
-    assert.equal(writes, before);
+  const post = (data: Row = input) => run(() => POST(new Request("http://localhost/api/daily-logs", { method: "POST", body: JSON.stringify(data) })));
+  const patch = (data: Row) => run(() => PATCH(new Request("http://localhost/api/daily-logs/log", { method: "PATCH", body: JSON.stringify({ version: saved.version, ...data }) }), { params: Promise.resolve({ id: "log" }) }));
+
+  authenticated = false;
+  assert.equal((await get()).status, 401); assert.equal((await post()).status, 401); assert.equal((await patch({ action: "START" })).status, 401);
+  authenticated = true;
+  assert.equal((await post({ ...input, status: "IN_PROGRESS" })).status, 400);
+  assert.equal((await post({ ...input, status: "COMPLETED" })).status, 400);
+  assert.equal((await post({ ...input, minutes: 60 })).status, 400);
+  assert.equal((await post({ ...input, title: " " })).status, 400);
+  assert.equal((await post({ ...input, workDate: "2099-02-30" })).status, 400);
+  const { status: _initialStatus, ...submission } = input;
+  void _initialStatus;
+  assert.equal((await post(submission)).status, 201, "Server initializes new submissions as pending without a client-selected status");
+  assert.equal(saved.status, "PENDING_APPROVAL"); assert.equal(saved.authorId, "staff");
+  assert.equal(history[0].snapshot.details, input.details);
+  const visibleTo = ["staff", "manager", "hr", "gm", "founder", "director", "ceo"];
+  for (const viewer of team) {
+    person = viewer;
+    const json = await (await get("userId=staff&search=pricing")).json();
+    const visible = visibleTo.includes(viewer.id);
+    assert.equal(json.logs.length, visible ? 1 : 0, viewer.id);
+    if (visible) assert.equal(json.logs[0].canReview, viewer.id !== "staff", viewer.id);
+    assert.equal((await patch({ ...input })).status, viewer.id === "staff" ? 200 : visible ? 403 : 404, viewer.id);
+    assert.equal((await patch({ action: "START" })).status, viewer.id === "staff" ? 409 : visible ? 403 : 404, viewer.id);
+  }
+  person = team[0];
+  assert.equal((await patch({ action: "APPROVE" })).status, 403, "Self approval is forbidden");
+  assert.equal((await patch({ ...input, status: "COMPLETED", minutes: 30 })).status, 400, "Cannot bypass approval using a form update");
+  for (const index of [2, 3, 7, 8, 9, 10]) {
+    person = team[index];
+    assert.equal((await patch({ action: "APPROVE" })).status, 404, "Peer, lower and unrelated staff cannot approve");
+  }
+  person = team[1];
+  assert.equal((await patch({ action: "RETURN", remark: " " })).status, 400);
+  assert.equal((await patch({ action: "RETURN", remark: "Add the client names and plan." })).status, 200);
+  assert.equal(saved.status, "CHANGES_REQUESTED");
+  assert.equal(saved.reviewRemark, "Add the client names and plan.");
+  person = team[0];
+  assert.equal((await patch({ action: "START" })).status, 409);
+  assert.equal((await patch({ ...input, details: "Call Client A and send proposal to Client B." })).status, 200);
+  assert.equal(saved.status, "PENDING_APPROVAL");
+  assert.equal(history.find(entry => entry.action === "RETURN")?.remark, "Add the client names and plan.");
+  assert.equal(history[0].snapshot.details, input.details, "Original submission survives resubmission");
+  for (const index of [1, 4, 5, 6, 11, 12]) {
+    person = team[index];
+    assert.equal((await patch({ action: "APPROVE", remark: "Plan approved" })).status, 200, `${person.id} can approve within the reporting chain`);
+    assert.equal(saved.status, "APPROVED");
+    assert.equal((await patch({ action: "RETURN", remark: "Old review" })).status, 409, "An already reviewed submission cannot be reviewed again");
     person = team[0];
-    assert.equal((await patch()).status, 200);
-    conflict = true;
-    assert.equal((await patch()).status, 409);
-    person = { ...person, isActive: false };
-    assert.equal((await get()).status, 401);
-  } finally { restores.reverse().forEach((restore) => restore()); }
+    assert.equal((await patch({ ...input })).status, 200, "Editing approved work requires fresh approval");
+  }
+  person = team[1];
+  conflict = true;
+  const beforeHistory = history.length;
+  assert.equal((await patch({ action: "APPROVE" })).status, 409);
+  assert.equal(history.length, beforeHistory);
+  conflict = false;
+  assert.equal((await patch({ action: "APPROVE", version: saved.version - 1 })).status, 409);
+  failHistory = true;
+  assert.equal((await patch({ action: "APPROVE" })).status, 500);
+  assert.equal(saved.status, "PENDING_APPROVAL", "History failure rolls back approval");
+  failHistory = false;
+  assert.equal((await patch({ action: "APPROVE" })).status, 200);
+  person = team[0];
+  assert.equal((await patch({ action: "START" })).status, 200);
+  assert.equal(saved.status, "IN_PROGRESS"); assert(saved.startedAt);
+  assert.equal((await patch({ action: "START" })).status, 409);
+  assert.equal((await patch({ ...input, status: "COMPLETED", minutes: 60 })).status, 200);
+  assert.equal(saved.status, "COMPLETED");
+  assert.equal((await get("month=2026-11&date=2026-12-01")).status, 400);
+  assert.equal((await get("page=0")).status, 400);
+  assert.equal((await get("status=OTHER")).status, 400);
+  assert.equal((await get("status=PENDING_APPROVAL&page=2")).status, 200);
+  assert.equal(lastList.where.status, "PENDING_APPROVAL"); assert.equal(lastList.skip, 25);
+  for (const daysAhead of [1, 7, 35]) {
+    const date = new Date(`${attendanceDate()}T00:00:00Z`);
+    date.setUTCDate(date.getUTCDate() + daysAhead);
+    const workDate = date.toISOString().slice(0, 10);
+    assert.equal((await post({ ...submission, workDate })).status, 201, "Future plans can be submitted for approval");
+    assert.equal(saved.workDate, workDate);
+    assert.equal(saved.status, "PENDING_APPROVAL");
+    assert.equal((await patch({ ...input, workDate })).status, 200, "Future plans can be edited and resubmitted");
+    assert.equal((await patch({ action: "START" })).status, 409, "Future plans still require approval before starting");
+    const result = await (await get(`month=${workDate.slice(0, 7)}&date=${workDate}`)).json();
+    assert.equal(result.logs.length, 1, "Future plans appear under their selected month and day");
+  }
+  // An AE's submission follows the full reporting chain too.
+  saved.authorId = "ae"; saved.status = "PENDING_APPROVAL";
+  person = team[0];
+  assert.equal((await patch({ action: "APPROVE" })).status, 200, "Executive can approve their AE's work");
+  person = team[2];
+  assert.equal((await patch({ action: "APPROVE" })).status, 404, "Another Executive cannot access this AE");
+  saved.authorId = "director"; saved.status = "PENDING_APPROVAL";
+  person = team[6];
+  assert.equal((await patch({ action: "APPROVE" })).status, 403, "Leadership peers cannot approve each other");
+  person = { ...person, isActive: false };
+  assert.equal((await get()).status, 401);
 });

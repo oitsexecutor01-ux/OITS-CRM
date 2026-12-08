@@ -5,7 +5,7 @@ import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { dailyLogAuthorScope } from "@/lib/org-access";
-import { dailyLogSchema, logDateSchema } from "@/lib/daily-logs";
+import { dailyLogSchema, submitDailyLogSchema, logDateSchema, dailyLogInclude, canReviewDailyLog } from "@/lib/daily-logs";
 import { attendanceDate, attendanceMonthSchema } from "@/lib/attendance";
 
 export async function GET(request: Request) {
@@ -28,11 +28,11 @@ export async function GET(request: Request) {
       ...(search ? { OR: ["title", "project", "details", "pendingWork", "blockers", "nextPlan"].map((key) => ({ [key]: { contains: search, mode: "insensitive" } })) } : {}),
     };
     const [logs, total, members] = await Promise.all([
-      prisma.dailyLog.findMany({ where, orderBy: [{ workDate: "desc" }, { createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * 25, take: 25, include: { author: { select: { id: true, name: true, role: true, orgRole: true } }, updatedBy: { select: { id: true, name: true } } } }),
+      prisma.dailyLog.findMany({ where, orderBy: [{ workDate: "desc" }, { createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * 25, take: 25, include: dailyLogInclude }),
       prisma.dailyLog.count({ where }),
       prisma.user.findMany({ where: authors, select: { id: true, name: true, isActive: true }, orderBy: { name: "asc" } }),
     ]);
-    return NextResponse.json({ logs, total, page, pageSize: 25, members }, { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json({ logs: logs.map(log => ({ ...log, canReview: canReviewDailyLog(user, log.author) && log.status === "PENDING_APPROVAL" })), total, page, pageSize: 25, members }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) { return handleApiError(error); }
 }
 
@@ -40,9 +40,12 @@ export async function POST(request: Request) {
   try {
     const { user, errorResponse } = await requireAuth();
     if (errorResponse) return errorResponse;
-    const input = dailyLogSchema.parse(await request.json());
-    if (input.workDate > attendanceDate()) throw new ApiError("Work date cannot be in the future. Use Next plan for upcoming work.");
-    const log = await prisma.dailyLog.create({ data: { ...input, authorId: user.id, updatedById: user.id }, include: { author: { select: { id: true, name: true, role: true, orgRole: true } }, updatedBy: { select: { id: true, name: true } } } });
+    const input = submitDailyLogSchema.parse(await request.json());
+    if (input.status !== "PENDING_APPROVAL" || input.minutes !== 0) throw new ApiError("New work must be submitted for approval before it can start. Time spent must be zero.");
+    const log = await prisma.dailyLog.create({ data: {
+      ...input, status: "PENDING_APPROVAL", authorId: user.id, updatedById: user.id,
+      history: { create: { actorId: user.id, action: "SUBMIT", toStatus: "PENDING_APPROVAL", snapshot: input } },
+    }, include: dailyLogInclude });
     return NextResponse.json({ log }, { status: 201 });
   } catch (error) { return handleApiError(error); }
 }

@@ -37,6 +37,22 @@ The easiest way to deploy your Next.js app is to use the [Vercel Platform](https
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
 
+## Daily work approval
+
+New daily logs are submitted as **Pending approval** with zero time spent.
+A superior in the author's reporting chain can approve the submission or return
+it with a required remark. The author corrects and resubmits returned work, then
+uses **Start Work** after approval. Progress, time spent and completion can be
+updated after starting. Editing an approved plan before starting requires fresh
+approval. Self-approval, review by peers or unrelated teams, and stale updates
+are rejected. Submission snapshots and review remarks remain in the history.
+Existing work already in progress or completed keeps its current status.
+
+Apply `prisma/updates/20261208_daily_log_approval.sql` to the application's
+database and regenerate Prisma before deploying. `npm run dev` performs these
+steps automatically through `predev`; restart any running server after updating.
+The setup script uses `.env.local` with the same priority as Next.js.
+
 ## Client location and nearby search
 
 Add Client uses two steps: client details, then full address and GPS coordinates.
@@ -268,9 +284,11 @@ Branch rows store City and Address on the branch instead of replacing the compan
 Removed source rows retain their CRM records. Follow-ups remain company-level; appointments already support contacts.
 
 
-### Data → Leads → Enquiry → Clients
+### Data → Campaigns → Leads → Enquiry → Clients
 
-Quick Actions starts at `/data`, using the same two-step profile/location form as Add Client. Saving Data does not register a client. `Go to Lead` creates one assigned lead in New and repeated clicks reuse it.
+Quick Actions has five steps: Data, Campaigns, Leads, Enquiry and Clients. Data uses the same two-step profile/location form as Add Client. Saving Data does not register a client. Create a campaign on `/campaigns`, then use `Move to campaign` on a Data row or on all matching search/folder results across pages. Choose an existing campaign or create one with those results. Adding records preserves existing campaign members, skips duplicates and keeps the original Data records. Campaign membership follows reporting-team and company access.
+
+Inside a campaign, records provide Call, WhatsApp, Email, Schedule, Edit, Delete and Go to Lead actions, plus Status and Remark fields. Multiple-contact records have a contact picker for outreach. `Go to Lead` creates one assigned lead in New and repeated clicks reuse it. Scheduling stays linked to the underlying Data or Lead record. Deleting a Data record removes that record and its campaign memberships; deleting a campaign keeps its original Data.
 
 Leads has four stages: New, Proposal Send, Qualified, Quotation. `Go to Enquiry` opens the enquiry form with saved service, scope and amount. Enquiries have New, Proposal Send, Qualified, Quotation, Negotiation, Won, Repeat. `Go to Client` converts a Won enquiry; Repeat creates one new lead per enquiry, preserving the old enquiry and activity history. Company/location, quote reference and delivery dates are carried through. Existing Converted leads and Lost enquiries remain available as history. The old `/quotations` page redirects to the Quotation enquiry stage; stored quotation records are retained.
 

@@ -8,7 +8,7 @@ import { parsePlaceResults, type PlaceResult } from "@/lib/place-search";
 const cache = new Map<string, { expires: number; places: PlaceResult[] }>();
 let nextRequestAt = 0;
 export async function GET(request: Request) {
-  const { errorResponse } = await requireAuth("users:manage");
+  const { errorResponse } = await requireAuth("clients:read");
   if (errorResponse) return errorResponse;
   try {
     const query = z.string().trim().min(3, "Enter at least 3 characters").max(180).parse(new URL(request.url).searchParams.get("q"));
@@ -19,7 +19,7 @@ export async function GET(request: Request) {
     nextRequestAt = Date.now() + 1000;
     const url = new URL(process.env.PHOTON_SEARCH_URL || "https://photon.komoot.io/api/");
     url.searchParams.set("q", query); url.searchParams.set("limit", "6"); url.searchParams.set("lang", "en");
-    const response = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "OITS-CRM/1.0 (admin map place search)" }, signal: AbortSignal.timeout(10000), cache: "no-store" });
+    const response = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "OITS-CRM/1.0 (CRM map place search)" }, signal: AbortSignal.timeout(10000), cache: "no-store" });
     if (!response.ok) throw new ApiError("Place search is temporarily unavailable. Try another search or select a point on the map.", 502);
     const places = parsePlaceResults(await response.json());
     if (cache.size >= 200) cache.delete(cache.keys().next().value!);

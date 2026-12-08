@@ -1,10 +1,10 @@
 import { followUpDetailsData } from "@/lib/follow-up-details-server";
 import { canManageScheduledWork } from "@/lib/workflow-work";
-import { appointmentAssignees } from "@/lib/appointment-assignment";
+import { followUpReassignmentMembers } from "@/lib/follow-up-assignment";
 import { teamUserSelect } from "@/lib/org-access";
 import { hasPermission } from "@/lib/rbac";
 import { z } from "zod";
-import { WORKFLOW_STEPS } from "@/lib/workflow-calendar";
+import { FOLLOW_UP_SOURCES } from "@/lib/workflow-calendar";
 import { crmReadScopes } from "@/lib/org-access";
 import { assertLinkedWork, assertScopedAssignment } from "@/lib/work-access";
 import { validateCompanyLinks } from "@/lib/record-links";
@@ -29,7 +29,11 @@ export async function GET(request: Request) {
     const scope = await crmReadScopes(user);
     const where: Prisma.FollowUpWhereInput = { AND: [scope.followUp] };
     const step = searchParams.get("step");
-    if (step) where.workflowStep = z.enum(WORKFLOW_STEPS).parse(step);
+    if (step) {
+      const selected = z.enum(FOLLOW_UP_SOURCES).parse(step);
+      if (selected === "CAMPAIGNS") where.workflowOriginStep = "CAMPAIGNS";
+      else where.workflowStep = selected;
+    }
     if (assignedToId) where.assignedToId = assignedToId;
     if (status) where.status = status as Prisma.EnumFollowUpStatusFilter;
 
@@ -52,7 +56,11 @@ export async function GET(request: Request) {
       where,
       orderBy: { dueAt: "asc" },
       include: {
-        company: { select: { id: true, name: true, city: true } },
+        company: { select: { id: true, name: true, city: true, contacts: {
+          orderBy: [{ isPrimary: "desc" }, { name: "asc" }, { id: "asc" }], take: 1,
+          select: { id: true, name: true, phone: true, whatsappNumber: true },
+        } } },
+        contact: { select: { id: true, name: true, phone: true, whatsappNumber: true } },
         enquiry: { where: scope.enquiry, select: { id: true, title: true, stage: true } },
         assignedTo: { select: { id: true, name: true, role: true } },
         reminders: {
@@ -63,10 +71,14 @@ export async function GET(request: Request) {
       },
     });
 
+    const campaignIds = [...new Set(followUps.filter(row => row.workflowOriginStep === "CAMPAIGNS").flatMap(row => row.workflowOriginRecordId ? [row.workflowOriginRecordId] : []))];
+    const campaigns = campaignIds.length ? await prisma.campaign.findMany({ where: { id: { in: campaignIds }, ownerId: scope.ownerIds }, select: { id: true, name: true } }) : [];
+    const campaignById = new Map(campaigns.map(campaign => [campaign.id, campaign]));
     const members = await prisma.user.findMany({ where: { archivedAt: null }, select: teamUserSelect });
     return NextResponse.json({ followUps: followUps.map(row => ({ ...row,
+      sourceCampaign: row.workflowOriginStep === "CAMPAIGNS" ? campaignById.get(row.workflowOriginRecordId || "") ?? null : null,
       canManage: hasPermission(user.role, "followups:write") && canManageScheduledWork(user, row.assignedToId, members),
-      reassignMembers: hasPermission(user.role, "followups:write") ? appointmentAssignees(user, row.assignedToId, members).map(member => ({ id: member.id, name: member.name })) : [],
+      reassignMembers: hasPermission(user.role, "followups:write") ? followUpReassignmentMembers(user, row.assignedToId, members).map(member => ({ id: member.id, name: member.name })) : [],
     })) });
   } catch (error) {
     return handleApiError(error);

@@ -4,9 +4,10 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../src/lib/prisma";
-import { campaignSchema } from "../src/lib/campaigns";
+import { campaignSchema, campaignMembersSchema } from "../src/lib/campaigns";
 import { dataRecordsCsv, type ExportDataRow } from "../src/lib/data-export";
 import { campaignModel } from "../src/lib/campaign-access";
+import { POST as addMembers } from "../src/app/api/campaigns/[id]/members/route";
 import { GET as list, POST as create } from "../src/app/api/campaigns/route";
 import { GET as detail, PATCH as edit, DELETE as remove } from "../src/app/api/campaigns/[id]/route";
 import { SESSION_COOKIE_NAME, signSessionToken } from "../src/lib/auth";
@@ -17,9 +18,12 @@ const { workAsyncStorage } = require("next/dist/server/app-render/work-async-sto
 const { workUnitAsyncStorage } = require("next/dist/server/app-render/work-unit-async-storage.external");
 const input = { name: "Doctors outreach", date: "2026-12-10", channel: "PHONE", recordIds: ["d1", "d2"] };
 
-test("campaign validation rejects invalid dates, duplicate/empty audiences and ownership injection", () => {
+test("campaign validation allows empty campaigns and rejects invalid dates, duplicate audiences and ownership injection", () => {
   assert(campaignSchema.safeParse(input).success);
-  for (const patch of [{ date: "2026-02-30" }, { date: "invalid" }, { recordIds: [] }, { recordIds: ["d1", "d1"] }, { ownerId: "peer" }, { channel: "SMS" }, { name: " " }]) {
+  assert(campaignSchema.safeParse({ ...input, recordIds: [] }).success);
+  assert(campaignSchema.safeParse({ name: input.name, date: input.date, channel: input.channel }).success);
+  assert.equal(campaignMembersSchema.safeParse({ recordIds: [] }).success, false);
+  for (const patch of [{ date: "2026-02-30" }, { date: "invalid" }, { recordIds: ["d1", "d1"] }, { ownerId: "peer" }, { channel: "SMS" }, { name: " " }]) {
     assert.equal(campaignSchema.safeParse({ ...input, ...patch }).success, false);
   }
   assert.throws(() => campaignModel({} as Parameters<typeof campaignModel>[0]), /restart/);
@@ -72,7 +76,7 @@ test("campaigns save exactly selected IDs and enforce reporting access on create
     return rows.filter(row => where.id.in.includes(row.id) && visible(row.ownerId, where.ownerId)).length;
   });
   stub(prisma.campaign, "create", async ({ data }: { data: Saved }) => { writes++; const row = { ...data, id: `c${saved.length + 1}` }; saved.push(row); return row; });
-  stub(prisma.campaignMember, "createMany", async ({ data }: { data: typeof members }) => { members.push(...data); return { count: data.length }; });
+  stub(prisma.campaignMember, "createMany", async ({ data, skipDuplicates }: { data: typeof members; skipDuplicates?: boolean }) => { const additions = skipDuplicates ? data.filter(row => !members.some(member => member.campaignId === row.campaignId && member.dataRecordId === row.dataRecordId)) : data; members.push(...additions); return { count: additions.length }; });
   stub(prisma.campaign, "findMany", async ({ where, include }: { where: { ownerId: Scope }; include: unknown }) => {
     assert(JSON.stringify(include).includes("dataRecord"), "Campaign counts are limited to accessible members");
     return saved.filter(row => visible(row.ownerId, where.ownerId));
@@ -101,6 +105,11 @@ test("campaigns save exactly selected IDs and enforce reporting access on create
   assert.equal((await post({ ...input, recordIds: ["d1", "hidden"] })).status, 409);
   assert.equal((await post({ ...input, recordIds: ["removed"] })).status, 409);
   assert.equal(writes, 0, "Inaccessible/missing selections cannot partially create campaigns");
+  const empty = await post({ ...input, recordIds: [] });
+  assert.equal(empty.status, 201, "Campaigns can be created before choosing Data");
+  assert.equal((await empty.json()).recordCount, 0);
+  assert.equal(members.length, 0);
+  saved = [];
   const response = await post(input);
   assert.equal(response.status, 201);
   assert.equal((await response.json()).recordCount, 2);
@@ -138,6 +147,23 @@ test("campaigns save exactly selected IDs and enforce reporting access on create
     assert.equal((await edited.json()).campaign.name, updateBody.name);
     assert.deepEqual(members.map(member => member.dataRecordId), ["d1", "d2"], "Editing metadata preserves the saved audience");
   }
+  const add = (recordIds: string[], id = "c1") => call(() => addMembers(new Request(`http://localhost/api/campaigns/${id}/members`, { method: "POST", body: JSON.stringify({ recordIds }) }), { params: Promise.resolve({ id }) }));
+  viewer = users[0];
+  assert.equal((await add([])).status, 400);
+  assert.equal((await add(["later", "hidden"])).status, 409, "A mixed inaccessible selection must not partially add records");
+  assert.equal(members.length, 2);
+  assert.equal((await add(["removed"])).status, 409);
+  assert.equal((await add(["d1"], "missing")).status, 404);
+  viewer = users[2];
+  assert.equal((await add(["hidden"])).status, 404, "Peers cannot add records to this campaign");
+  viewer = users[3];
+  assert.equal((await add(["d1"])).status, 404, "Subordinates cannot add records to a superior's campaign");
+  viewer = users[1];
+  const addition = await add(["d1", "later"]);
+  assert.equal(addition.status, 200, "A reporting superior can add matching records");
+  assert.equal((await addition.json()).addedRecords, 1);
+  assert.equal((await (await add(["d1", "later"])).json()).addedRecords, 0, "Repeated moves skip duplicates");
+  assert.deepEqual(members.map(member => member.dataRecordId), ["d1", "d2", "later"]);
   const rowCount = rows.length;
   assert.equal((await mutate(remove, "DELETE", { confirm: true })).status, 200);
   assert.equal(saved.length, 0); assert.equal(members.length, 0);

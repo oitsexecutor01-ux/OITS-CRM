@@ -120,7 +120,8 @@ export const bulkRowSchema = z.object({
 
 export const bulkRequestSchema = z.object({
   reuseExisting: z.boolean().default(false),
-  folderId: z.string().trim().min(1, "Choose a folder before importing.").max(128),
+  folderId: z.string().trim().min(1, "Choose a folder before importing.").max(128).optional(),
+  campaignId: z.string().trim().min(1).max(128).optional(),
   fileName: z.string().trim().min(1).max(255),
   rows: z.array(bulkRowSchema).min(1).max(BULK_MAX_ROWS),
 });

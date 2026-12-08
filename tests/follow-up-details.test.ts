@@ -28,6 +28,9 @@ test("every follow-up Type and Purpose combination is independent; Others requir
   assert.equal(followUpSchema.safeParse({ ...base, purpose: "INVALID" }).success, false);
   const invalidEnd = followUpSchema.parse({ ...base, endsAt: "2026-12-10T09:00" });
   assert.throws(() => followUpDetailsData(invalidEnd, new Date("2026-12-10T04:30:00Z")), /End time must be after/);
+  for (const expectedClosingDate of ["2026-02-30", "2026-12-10T10:00", "10/12/2026"]) assert.equal(followUpSchema.safeParse({ ...base, expectedClosingDate }).success, false);
+  assert.equal(followUpDetailsData(followUpSchema.parse({ ...base, expectedClosingDate: "2028-02-29" }), new Date(base.dueAt)).expectedClosingDate, "2028-02-29");
+  assert.equal(followUpDetailsData(followUpSchema.parse(base), new Date(base.dueAt)).expectedClosingDate, null);
   assert.equal(followUpSchema.parse(base).type, "CASUAL", "Legacy requests retain a sensible default");
 });
 
@@ -68,7 +71,8 @@ test("standalone follow-ups create and edit Type/Purpose while preserving remind
       return method === "POST" ? POST(request) : PATCH(request, { params: Promise.resolve({ id: "work" }) });
     }));
   }
-  assert.equal((await call("POST", { ...base, type: "VR", purpose: "OTHER", purposeOther: "Demo", endsAt: "2026-12-10T11:00", location: "VR room" })).status, 201);
+  assert.equal((await call("POST", { ...base, type: "VR", purpose: "OTHER", purposeOther: "Demo", endsAt: "2026-12-10T11:00", location: "VR room", expectedClosingDate: "2026-12-31" })).status, 201);
+  assert.equal(record.expectedClosingDate, "2026-12-31");
   assert.equal(record.type, "VR"); assert.equal(record.purposeOther, "Demo");
   assert.equal(reminders.length, 1); assert.equal(reminders[0].followUpId, "work"); assert.equal(reminders[0].targetType, "FOLLOW_UP");
   actor = users[2];
@@ -80,6 +84,13 @@ test("standalone follow-ups create and edit Type/Purpose while preserving remind
   assert.equal((await call("PATCH", { action: "EDIT", title: "Title only" })).status, 200);
   assert.equal(record.type, "ZOOM", "Editing the title alone preserves Type");
   assert.equal(record.purpose, "NEGOTIATION", "Editing the title alone preserves Purpose");
+  assert.equal(record.expectedClosingDate, "2026-12-31", "Unrelated edits preserve the date");
+  assert.equal((await call("PATCH", { action: "EDIT", expectedClosingDate: "2027-01-15" })).status, 200);
+  assert.equal(record.expectedClosingDate, "2027-01-15");
+  assert.equal((await call("PATCH", { action: "EDIT", expectedClosingDate: "2027-02-30" })).status, 400);
+  assert.equal(record.expectedClosingDate, "2027-01-15");
+  assert.equal((await call("PATCH", { action: "EDIT", expectedClosingDate: "" })).status, 200);
+  assert.equal(record.expectedClosingDate, null, "Optional date can be cleared");
   assert.equal(record.assignedToId, "exec"); assert.equal(record.createdById, "exec");
   assert.equal(reminders.length, 1, "Editing details does not duplicate reminders");
   assert.equal((await call("PATCH", { action: "EDIT", purpose: "OTHER", purposeOther: " " })).status, 400);

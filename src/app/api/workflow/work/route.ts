@@ -10,6 +10,8 @@ import { workflowContext } from "@/lib/workflow-work";
 import { WORKFLOW_STEPS } from "@/lib/workflow-calendar";
 import { hasPermission } from "@/lib/rbac";
 import { parseIstDateTime } from "@/lib/timezone";
+import { campaignModel } from "@/lib/campaign-access";
+import { crmReadScopes } from "@/lib/org-access";
 import { normalizeCompanyName } from "@/lib/validators";
 
 const schema = z.object({
@@ -17,6 +19,7 @@ const schema = z.object({
   step: z.enum(WORKFLOW_STEPS), recordId: z.string().min(1), kind: z.literal("followUp").default("followUp"),
   title: z.string().trim().min(2).max(180), notes: z.string().trim().max(2000).default(""),
   startsAt: z.string().min(1),
+  campaignId: z.string().min(1).max(128).optional(),
   assignedToId: z.string().min(1), contactId: z.string().optional().nullable(),
   reminderMinutesBefore: z.coerce.number().int().min(0).max(10080).default(5),
 }).superRefine(validateFollowUpPurpose);
@@ -33,6 +36,17 @@ export async function POST(request: Request) {
       const context = await workflowContext(tx, user, input.step, input.recordId);
       if (!context.canManage || !context.assignees.some(member => member.id === input.assignedToId)) throw new ApiError("Choose an active member in your reporting team.", 403);
       if (input.contactId && !context.contacts.some(contact => contact.id === input.contactId)) throw new ApiError("Choose a contact from this company.");
+      if (input.campaignId) {
+        if (!["DATA", "LEADS"].includes(input.step)) throw new ApiError("Campaign scheduling requires a Data or Lead record.");
+        const scope = await crmReadScopes(user, tx);
+        const campaign = await campaignModel(tx).findFirst({ where: { id: input.campaignId, ownerId: scope.ownerIds } });
+        if (!campaign) throw new ApiError("Campaign not found.", 404);
+        const member = await tx.dataRecord.findFirst({ where: {
+          ...(input.step === "DATA" ? { id: input.recordId } : { leadId: input.recordId }),
+          campaigns: { some: { campaignId: input.campaignId } }, ownerId: scope.ownerIds, company: scope.sheetCompany,
+        }, select: { id: true } });
+        if (!member) throw new ApiError("This record is not available in the selected campaign.", 404);
+      }
       let companyId = context.companyId;
       if (!companyId) {
         // Standalone leads get a scoped company before their first scheduled work.
@@ -45,7 +59,7 @@ export async function POST(request: Request) {
       }
       const common = { title: input.title, companyId, enquiryId: context.enquiryId,
         contactId: input.contactId === undefined ? context.contactId : input.contactId || null, createdById: user.id, reminderMinutesBefore: input.reminderMinutesBefore,
-        workflowStep: input.step, workflowRecordId: input.recordId, workflowOriginStep: input.step, workflowOriginRecordId: input.recordId };
+        workflowStep: input.step, workflowRecordId: input.recordId, workflowOriginStep: input.campaignId ? "CAMPAIGNS" : input.step, workflowOriginRecordId: input.campaignId || input.recordId };
       const record = await tx.followUp.create({ data: { ...common, ...details, dueAt: startsAt, notes: input.notes || null, assignedToId: input.assignedToId } });
       await tx.reminder.create({ data: {
         title: `Follow-up: ${input.title}`, message: context.name,

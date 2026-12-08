@@ -81,11 +81,5 @@ export function canManageConnection(user: OrgAccount, ownerId: string | null, ow
 }
 
 export async function dailyLogAuthorScope(user: OrgAccount): Promise<Prisma.UserWhereInput> {
-  const own = { id: user.id };
-  if (isLeadership(user)) return { OR: [own, { orgRole: "EXECUTIVE" }] };
-  if (user.orgRole === "GENERAL_MANAGER" || user.orgRole === "HR") {
-    return { OR: [own, { orgRole: "EXECUTIVE", id: { in: await accessibleOwnerIds(user) } }] };
-  }
-  const isManager = user.orgRole === "MANAGER" || (!user.orgRole && user.role === "SALES_MANAGER");
-  return isManager ? { OR: [own, { reportsToId: user.id }] } : own;
+  return isLeadership(user) ? {} : { id: { in: await accessibleOwnerIds(user) } };
 }

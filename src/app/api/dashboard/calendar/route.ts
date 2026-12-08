@@ -3,12 +3,14 @@ import { z } from "zod";
 import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { teamUserSelect } from "@/lib/org-access";
-import { appointmentAssignees } from "@/lib/appointment-assignment";
+import { followUpReassignmentMembers } from "@/lib/follow-up-assignment";
 import { canManageScheduledWork } from "@/lib/workflow-work";
 import { hasPermission } from "@/lib/rbac";
 import { WORKFLOW_STEPS } from "@/lib/workflow-calendar";
 import { crmReadScopes } from "@/lib/org-access";
-import { handleApiError } from "@/lib/api-helpers";
+import { ApiError, handleApiError } from "@/lib/api-helpers";
+import { campaignModel } from "@/lib/campaign-access";
+import type { Prisma } from "@prisma/client";
 import { calendarMonthRange, eventDay, type CalendarEvent } from "@/lib/dashboard-calendar";
 import { getIstDateKey } from "@/lib/timezone";
 
@@ -23,12 +25,33 @@ export async function GET(request: Request) {
     const step = stepQuery ? z.enum(WORKFLOW_STEPS).parse(stepQuery) : undefined;
     const range = calendarMonthRange(month);
     const scope = await crmReadScopes(user);
+    const campaignQuery = new URL(request.url).searchParams.get("campaignId");
+    const campaignId = campaignQuery === null ? undefined : z.string().min(1).max(128).parse(campaignQuery);
+    let campaignFilter: Prisma.FollowUpWhereInput | undefined;
+    if (campaignId) {
+      if (!hasPermission(user.role, "leads:read")) throw new ApiError("You cannot view campaign records.", 403);
+      const campaign = await campaignModel().findFirst({ where: { id: campaignId, ownerId: scope.ownerIds } });
+      if (!campaign) throw new ApiError("Campaign not found.", 404);
+      const records = await prisma.dataRecord.findMany({
+        where: { campaigns: { some: { campaignId } }, ownerId: scope.ownerIds, company: scope.sheetCompany },
+        select: { id: true, leadId: true },
+      });
+      const dataIds = records.map(record => record.id);
+      const leadIds = records.flatMap(record => record.leadId ? [record.leadId] : []);
+      campaignFilter = { OR: [
+        { workflowOriginStep: "CAMPAIGNS", workflowOriginRecordId: campaignId },
+        { workflowStep: "DATA", workflowRecordId: { in: dataIds } },
+        { workflowStep: "LEADS", workflowRecordId: { in: leadIds } },
+        { workflowOriginStep: "DATA", workflowOriginRecordId: { in: dataIds } },
+        { workflowOriginStep: "LEADS", workflowOriginRecordId: { in: leadIds } },
+      ] };
+    }
     const [followUps, tasks] = await Promise.all([
       prisma.followUp.findMany({
-        where: { AND: [scope.followUp, ...(step ? [{ workflowStep: step }] : []), { dueAt: { gte: range.start, lt: range.end } }] },
-        select: { type: true, purpose: true, purposeOther: true, location: true, endsAt: true, workflowStep: true, workflowRecordId: true, workflowOriginStep: true, updatedAt: true, contact: { select: { name: true } }, assignedToId: true, id: true, title: true, dueAt: true, status: true, notes: true, company: { select: { name: true } }, assignedTo: { select: person }, createdBy: { select: person } },
+        where: { AND: [scope.followUp, ...(campaignFilter ? [campaignFilter] : step ? [{ workflowStep: step }] : []), { dueAt: { gte: range.start, lt: range.end } }] },
+        select: { expectedClosingDate: true, type: true, purpose: true, purposeOther: true, location: true, endsAt: true, workflowStep: true, workflowRecordId: true, workflowOriginStep: true, updatedAt: true, contact: { select: { name: true } }, assignedToId: true, id: true, title: true, dueAt: true, status: true, notes: true, company: { select: { name: true } }, assignedTo: { select: person }, createdBy: { select: person } },
       }),
-      step ? Promise.resolve([]) : prisma.staffTask.findMany({
+      step || campaignId ? Promise.resolve([]) : prisma.staffTask.findMany({
         where: { AND: [scope.task, { OR: [
           { dueDate: { gte: range.first, lt: range.next } },
           { dueDate: null, createdAt: { gte: range.start, lt: range.end } },
@@ -42,10 +65,10 @@ export async function GET(request: Request) {
       const canManage = hasPermission(actor.role, "followups:write") && canManageScheduledWork(actor, owner, members);
       return { workflowStep: row.workflowStep, workflowRecordId: row.workflowRecordId, workflowOriginStep: row.workflowOriginStep,
         version: row.updatedAt?.toISOString(), contactName: row.contact?.name, assignedToId: owner, canManage,
-        reassignMembers: canManage ? appointmentAssignees(actor, owner, members).map(member => ({ id: member.id, name: member.name })) : [] };
+        reassignMembers: canManage ? followUpReassignmentMembers(actor, owner, members).map(member => ({ id: member.id, name: member.name })) : [] };
     }
     const events: CalendarEvent[] = [
-      ...followUps.map(row => ({ ...metadata(row, row.assignedToId), id: row.id, kind: "followUp" as const, followUpType: row.type, purpose: row.purpose, purposeOther: row.purposeOther, location: row.location, endsAt: row.endsAt?.toISOString(), title: row.title, date: eventDay(row.dueAt), startsAt: row.dueAt.toISOString(), status: row.status, description: row.notes, context: row.company.name, assignedTo: row.assignedTo, createdBy: row.createdBy })),
+      ...followUps.map(row => ({ ...metadata(row, row.assignedToId), id: row.id, kind: "followUp" as const, expectedClosingDate: row.expectedClosingDate, followUpType: row.type, purpose: row.purpose, purposeOther: row.purposeOther, location: row.location, endsAt: row.endsAt?.toISOString(), title: row.title, date: eventDay(row.dueAt), startsAt: row.dueAt.toISOString(), status: row.status, description: row.notes, context: row.company.name, assignedTo: row.assignedTo, createdBy: row.createdBy })),
       ...tasks.map(row => ({ id: row.id, kind: "task" as const, title: row.title, date: row.dueDate ?? eventDay(row.createdAt), startsAt: null, status: row.status, description: row.description, context: row.project, assignedTo: row.assignee, createdBy: row.createdBy, hasDueDate: !!row.dueDate })),
     ];
     events.sort((a, b) => a.date.localeCompare(b.date) || (a.startsAt ?? "").localeCompare(b.startsAt ?? "") || a.title.localeCompare(b.title));
