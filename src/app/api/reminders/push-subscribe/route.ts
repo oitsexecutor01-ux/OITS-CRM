@@ -5,7 +5,10 @@ import { requireAuth } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-helpers";
 
 const subscriptionSchema = z.object({
-  endpoint: z.string().url(),
+  endpoint: z.string().url().refine(value => {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.port && ["fcm.googleapis.com", "updates.push.services.mozilla.com", "push.services.mozilla.com", "web.push.apple.com", "notify.windows.com"].some(host => url.hostname === host || url.hostname.endsWith(`.${host}`));
+  }, "Unsupported push service endpoint."),
   keys: z.object({
     p256dh: z.string().min(1),
     auth: z.string().min(1),
@@ -13,11 +16,11 @@ const subscriptionSchema = z.object({
 });
 
 export async function GET() {
-  const { errorResponse } = await requireAuth("reminders:read");
+  const { errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
 
   const publicKey =
-    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || process.env.VAPID_PUBLIC_KEY || null;
+    process.env.VAPID_PUBLIC_KEY || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || null;
   return NextResponse.json({
     vapidConfigured: Boolean(publicKey && process.env.VAPID_PRIVATE_KEY),
     publicKey,
@@ -25,7 +28,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const { user, errorResponse } = await requireAuth("reminders:write");
+  const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
 
   try {
@@ -47,7 +50,19 @@ export async function POST(request: Request) {
       },
     });
 
-    return NextResponse.json({ subscription: sub }, { status: 201 });
+    return NextResponse.json({ subscribed: Boolean(sub.id) }, { status: 201 });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function DELETE(request: Request) {
+  const { user, errorResponse } = await requireAuth();
+  if (errorResponse) return errorResponse;
+  try {
+    const { endpoint } = subscriptionSchema.pick({ endpoint: true }).parse(await request.json());
+    await prisma.pushSubscription.deleteMany({ where: { endpoint, userId: user.id } });
+    return NextResponse.json({ success: true });
   } catch (error) {
     return handleApiError(error);
   }

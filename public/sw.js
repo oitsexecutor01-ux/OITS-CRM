@@ -16,6 +16,7 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
+  if (self.location.hostname === "localhost" || self.location.hostname === "127.0.0.1") return;
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
@@ -47,6 +48,7 @@ self.addEventListener("push", (event) => {
       body: data.body,
       icon: "/pwa/oits-crm-192.png",
       tag: data.reminderId || "oits-crm-reminder",
+      badge: "/pwa/oits-crm-192.png",
       data: { url: data.url || "/reminders" },
       requireInteraction: true,
     })
@@ -55,18 +57,17 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || "/reminders";
+  const target = new URL(event.notification.data?.url || "/reminders", self.location.origin);
+  const targetUrl = target.origin === self.location.origin ? target.href : new URL("/reminders", self.location.origin).href;
   event.waitUntil(
-    clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (clientList) => {
       for (const client of clientList) {
-        if ("focus" in client) {
-          client.navigate(targetUrl);
+        if (new URL(client.url).origin === self.location.origin && "focus" in client) {
+          await client.navigate(targetUrl);
           return client.focus();
         }
       }
-      if (clients.openWindow) {
-        return clients.openWindow(targetUrl);
-      }
+      return self.clients.openWindow(targetUrl);
     })
   );
 });

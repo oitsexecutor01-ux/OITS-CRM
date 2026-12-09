@@ -9,18 +9,7 @@ interface InstallPromptEvent extends Event {
 export function RegisterServiceWorker() {
   useEffect(() => {
     if ("serviceWorker" in navigator) {
-      // Development navigation and HMR must go straight to the dev server.
-      // Remove only this app's worker; do not reload an open form on changes.
-      if (process.env.NODE_ENV !== "production") {
-        void navigator.serviceWorker.getRegistrations().then(registrations => Promise.all(
-          registrations.filter(registration => {
-            const worker = registration.active || registration.waiting || registration.installing;
-            return worker && new URL(worker.scriptURL).pathname === "/sw.js";
-          }).map(registration => registration.unregister())
-        )).catch(() => {});
-        return;
-      }
-      navigator.serviceWorker.register("/sw.js").catch((error: unknown) => {
+      navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch((error: unknown) => {
         console.warn("OITS CRM service worker registration failed.", error);
       });
     }

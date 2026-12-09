@@ -1,5 +1,7 @@
 "use client";
 
+import { detachDevicePush, SyncDevicePush } from "@/components/PushNotifications";
+
 import { hasPermission } from "@/lib/rbac";
 
 import { DataStatusProvider } from "@/components/RecordDataStatus";
@@ -139,6 +141,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [refreshUser]);
 
   const handleLogout = async () => {
+    try { await detachDevicePush(); } catch {
+      window.alert("Unable to disconnect device notifications. Please check your connection and try signing out again.");
+      return;
+    }
     await fetch("/api/auth/logout", { method: "POST" });
     router.replace("/login");
   };
@@ -259,6 +265,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Main Content */}
         <div className="flex min-w-0 flex-1 flex-col">
+          <SyncDevicePush userId={user?.id} />
           <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur-xs lg:justify-end lg:px-8">
             <button
               type="button"

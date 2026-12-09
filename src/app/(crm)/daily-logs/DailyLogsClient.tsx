@@ -7,6 +7,7 @@ import { Modal } from "@/components/Modal";
 import { useAuth } from "@/components/AppShell";
 import { attendanceDate } from "@/lib/attendance";
 import { DAILY_LOG_STATUSES } from "@/lib/daily-logs";
+import { dailyLogTime, formatDailyLogTime } from "@/lib/daily-log-time";
 import { ROLE_LABELS } from "@/lib/rbac";
 import { ORG_LABELS } from "@/lib/organization";
 import type { OrgRole, UserRole } from "@prisma/client";
@@ -18,6 +19,7 @@ interface FormData {
 }
 interface DailyLog extends FormData {
   id: string; authorId: string; version: number; createdAt: string; updatedAt: string;
+  totalSpentSeconds?: number; completedAt?: string | null;
   canReview: boolean; reviewRemark: string; approvedAt: string | null; startedAt: string | null;
   history: { id: string; action: string; fromStatus: Status | null; toStatus: Status; remark: string; createdAt: string; actor: { id: string; name: string }; snapshot: Partial<FormData> }[];
   author: { id: string; name: string; role: UserRole; orgRole: OrgRole | null }; updatedBy: { id: string; name: string };
@@ -149,13 +151,14 @@ export default function DailyLogsPage() {
     {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{error}<button type="button" onClick={() => void load()} className="ml-3 underline">Retry</button></div>}
     {loading ? <div className="py-12 text-center text-sm text-slate-400">Loading daily logs…</div> : results?.logs.length ? <div className="space-y-4">{results.logs.map((log) => <article key={log.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><div className="flex flex-wrap items-center gap-2"><span className="text-xs font-medium text-slate-500">{log.workDate}</span><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[log.status]}`}>{DAILY_LOG_STATUSES[log.status]}</span><span className="text-xs text-slate-500">{Math.floor(log.minutes / 60)}h {log.minutes % 60}m</span></div><h2 className="mt-2 break-words text-lg font-semibold text-slate-900">{log.title}</h2><p className="mt-1 text-sm text-slate-600">{log.author.name} · {log.author.orgRole ? ORG_LABELS[log.author.orgRole] : ROLE_LABELS[log.author.role]}</p></div>
+        <div><div className="flex flex-wrap items-center gap-2"><span className="text-xs font-medium text-slate-500">{log.workDate}</span><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[log.status]}`}>{DAILY_LOG_STATUSES[log.status]}</span><span className="text-xs text-slate-500">Total time spent: {formatDailyLogTime(log.totalSpentSeconds ?? dailyLogTime(log).totalSpentSeconds)}</span></div><h2 className="mt-2 break-words text-lg font-semibold text-slate-900">{log.title}</h2><p className="mt-1 text-sm text-slate-600">{log.author.name} · {log.author.orgRole ? ORG_LABELS[log.author.orgRole] : ROLE_LABELS[log.author.role]}</p></div>
         <div className="flex flex-wrap gap-2">
         {log.canReview && <button type="button" disabled={saving} onClick={() => { setReviewing(log); setRemark(""); setReviewError(""); }} className={buttonClass}>Review submission</button>}
         {user?.id === log.authorId && log.status === "APPROVED" && <button type="button" disabled={saving} onClick={() => void act(log, "START")} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Start Work</button>}
         {user?.id === log.authorId && <button type="button" onClick={() => start(log)} className={`${buttonClass} inline-flex items-center gap-1.5`}><Pencil className="h-3.5 w-3.5" />{log.status === "CHANGES_REQUESTED" ? "Correct & Resubmit" : "Edit"}</button>}
         </div>
       </div>
+      {log.startedAt && <p className="mt-3 text-xs text-slate-500">Started: {stamp(log.startedAt)} IST{log.completedAt ? ` · Completed: ${stamp(log.completedAt)} IST` : ""}</p>}
       {log.reviewRemark && <p className="mt-3 whitespace-pre-wrap rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><strong>Review remark: </strong>{log.reviewRemark}</p>}
       {log.status === "PENDING_APPROVAL" && <p className="mt-3 text-sm text-amber-700">Waiting for a reporting superior to approve. Work has not started.</p>}
       {log.status === "CHANGES_REQUESTED" && <p className="mt-3 text-sm text-rose-700">Correct the work details and resubmit for approval.</p>}
@@ -177,7 +180,7 @@ export default function DailyLogsPage() {
         <label className="grid gap-1 text-xs font-semibold text-slate-600">Work title *<input value={form.title} onChange={(e) => field("title", e.target.value)} maxLength={200} required placeholder="e.g. Client follow-ups and website updates" className={inputClass} /></label>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="grid gap-1 text-xs font-semibold text-slate-600">Client / Project<input value={form.project} onChange={(e) => field("project", e.target.value)} maxLength={200} className={inputClass} /></label>
-          <label className="grid gap-1 text-xs font-semibold text-slate-600">Time spent (minutes)<input type="number" disabled={beforeStart} value={form.minutes} min={0} max={1440} step={1} required onChange={(e) => field("minutes", e.target.value === "" ? 0 : Number(e.target.value))} className={inputClass} /></label>
+          {editing?.startedAt && !beforeStart ? <div className="grid gap-1 text-xs font-semibold text-slate-600"><span>Total time spent (automatic)</span><p className={inputClass}>{formatDailyLogTime(editing.totalSpentSeconds ?? dailyLogTime(editing).totalSpentSeconds)}</p><p className="font-normal">Calculated from Start Work until completion.</p></div> : <label className="grid gap-1 text-xs font-semibold text-slate-600">Time spent (minutes)<input type="number" disabled={beforeStart} value={form.minutes} min={0} max={1440} step={1} required onChange={(e) => field("minutes", e.target.value === "" ? 0 : Number(e.target.value))} className={inputClass} /></label>}
         </div>
         {([ ["details", "Work details *", 10000], ["pendingWork", "Pending work", 5000], ["blockers", "Blockers / Help needed", 5000], ["nextPlan", "Next plan", 5000] ] as const).map(([key, label, maxLength]) => <label key={key} className="grid gap-1 text-xs font-semibold text-slate-600">{label}<textarea value={form[key]} onChange={(e) => field(key, e.target.value)} maxLength={maxLength} rows={key === "details" ? 4 : 2} required={key === "details"} className={inputClass} /></label>)}
         {formError && <p role="alert" className="text-sm text-rose-600">{formError}</p>}

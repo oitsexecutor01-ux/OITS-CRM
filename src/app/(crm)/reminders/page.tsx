@@ -1,5 +1,6 @@
 "use client";
 
+import { PushNotifications } from "@/components/PushNotifications";
 import { PageHelp } from "@/components/PageHelp";
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
@@ -12,7 +13,6 @@ import {
   Clock,
   Download,
   Plus,
-  Bell,
 } from "lucide-react";
 import { useAuth } from "@/components/AppShell";
 import { canEditWork } from "@/lib/work-permissions";
@@ -38,7 +38,7 @@ export default function RemindersPage() {
   const [reminders, setReminders] = useState<ReminderRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("");
-  const [pushStatus, setPushStatus] = useState<string>("Checking background push...");
+
   const [alarmMessage, setAlarmMessage] = useState<string | null>(null);
 
   // Create custom reminder modal
@@ -67,20 +67,6 @@ export default function RemindersPage() {
     void Promise.resolve().then(() => loadReminders());
   }, [loadReminders]);
 
-  useEffect(() => {
-    fetch("/api/reminders/push-subscribe")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!data) return;
-        if (data.vapidConfigured) {
-          setPushStatus("Server background worker + Web Push ready.");
-        } else {
-          setPushStatus("Server background worker active (30s interval). Set VAPID keys for closed-tab Web Push.");
-        }
-      })
-      .catch(() => setPushStatus("Server background worker active."));
-  }, []);
-
   const handleTestAlarm = async () => {
     playAlarmChime();
     await showBrowserNotification(
@@ -92,31 +78,6 @@ export default function RemindersPage() {
       setAlarmMessage("Test alarm triggered, logged on server, and chime played.");
       loadReminders();
     }
-  };
-
-  const handleEnablePush = async () => {
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-      setPushStatus("Browser does not support Service Worker Push.");
-      return;
-    }
-    const keyRes = await fetch("/api/reminders/push-subscribe");
-    const keyJson = await keyRes.json();
-    if (!keyJson.publicKey) {
-      await Notification.requestPermission();
-      setPushStatus("Browser notifications enabled; configure VAPID keys in .env for closed-tab push.");
-      return;
-    }
-    const reg = await navigator.serviceWorker.register("/sw.js");
-    const sub = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: keyJson.publicKey,
-    });
-    await fetch("/api/reminders/push-subscribe", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(sub.toJSON()),
-    });
-    setPushStatus("Background Web Push subscribed for closed-tab delivery!");
   };
 
   const handleAction = async (
@@ -181,14 +142,6 @@ export default function RemindersPage() {
           </button>
           <button
             type="button"
-            onClick={handleEnablePush}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
-          >
-            <Bell className="h-4 w-4" />
-            Enable Background Push
-          </button>
-          <button
-            type="button"
             onClick={() => {
               setRemindAt(toIstDateTimeInput(new Date(Date.now() + 15 * 60 * 1000)));
               setCreateOpen(true);
@@ -202,9 +155,11 @@ export default function RemindersPage() {
       </div>
 
       <div className="rounded-2xl border border-indigo-100 bg-indigo-50/60 px-4 py-3 text-xs text-indigo-800 flex flex-wrap items-center justify-between gap-2">
-        <span>{pushStatus}</span>
+        <span>Follow-up and personal reminders</span>
         {alarmMessage && <span className="font-semibold text-emerald-700">{alarmMessage}</span>}
       </div>
+
+      <PushNotifications />
 
       <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200 bg-white p-4">
         {[

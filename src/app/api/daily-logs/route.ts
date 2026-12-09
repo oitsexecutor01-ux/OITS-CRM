@@ -7,6 +7,7 @@ import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { dailyLogAuthorScope } from "@/lib/org-access";
 import { dailyLogSchema, submitDailyLogSchema, logDateSchema, dailyLogInclude, canReviewDailyLog } from "@/lib/daily-logs";
 import { attendanceDate, attendanceMonthSchema } from "@/lib/attendance";
+import { dailyLogTime } from "@/lib/daily-log-time";
 
 export async function GET(request: Request) {
   try {
@@ -32,7 +33,7 @@ export async function GET(request: Request) {
       prisma.dailyLog.count({ where }),
       prisma.user.findMany({ where: authors, select: { id: true, name: true, isActive: true }, orderBy: { name: "asc" } }),
     ]);
-    return NextResponse.json({ logs: logs.map(log => ({ ...log, canReview: canReviewDailyLog(user, log.author) && log.status === "PENDING_APPROVAL" })), total, page, pageSize: 25, members }, { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json({ logs: logs.map(log => ({ ...log, ...dailyLogTime(log), canReview: canReviewDailyLog(user, log.author) && log.status === "PENDING_APPROVAL" })), total, page, pageSize: 25, members }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) { return handleApiError(error); }
 }
 

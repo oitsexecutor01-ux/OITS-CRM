@@ -1,18 +1,8 @@
-import * as webpush from "web-push";
+import { configureWebPush, sendDevicePush } from "./web-push";
 import { prisma } from "./prisma";
 
 let workerTimer: NodeJS.Timeout | null = null;
 let isProcessing = false;
-
-function configureWebPush(): boolean {
-  const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || process.env.VAPID_PUBLIC_KEY;
-  const privateKey = process.env.VAPID_PRIVATE_KEY;
-  const subject = process.env.VAPID_SUBJECT || "mailto:admin@oits.in";
-
-  if (!publicKey || !privateKey) return false;
-  webpush.setVapidDetails(subject, publicKey, privateKey);
-  return true;
-}
 
 export async function processDueReminders(): Promise<number> {
   if (isProcessing) return 0;
@@ -22,8 +12,10 @@ export async function processDueReminders(): Promise<number> {
     const now = new Date();
     const dueReminders = await prisma.reminder.findMany({
       where: {
-        status: "PENDING",
+        status: { in: ["PENDING", "SNOOZED"] },
         remindAt: { lte: now },
+        OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: now } }],
+        user: { isActive: true },
       },
       include: {
         user: {
@@ -46,16 +38,17 @@ export async function processDueReminders(): Promise<number> {
     let processedCount = 0;
 
     for (const reminder of dueReminders) {
+      const leaseUntil = new Date(Date.now() + 120000);
       const claimed = await prisma.reminder.updateMany({
-        where: { id: reminder.id, status: "PENDING", remindAt: reminder.remindAt, userId: reminder.userId, updatedAt: reminder.updatedAt },
+        where: { id: reminder.id, status: reminder.status || "PENDING", remindAt: reminder.remindAt, userId: reminder.userId, updatedAt: reminder.updatedAt },
         data: {
-          status: "DELIVERED",
-          deliveredAt: new Date(),
+          status: "SNOOZED",
+          snoozedUntil: leaseUntil,
         },
       });
 
       if (claimed.count === 0) continue;
-      processedCount += 1;
+      let retry = reminder.user.pushSubscriptions.length > 0 && !pushReady;
 
       if (pushReady && reminder.user.pushSubscriptions.length > 0) {
         const payload = JSON.stringify({
@@ -68,22 +61,19 @@ export async function processDueReminders(): Promise<number> {
         });
 
         for (const sub of reminder.user.pushSubscriptions) {
-          try {
-            await webpush.sendNotification(
-              {
-                endpoint: sub.endpoint,
-                keys: { p256dh: sub.p256dh, auth: sub.auth },
-              },
-              payload
-            );
-          } catch (err: unknown) {
-            const statusCode = (err as { statusCode?: number })?.statusCode;
-            if (statusCode === 404 || statusCode === 410) {
-              await prisma.pushSubscription.delete({ where: { id: sub.id } }).catch(() => {});
-            }
-          }
+          // Do not send to an old owner after a reassignment/account change.
+          const current = await prisma.pushSubscription.findFirst({ where: { id: sub.id, userId: reminder.userId } });
+          if (current && await sendDevicePush(current, payload) === "retry") retry = true;
         }
       }
+
+      await prisma.reminder.updateMany({
+        where: { id: reminder.id, status: "SNOOZED", snoozedUntil: leaseUntil, userId: reminder.userId, remindAt: reminder.remindAt },
+        data: retry ? { status: "PENDING", snoozedUntil: new Date(Date.now() + 60000) }
+          : { status: "DELIVERED", deliveredAt: new Date(), snoozedUntil: null },
+      });
+      if (retry) continue;
+      processedCount += 1;
 
       if (webhookUrl) {
         await fetch(webhookUrl, {
