@@ -97,8 +97,8 @@ const NAV_ITEMS = [
   { href: "/campaigns", label: "Campaigns", icon: Megaphone },
   { href: "/import", label: "Excel Import", icon: FileSpreadsheet },
   { href: "/reports", label: "Reports", icon: BarChart3 },
-  { href: "/handoffs", label: "Delivery Handoffs", icon: ClipboardCheck },
   { href: "/notes", label: "My Notes", icon: StickyNote },
+  { href: "/handoffs", label: "Delivery Handoffs", icon: ClipboardCheck },
   { href: "/integrations", label: "Integrations", icon: PlugZap },
   { href: "/profile", label: "My Profile", icon: UserRound },
 ];
