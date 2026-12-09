@@ -30,11 +30,17 @@
     "prisma": "^6.19.3",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "socket.io": "^4.8.1",
     "tailwind-merge": "^3.7.1",
     "web-push": "^4.0.0",
-    "xlsx": "^0.18.5",
-    "zod": "^4.6.7",
-    "socket.io": "^4.8.1"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "zod": "^4.6.7"
+  },
+  "overrides": {
+    "@prisma/config@6.19.3": {
+      "deepmerge-ts": "8.0.0",
+      "effect": "3.22.1"
+    }
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
