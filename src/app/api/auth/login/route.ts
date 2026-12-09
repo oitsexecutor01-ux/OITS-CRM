@@ -1,9 +1,8 @@
-import { withSystemAccess } from "@/lib/tenant-context";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { systemPrisma as prisma } from "@/lib/prisma";
 import { loginSchema } from "@/lib/validators";
 import { signSessionToken, SESSION_COOKIE_NAME } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-helpers";
@@ -23,9 +22,9 @@ export async function POST(request: Request) {
 
     const email = parsed.email.toLowerCase();
     const userFields = { id: true, name: true, email: true, role: true, isActive: true, passwordHash: true } as const;
-    let user = await withSystemAccess(() => prisma.user.findUnique({ where: { email }, select: userFields }));
+    let user = await prisma.user.findUnique({ where: { email }, select: userFields });
     if (!user && matchesLocalFounder(email, parsed.password)) {
-      await withSystemAccess(async () => prisma.user.createMany({
+      await prisma.user.createMany({
         data: {
           email,
           name: "Founder",
@@ -34,8 +33,8 @@ export async function POST(request: Request) {
           orgRole: "FOUNDER", isOwner: true, manageTeam: true,
         },
         skipDuplicates: true,
-      }));
-      user = await withSystemAccess(() => prisma.user.findUnique({ where: { email }, select: userFields }));
+      });
+      user = await prisma.user.findUnique({ where: { email }, select: userFields });
     }
 
     if (!user) {

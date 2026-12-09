@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 import bcrypt from "bcryptjs";
 import { OrgRole, UserRole } from "@prisma/client";
-import { prisma } from "../src/lib/prisma";
+import { prisma, systemPrisma } from "../src/lib/prisma";
 import { SESSION_COOKIE_NAME, signSessionToken } from "../src/lib/auth";
 import { PATCH } from "../src/app/api/profile/password/route";
 import { POST as login } from "../src/app/api/auth/login/route";
@@ -15,9 +15,11 @@ const { workUnitAsyncStorage } = require("next/dist/server/app-render/work-unit-
 
 test("all roles can change their own password after verification and sign in with the new password", async (t) => {
   const originalFind = prisma.user.findUnique;
+  const originalLoginFind = systemPrisma.user.findUnique;
   const originalUpdate = prisma.user.updateMany;
   t.after(() => {
     prisma.user.findUnique = originalFind;
+    systemPrisma.user.findUnique = originalLoginFind;
     prisma.user.updateMany = originalUpdate;
   });
   const originalHash = await bcrypt.hash("old-password", 4);
@@ -35,6 +37,7 @@ test("all roles can change their own password after verification and sign in wit
       if (args.where.email) assert.equal(args.where.email, account.email);
       return { ...account, passwordHash: savedHash };
     });
+    Reflect.set(systemPrisma.user, "findUnique", prisma.user.findUnique);
     Reflect.set(prisma.user, "updateMany", async (args: { where: Record<string, unknown>; data: { passwordHash: string } }) => {
       assert.deepEqual(args.where, { id: account.id, isActive: true, archivedAt: null, passwordHash: originalHash });
       if (conflict) return { count: 0 };

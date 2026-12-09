@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { UserRole } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { POST } from "../src/app/api/auth/login/route";
-import { prisma } from "../src/lib/prisma";
+import { systemPrisma as prisma } from "../src/lib/prisma";
 
 test("local Founder credentials create one database-backed account without overriding an existing login", async (t) => {
   const email = "founder@example.invalid";

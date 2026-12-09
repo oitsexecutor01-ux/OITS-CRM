@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createHash } from "node:crypto";
 import bcrypt from "bcryptjs";
-import { prisma, systemPrisma } from "../src/lib/prisma";
+import { systemPrisma } from "../src/lib/prisma";
 import { POST as accept } from "../src/app/api/auth/accept-invite/route";
 import { POST as login } from "../src/app/api/auth/login/route";
 
@@ -15,7 +15,7 @@ test("accepting a staff invitation activates only that company account and its n
     id: "invite", tokenHash: createHash("sha256").update(token).digest("hex"), kind: "INVITE", organizationId: "company-b", userId: "staff", expiresAt: new Date(Date.now() + 60000),
   };
   const originalTransaction = systemPrisma.$transaction;
-  const originalLoginFind = prisma.user.findUnique;
+  const originalLoginFind = systemPrisma.user.findUnique;
   const tx = {
     accountToken: {
       findUnique: async () => invite,
@@ -27,8 +27,8 @@ test("accepting a staff invitation activates only that company account and its n
     },
   };
   Reflect.set(systemPrisma, "$transaction", async (work: (db: typeof tx) => Promise<unknown>) => work(tx));
-  Reflect.set(prisma.user, "findUnique", async ({ where }: { where: { email: string } }) => where.email === staff.email ? staff : null);
-  t.after(() => { Reflect.set(systemPrisma, "$transaction", originalTransaction); Reflect.set(prisma.user, "findUnique", originalLoginFind); });
+  Reflect.set(systemPrisma.user, "findUnique", async ({ where }: { where: { email: string } }) => where.email === staff.email ? staff : null);
+  t.after(() => { Reflect.set(systemPrisma, "$transaction", originalTransaction); Reflect.set(systemPrisma.user, "findUnique", originalLoginFind); });
   const signIn = (candidate: string) => login(new Request("http://localhost/api/auth/login", { method: "POST", body: JSON.stringify({ email: " CHARU@example.invalid ", password: candidate }) }));
   assert.equal((await signIn(password)).status, 401);
   const accepted = await accept(new Request("http://localhost/api/auth/accept-invite", { method: "POST", body: JSON.stringify({ token, password }) }));
