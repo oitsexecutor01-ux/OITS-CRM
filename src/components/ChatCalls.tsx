@@ -7,7 +7,12 @@ import { callEnded, callLabel, RING_MS, type ChatCall } from "@/lib/chat-call";
 import { loadCallingSDK, type MediaRoom } from "@/lib/livekit-client";
 
 type Active = { call: ChatCall; token: string; url: string };
-const Context = createContext<{ calls: ChatCall[]; activeId: string | null; start: (channel: string, mode: "audio" | "video") => void; join: (call: ChatCall) => void; error: string }>({ calls: [], activeId: null, start: () => {}, join: () => {}, error: "" });
+const Context = createContext<{ calls: ChatCall[]; activeId: string | null; start: (channel: string, mode: "audio" | "video") => void; join: (call: ChatCall) => void; error: string;
+  sound: boolean; volume: number; unlocked: boolean;
+  setSoundEnabled: (enabled: boolean) => void; changeVolume: (volume: number) => void; enableSound: () => void;
+}>({ calls: [], activeId: null, start: () => {}, join: () => {}, error: "",
+  sound: true, volume: 0.35, unlocked: false, setSoundEnabled: () => {}, changeVolume: () => {}, enableSound: () => {},
+});
 
 export function ChatCallProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
@@ -116,7 +121,17 @@ export function ChatCallProvider({ children }: { children: ReactNode }) {
     window.addEventListener("pagehide", unload);
     return () => { clearInterval(timer); window.removeEventListener("pagehide", unload); };
   }, [active]);
-  return <Context.Provider value={{ calls, activeId: active?.call.id || null, error, start: (channel, mode) => void connect({ action: "start", channel, mode }), join: call => void connect({ action: "join", id: call.id }) }}>
+  function setSoundEnabled(enabled: boolean) {
+    if (enabled) unlock();
+    setSound(enabled);
+    localStorage.setItem("crm-call-sound", enabled ? "on" : "off");
+  }
+  function changeVolume(nextVolume: number) {
+    const bounded = Math.min(1, Math.max(0, nextVolume));
+    setVolume(bounded);
+    localStorage.setItem("crm-call-volume", String(bounded));
+  }
+  return <Context.Provider value={{ sound, volume, unlocked, setSoundEnabled, changeVolume, enableSound: unlock, calls, activeId: active?.call.id || null, error, start: (channel, mode) => void connect({ action: "start", channel, mode }), join: call => void connect({ action: "join", id: call.id }) }}>
     {children}
     {error && <div role="alert" className="fixed bottom-24 right-4 z-[90] max-w-sm rounded-xl border border-rose-200 bg-white p-4 text-sm text-rose-700 shadow-xl">{error}<button aria-label="Dismiss call error" onClick={() => setError("")} className="ml-3"><X size={16} /></button></div>}
     {!active && incoming && <div role="dialog" aria-modal="false" aria-label="Incoming call" className="fixed right-4 top-20 z-[80] w-[min(92vw,22rem)] rounded-2xl border border-indigo-200 bg-white p-6 text-slate-900 shadow-xl">
@@ -126,11 +141,20 @@ export function ChatCallProvider({ children }: { children: ReactNode }) {
       {!unlocked && <button onClick={unlock} className="mt-3 text-sm font-semibold text-indigo-600">Enable call sound</button>}
     </div>}
     {active && <CallRoom key={active.call.id} active={active} status={calls.find(call => call.id === active.call.id) || active.call} userId={user?.id || ""} onLeave={() => void leave()} onEnd={() => void leave(true)} onError={message => setError(message)} />}
-    <div className="fixed bottom-20 right-3 z-40 flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 shadow-sm lg:bottom-3">
-      <button title={unlocked ? "Toggle call ringtone" : "Enable call sound"} aria-label={sound ? "Mute call ringtone" : "Enable call ringtone"} onClick={() => { unlock(); const enabled = !sound || !unlocked; setSound(enabled); localStorage.setItem("crm-call-sound", enabled ? "on" : "off"); }}>{sound ? <Volume2 size={16} /> : <VolumeX size={16} />}</button>
-      <span>{sound && !unlocked ? "Enable call sound" : "Calls"}</span><input aria-label="Ringtone volume" type="range" min="0" max="1" step="0.05" value={volume} onChange={event => { setVolume(Number(event.target.value)); localStorage.setItem("crm-call-volume", event.target.value); }} className="w-16" />
-    </div>
   </Context.Provider>;
+}
+
+export function CallSoundSettings() {
+  const { sound, volume, unlocked, setSoundEnabled, changeVolume, enableSound } = useContext(Context);
+  const percent = Math.round(volume * 100);
+  return <section className="space-y-5 rounded-3xl border border-border bg-card p-5 sm:p-8" aria-labelledby="call-sound-heading">
+    <div><h2 id="call-sound-heading" className="flex items-center gap-2 text-lg font-semibold text-card-foreground"><Phone className="h-5 w-5" />Call sound</h2><p className="mt-2 text-sm text-muted-foreground">Adjust the ringtone for incoming chat calls. Your preferences are saved on this browser.</p></div>
+    <div className="flex items-center justify-between gap-4"><div><p className="font-medium text-card-foreground">Ringtone</p><p className="text-sm text-muted-foreground">{sound ? "On" : "Muted"}</p></div>
+      <button type="button" role="switch" aria-label="Call ringtone" aria-checked={sound} onClick={() => setSoundEnabled(!sound)} className={`flex items-center gap-2 rounded-xl border px-4 py-2 text-sm font-medium ${sound ? "border-primary bg-primary text-primary-foreground" : "border-border bg-muted text-muted-foreground"}`}>{sound ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}{sound ? "On" : "Off"}</button>
+    </div>
+    <div className="space-y-3"><label htmlFor="call-ringtone-volume" className="flex justify-between gap-3 text-sm font-medium text-card-foreground"><span>Ringtone volume</span><span>{percent}%</span></label><input id="call-ringtone-volume" aria-label="Ringtone volume" aria-valuetext={`${percent}%`} type="range" min="0" max="1" step="0.05" value={volume} disabled={!sound} onChange={event => changeVolume(Number(event.target.value))} className="w-full accent-primary disabled:opacity-40" /></div>
+    {sound && !unlocked && <button type="button" onClick={enableSound} className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-card-foreground">Enable call sound</button>}
+  </section>;
 }
 
 export function ChatCallButtons({ channel }: { channel: string }) {

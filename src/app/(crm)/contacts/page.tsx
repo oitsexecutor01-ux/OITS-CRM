@@ -10,7 +10,7 @@ import { Modal } from "@/components/Modal";
 import { ContactShortcuts } from "@/components/ContactShortcuts";
 import { useAuth } from "@/components/AppShell";
 import { canEditWork } from "@/lib/work-permissions";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 
 interface ContactRow {
   id: string;
@@ -30,8 +30,8 @@ interface ContactRow {
 
 export default function ContactsPage() {
   const { user } = useAuth();
-  const canWrite = user ? hasPermission(user.role, "contacts:write") : false;
-  const canDelete = user ? hasPermission(user.role, "contacts:delete") : false;
+  const canWrite = user ? hasUserPermission(user, "contacts:write") : false;
+  const canDelete = user ? hasUserPermission(user, "contacts:delete") : false;
 
   const [contacts, setContacts] = useState<ContactRow[]>([]);
   const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
@@ -305,7 +305,7 @@ export default function ContactsPage() {
                           contactId={c.id}
                           trackCallClick
                           currentUserId={user?.id}
-                          callReadOnly={!user || !hasPermission(user.role, "activities:write") || !canEditWork(user, c.company.assignedStaffId)}
+                          callReadOnly={!user || !hasUserPermission(user, "activities:write") || !canEditWork(user, c.company.assignedStaffId)}
                           lastCall={c.lastCall}
                           onActionComplete={loadContacts}
                         />

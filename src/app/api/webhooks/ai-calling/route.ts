@@ -1,8 +1,9 @@
+import { withOrganization } from "@/lib/tenant-context";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { findMatchingContactAndCompany, verifyHmacSha256 } from "@/lib/integrations";
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   const rawBody = await request.text();
   const signature = request.headers.get("x-webhook-signature");
   const secret = process.env.AI_CALLING_WEBHOOK_SECRET;
@@ -126,3 +127,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid webhook payload." }, { status: 400 });
   }
 }
+
+export const POST = (request: Request) => withOrganization("legacy-sivan-films", () => POSTHandler(request));

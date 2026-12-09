@@ -8,6 +8,8 @@ datasource db {
 }
 
 model GoogleSheetConnection {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id             String   @id @default(cuid())
   spreadsheetId  String   @unique
   ownerId        String?  @unique
@@ -24,6 +26,8 @@ model GoogleSheetConnection {
 }
 
 model GoogleSheetCategory {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id             String   @id @default(cuid())
   connectionId   String
   connection     GoogleSheetConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
@@ -42,6 +46,8 @@ model GoogleSheetCategory {
 }
 
 model GoogleSheetCrmLink {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id            String @id @default(cuid())
   categoryId    String
   category      GoogleSheetCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
@@ -201,6 +207,8 @@ enum PendingAiDestination {
 }
 
 model User {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   chatMessages ChatMessage[]
   chatReads ChatRead[]
   personalNotes PersonalNote[]
@@ -209,6 +217,11 @@ model User {
   id           String   @id @default(cuid())
   name         String
   email        String   @unique
+  roleTitle    String?
+  departmentName String?
+  isOwner      Boolean @default(false)
+  manageTeam   Boolean @default(false)
+  permissions  String[] @default([])
   passwordHash String
   role         UserRole @default(SALES_STAFF)
   orgRole      OrgRole?
@@ -258,6 +271,8 @@ model User {
 }
 
 model ChatMessage {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id         String   @id @default(cuid())
   channel    String
   senderId   String?
@@ -270,6 +285,8 @@ model ChatMessage {
 }
 
 model ChatRead {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   userId     String
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   channel    String
@@ -279,6 +296,8 @@ model ChatRead {
 }
 
 model StaffTask {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id          String   @id @default(cuid())
   title       String
   description String
@@ -300,6 +319,8 @@ model StaffTask {
 }
 
 model TaskUpdate {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id         String   @id @default(cuid())
   taskId     String
   task       StaffTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
@@ -317,6 +338,8 @@ model TaskUpdate {
 }
 
 model DailyLog {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id          String   @id @default(cuid())
   authorId    String
   author      User     @relation("DailyLogAuthor", fields: [authorId], references: [id], onDelete: Restrict)
@@ -344,6 +367,8 @@ model DailyLog {
 }
 
 model DailyLogHistory {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id String @id @default(cuid())
   logId String
   log DailyLog @relation(fields: [logId], references: [id], onDelete: Cascade)
@@ -360,6 +385,8 @@ model DailyLogHistory {
 }
 
 model Attendance {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id                String   @id @default(cuid())
   userId            String
   user              User     @relation(fields: [userId], references: [id], onDelete: Restrict)
@@ -378,9 +405,12 @@ model Attendance {
 }
 
 model Company {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id              String   @id @default(cuid())
   name            String
-  normalizedName  String   @unique
+  normalizedName  String
+  @@unique([organizationId, normalizedName])
   sheetOwnerId    String?
   sheetOwner      User? @relation("PrivateSheetCompany", fields: [sheetOwnerId], references: [id], onDelete: Restrict)
   industry        String?
@@ -426,6 +456,8 @@ model Company {
 }
 
 model CompanyBranch {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id             String @id @default(cuid())
   companyId      String
   company        Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -441,6 +473,8 @@ model CompanyBranch {
 }
 
 model Contact {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id               String           @id @default(cuid())
   companyId        String
   company          Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -473,6 +507,8 @@ model Contact {
 }
 
 model DataFolder {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id        String @id @default(cuid())
   name      String
   ownerId   String
@@ -485,6 +521,8 @@ model DataFolder {
 }
 
 model Campaign {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id          String @id @default(cuid())
   name        String
   date        DateTime @db.Date
@@ -500,6 +538,8 @@ model Campaign {
 }
 
 model CampaignMember {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   campaignId   String
   campaign     Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   dataRecordId String
@@ -510,6 +550,8 @@ model CampaignMember {
 }
 
 model DataRecord {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   campaigns CampaignMember[]
   id        String @id @default(cuid())
   ownerId   String
@@ -529,6 +571,8 @@ model DataRecord {
 }
 
 model Lead {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id                 String     @id @default(cuid())
   companyName        String
   contactName        String
@@ -564,6 +608,8 @@ model Lead {
 }
 
 model Enquiry {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id                   String       @id @default(cuid())
   title                String
   service              String
@@ -602,6 +648,8 @@ model Enquiry {
 }
 
 model Client {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id                 String    @id @default(cuid())
   clientCode         String    @unique
   companyId          String    @unique
@@ -633,6 +681,8 @@ model Client {
 }
 
 model Activity {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id          String       @id @default(cuid())
   type        ActivityType
   summary     String
@@ -662,6 +712,8 @@ model Activity {
 }
 
 model FollowUp {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   expectedClosingDate   String?
   type                  String @default("CASUAL")
   purpose               String @default("FOLLOW_UP")
@@ -708,6 +760,8 @@ model FollowUp {
 }
 
 model Appointment {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   retiredAt             DateTime?
   id                    String            @id @default(cuid())
   title                 String
@@ -749,6 +803,8 @@ model Appointment {
 }
 
 model Reminder {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id            String             @id @default(cuid())
   title         String
   message       String?
@@ -773,6 +829,8 @@ model Reminder {
 }
 
 model PushSubscription {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id        String   @id @default(cuid())
   endpoint  String   @unique
   p256dh    String
@@ -785,6 +843,8 @@ model PushSubscription {
 }
 
 model ImportBatch {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id            String   @id @default(cuid())
   fileName      String
   totalRows     Int
@@ -801,6 +861,8 @@ model ImportBatch {
 }
 
 model Quotation {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id          String          @id @default(cuid())
   quoteRef    String          @unique
   amount      Decimal         @db.Decimal(12, 2)
@@ -826,6 +888,8 @@ model Quotation {
 }
 
 model Receipt {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id            String     @id @default(cuid())
   receiptNumber String     @unique
   amount        Decimal    @db.Decimal(12, 2)
@@ -849,6 +913,8 @@ model Receipt {
 }
 
 model DeliveryHandoff {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id                 String        @id @default(cuid())
   clientId           String
   client             Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
@@ -879,6 +945,8 @@ model DeliveryHandoff {
 }
 
 model HandoffHistory {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id          String          @id @default(cuid())
   handoffId   String
   handoff     DeliveryHandoff @relation(fields: [handoffId], references: [id], onDelete: Cascade)
@@ -892,6 +960,8 @@ model HandoffHistory {
 }
 
 model WhatsAppMessage {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id                String                @id @default(cuid())
   externalMessageId String?               @unique
   direction         String                @default("OUTBOUND")
@@ -917,6 +987,8 @@ model WhatsAppMessage {
 }
 
 model AiCallRecord {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id              String   @id @default(cuid())
   externalCallId  String?  @unique
   provider        String   @default("SANDBOX")
@@ -943,6 +1015,8 @@ model AiCallRecord {
 }
 
 model PendingAiRecord {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id               String                @id @default(cuid())
   externalEventId  String                @unique
   channel          String                // WHATSAPP | PHONE
@@ -968,6 +1042,8 @@ model PendingAiRecord {
 }
 
 model IntegrationLog {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id         String   @id @default(cuid())
   provider   String   // WHATSAPP | AI_CALLING | OCULIX_AI
   eventType  String
@@ -983,6 +1059,8 @@ model IntegrationLog {
 
 // Shared business catalogue. Version prevents two administrators overwriting edits.
 model ServiceCatalog {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id         String @id @default("main")
   categories Json
   version    Int @default(1)
@@ -990,6 +1068,8 @@ model ServiceCatalog {
 }
 
 model PersonalNote {
+  organizationId String @default("legacy-sivan-films")
+  @@index([organizationId])
   id        String @id @default(cuid())
   ownerId   String
   owner     User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
@@ -1001,4 +1081,27 @@ model PersonalNote {
   updatedAt DateTime @updatedAt
 
   @@index([ownerId, isPinned, updatedAt])
+}
+
+model Organization {
+  id String @id @default(cuid())
+  name String
+  phone String @default("")
+  address String @default("")
+  logo String @default("")
+  customRoles Boolean @default(true)
+  storageLimitBytes BigInt @default(100000000)
+  storageUsedBytes BigInt @default(0)
+  createdAt DateTime @default(now())
+}
+
+model AccountToken {
+  id String @id @default(cuid())
+  organizationId String @default("legacy-sivan-films")
+  userId String
+  tokenHash String @unique
+  kind String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  @@index([organizationId])
 }

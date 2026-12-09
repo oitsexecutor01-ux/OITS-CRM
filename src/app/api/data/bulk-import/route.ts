@@ -4,14 +4,14 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAuth } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { analyzeBulkRows, BULK_BATCH_SIZE, bulkRequestSchema } from "@/lib/bulk-data-import";
 import { bulkDuplicateIndex, commitBulkData, bulkImportCampaign, campaignImportFolderId } from "@/lib/bulk-data-import-server";
 
 async function POSTHandler(request: Request) {
   const { user, errorResponse } = await requireAuth("imports:write");
   if (errorResponse) return errorResponse;
-  if (!hasPermission(user.role, "leads:write")) return NextResponse.json({ error: "You cannot add Data records." }, { status: 403 });
+  if (!hasUserPermission(user, "leads:write")) return NextResponse.json({ error: "You cannot add Data records." }, { status: 403 });
   try {
     const input = bulkRequestSchema.extend({ action: z.enum(["PREVIEW", "COMMIT"]) }).parse(await request.json());
     if (!input.folderId && !input.campaignId) throw new ApiError("Choose a folder before importing.");

@@ -124,7 +124,7 @@ async function POSTHandler(request: Request) {
           throw new Error("COMPANY_NAME_REQUIRED");
         }
         const normalizedName = normalizeCompanyName(parsed.companyName);
-        const existingCompany = await tx.company.findUnique({
+        const existingCompany = await tx.company.findFirst({
           where: { normalizedName, AND: [scope.company] },
           include: { client: { where: scope.client }, contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] } },
         });

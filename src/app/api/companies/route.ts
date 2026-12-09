@@ -72,7 +72,7 @@ async function POSTHandler(request: Request) {
     const normalizedName = normalizeCompanyName(parsed.name);
 
     const scope = await crmReadScopes(user);
-    const existing = await prisma.company.findUnique({
+    const existing = await prisma.company.findFirst({
       where: { normalizedName },
     });
 

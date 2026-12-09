@@ -5,6 +5,7 @@ import { isLeadership, isLowerRole, type OrgAccount } from "./organization";
 export function canReviewDailyLog(user: OrgAccount, author: OrgAccount) {
   if (user.id === author.id || isLeadership(author)) return false;
   if (isLeadership(user)) return true;
+  if (user.roleTitle) return !!user.permissions?.includes("logs:write");
   return author.orgRole ? isLowerRole(user, author.orgRole) : user.role === "SALES_MANAGER";
 }
 
@@ -49,7 +50,7 @@ export const dailyLogActionSchema = z.object({
 }).strict().refine(input => input.action !== "RETURN" || !!input.remark, "Enter a remark explaining the required changes.");
 
 export const dailyLogInclude = {
-  author: { select: { id: true, name: true, role: true, orgRole: true } },
+  author: { select: { id: true, name: true, role: true, orgRole: true, roleTitle: true, isOwner: true } },
   updatedBy: { select: { id: true, name: true } },
   history: { orderBy: { createdAt: "asc" as const }, include: { actor: { select: { id: true, name: true } } } },
 };

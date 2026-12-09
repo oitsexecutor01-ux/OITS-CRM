@@ -10,7 +10,7 @@ import { useCallback, useEffect, useState } from "react";
 import { BarChart3, Receipt, Plus, Trophy, FileText, Users } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { useAuth } from "@/components/AppShell";
-import { hasPermission, ROLE_LABELS } from "@/lib/rbac";
+import { hasUserPermission, ROLE_LABELS } from "@/lib/rbac";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import type { UserRole } from "@prisma/client";
 
@@ -57,7 +57,7 @@ interface ReportData {
 
 export default function ReportsPage() {
   const { user } = useAuth();
-  const canRecordReceipt = user ? hasPermission(user.role, "receipts:write") : false;
+  const canRecordReceipt = user ? hasUserPermission(user, "receipts:write") : false;
 
   const [search, setSearch] = useState("");
   const [month, setMonth] = useState(() => {

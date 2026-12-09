@@ -1,8 +1,9 @@
+import { withOrganization } from "@/lib/tenant-context";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { findMatchingContactAndCompany, verifyHmacSha256 } from "@/lib/integrations";
 
-export async function GET(request: Request) {
+async function GETHandler(request: Request) {
   const { searchParams } = new URL(request.url);
   const mode = searchParams.get("hub.mode");
   const token = searchParams.get("hub.verify_token");
@@ -15,7 +16,7 @@ export async function GET(request: Request) {
   return NextResponse.json({ error: "Webhook verification failed." }, { status: 403 });
 }
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   const rawBody = await request.text();
   const signature = request.headers.get("x-hub-signature-256");
 
@@ -117,3 +118,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid webhook payload." }, { status: 400 });
   }
 }
+
+export const GET = (request: Request) => withOrganization("legacy-sivan-films", () => GETHandler(request));
+
+export const POST = (request: Request) => withOrganization("legacy-sivan-films", () => POSTHandler(request));

@@ -20,7 +20,7 @@ export async function publishRealtime(topics: RealtimeTopic[], userIds: string[]
 
 export async function notifyRealtimeOwners(topic: RealtimeTopic, ownerIds: string[]) {
   if (!process.env.REALTIME_PUBLISH_URL) return;
-  const members = await prisma.user.findMany({ select: { id: true, name: true, role: true, orgRole: true, reportsToId: true, department: true, isActive: true } });
+  const members = await prisma.user.findMany({ select: { id: true, organizationId: true, name: true, roleTitle: true, departmentName: true, isOwner: true, role: true, orgRole: true, reportsToId: true, department: true, isActive: true } });
   await publishRealtime([topic], realtimeAudience(ownerIds, members));
 }
 
@@ -48,7 +48,7 @@ export function withRealtime<Args extends unknown[]>(topic: RealtimeTopic, handl
       const session = await getSession();
       if (!session) return response;
       const data = await response.clone().json().catch(() => null);
-      const members = await prisma.user.findMany({ select: { id: true, name: true, role: true, orgRole: true, reportsToId: true, department: true, isActive: true } });
+      const members = await prisma.user.findMany({ select: { id: true, organizationId: true, name: true, roleTitle: true, departmentName: true, isOwner: true, role: true, orgRole: true, reportsToId: true, department: true, isActive: true } });
       const owners = [...responseOwners(data), ...oldOwners, session.sub, ...(assignedToId ? [assignedToId] : [])];
       if (request?.method === "DELETE" && new URL(request.url).pathname.split("/").filter(Boolean).length === 2) owners.push(...reportingBranchIds(session.sub, members));
       let audience = topic === "notes" ? [session.sub] : realtimeAudience(owners, members);

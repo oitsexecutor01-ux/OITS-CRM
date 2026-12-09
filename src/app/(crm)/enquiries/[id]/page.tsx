@@ -25,7 +25,7 @@ import { ActivityTimeline, type ActivityItem } from "@/components/ActivityTimeli
 import { ContactShortcuts } from "@/components/ContactShortcuts";
 import { useAuth } from "@/components/AppShell";
 import { canEditWork } from "@/lib/work-permissions";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { ENQUIRY_STAGES, formatCurrency, formatDate } from "@/lib/utils";
 
 interface EnquiryDetail {
@@ -58,12 +58,12 @@ export default function EnquiryDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const { user } = useAuth();
-  const canConvertClient = user ? hasPermission(user.role, "enquiries:convert_client") : false;
-  const canAssign = user ? hasPermission(user.role, "assignments:manage") : false;
+  const canConvertClient = user ? hasUserPermission(user, "enquiries:convert_client") : false;
+  const canAssign = user ? hasUserPermission(user, "assignments:manage") : false;
 
   const [enquiry, setEnquiry] = useState<EnquiryDetail | null>(null);
-  const canWrite = !!user && hasPermission(user.role, "enquiries:write") && canEditWork(user, enquiry?.owner?.id);
-  const canWriteActivity = !!user && hasPermission(user.role, "activities:write") && canEditWork(user, enquiry?.owner?.id);
+  const canWrite = !!user && hasUserPermission(user, "enquiries:write") && canEditWork(user, enquiry?.owner?.id);
+  const canWriteActivity = !!user && hasUserPermission(user, "activities:write") && canEditWork(user, enquiry?.owner?.id);
   const [staff, setStaff] = useState<{ id: string; name: string; role?: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

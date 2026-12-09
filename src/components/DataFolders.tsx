@@ -4,7 +4,7 @@ import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { useEffect, useId, useState } from "react";
 import { Folder, FolderPlus, Trash2, Plus, Minus } from "lucide-react";
 import { useAuth } from "./AppShell";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 
 type DataFolder = { id: string; name: string; ownerId: string; owner: { name: string }; _count: { records: number } };
 
@@ -25,8 +25,8 @@ export function DataFolders({ value, onChange, ownOnly = false, disabled = false
   const [retry, setRetry] = useState(0);
   useLiveRefresh(["data", "imports", "sheets", "team"], () => setRetry(value => value + 1));
   const showFolders = ownOnly || expanded || deleteMode || creating;
-  const canDelete = !ownOnly && !!onDeleted && !!user && hasPermission(user.role, "leads:write");
-  const canCreate = !!user && hasPermission(user.role, "imports:write") && hasPermission(user.role, "leads:write");
+  const canDelete = !ownOnly && !!onDeleted && !!user && hasUserPermission(user, "leads:write");
+  const canCreate = !!user && hasUserPermission(user, "imports:write") && hasUserPermission(user, "leads:write");
   useEffect(() => {
     const controller = new AbortController();
     fetch(`/api/data/folders${ownOnly ? "?own=true" : ""}`, { signal: controller.signal }).then(async res => {

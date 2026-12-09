@@ -1,11 +1,19 @@
+import { withOrganization } from "./tenant-context";
 import { configureWebPush, sendDevicePush } from "./web-push";
 import { notifyRealtimeOwners } from "./realtime/publish";
-import { prisma } from "./prisma";
+import { prisma, systemPrisma } from "./prisma";
 
 let workerTimer: NodeJS.Timeout | null = null;
 let isProcessing = false;
 
-export async function processDueReminders(): Promise<number> {
+export async function processDueReminders(organizationId?: string): Promise<number> {
+  if (organizationId) return withOrganization(organizationId, processOrganizationReminders);
+  let total = 0;
+  const organizations = await systemPrisma.organization.findMany({ select: { id: true } });
+  for (const organization of organizations) total += await withOrganization(organization.id, processOrganizationReminders);
+  return total;
+}
+async function processOrganizationReminders(): Promise<number> {
   if (isProcessing) return 0;
   isProcessing = true;
 

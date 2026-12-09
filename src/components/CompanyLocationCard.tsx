@@ -6,14 +6,14 @@ import { LocationFields, LocationMap, emptyLocation, locationDraft } from "./Cli
 import { Modal } from "./Modal";
 import { locationSchema, type LocationCompany } from "@/lib/location";
 import { canEditWork } from "@/lib/work-permissions";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 
 export function CompanyLocationCard({ company, onSaved }: {
   company: LocationCompany & { id: string; name: string; assignedStaff?: { id: string } | null };
   onSaved: () => Promise<void>;
 }) {
   const { user } = useAuth();
-  const canEdit = !!user && hasPermission(user.role, "companies:write") && canEditWork(user, company.assignedStaff?.id);
+  const canEdit = !!user && hasUserPermission(user, "companies:write") && canEditWork(user, company.assignedStaff?.id);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState({ ...emptyLocation });
   const [saving, setSaving] = useState(false);

@@ -1,6 +1,7 @@
+import { withOrganization } from "./tenant-context";
 import { createPrivateKey, randomUUID, sign } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { prisma } from "./prisma";
+import { prisma, systemPrisma } from "./prisma";
 import { mergeSheetRecords, parseSheetRows, SHEETS_INTERVAL_MS, type SheetRecord } from "./google-sheets-data";
 import { mapSheetCrmFields, syncSheetCrmRecord } from "./google-sheets-crm";
 
@@ -195,8 +196,8 @@ export async function processGoogleSheetSyncs() {
   processing = true;
   try {
     const due = new Date(Date.now() - SHEETS_INTERVAL_MS);
-    const connections = await prisma.googleSheetConnection.findMany({ where: { enabled: true, OR: [{ lastAttemptAt: null }, { lastAttemptAt: { lte: due } }] }, select: { id: true } });
-    for (const connection of connections) await syncGoogleSheet(connection.id).catch(() => {});
+    const connections = await systemPrisma.googleSheetConnection.findMany({ where: { enabled: true, OR: [{ lastAttemptAt: null }, { lastAttemptAt: { lte: due } }] }, select: { id: true, organizationId: true } });
+    for (const connection of connections) await withOrganization(connection.organizationId, () => syncGoogleSheet(connection.id)).catch(() => {});
   } catch { console.error("[Google Sheets] Background sync unavailable. Check database connectivity and migration."); }
   finally { processing = false; }
 }

@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/auth";
 
-const PUBLIC_PATHS = ["/login", "/api/auth/login", "/api/health", "/api/webhooks"];
+const PUBLIC_PATHS = ["/signup", "/verify", "/accept-invite", "/api/auth/signup", "/api/auth/verify", "/api/auth/accept-invite", "/login", "/api/auth/login", "/api/health", "/api/webhooks"];
 const PUBLIC_ASSETS = new Set([
+  "/ai/robot-assistant.mp4",
   "/sw.js",
   "/offline.html",
   "/offline.css",
@@ -44,7 +45,10 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  return NextResponse.next();
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-crm-path", pathname);
+  requestHeaders.set("x-crm-method", request.method);
+  return NextResponse.next({ request: { headers: requestHeaders } });
 }
 
 export const config = {

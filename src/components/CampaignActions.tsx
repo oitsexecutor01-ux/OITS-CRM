@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { useAuth } from "./AppShell";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { CampaignForm, type EditableCampaign } from "./CampaignForm";
 
 export function CampaignActions({ campaign, onSaved, onDeleted }: { campaign: EditableCampaign; onSaved: () => void; onDeleted: () => void }) {
@@ -12,7 +12,7 @@ export function CampaignActions({ campaign, onSaved, onDeleted }: { campaign: Ed
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const deleting = useRef(false);
-  if (!user || !hasPermission(user.role, "leads:write")) return null;
+  if (!user || !hasUserPermission(user, "leads:write")) return null;
   async function remove() {
     if (deleting.current || !window.confirm(`Delete campaign "${campaign.name}"?\n\nThe campaign and its saved selection will be removed. Original Data records will be kept. This cannot be undone.`)) return;
     deleting.current = true; setBusy(true); setError("");

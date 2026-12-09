@@ -4,7 +4,7 @@ import { assertScopedAssignment, assertWorkOwner } from "@/lib/work-access";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { handoffUpdateSchema } from "@/lib/validators";
 import { handleApiError } from "@/lib/api-helpers";
 
@@ -36,7 +36,7 @@ async function PATCHHandler(
     if (
       parsed.deliveryOwnerId !== undefined &&
       parsed.deliveryOwnerId !== existing.deliveryOwnerId &&
-      !hasPermission(user.role, "handoffs:assign")
+      !hasUserPermission(user, "handoffs:assign")
     ) {
       return NextResponse.json(
         { error: "You do not have permission to reassign delivery owner." },

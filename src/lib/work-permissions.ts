@@ -4,6 +4,7 @@ import { isLeadership } from "./organization";
 export type WorkUser = OrgAccount;
 
 export function canManageAllWork(user: WorkUser | null | undefined): boolean {
+  if (user?.roleTitle) return !!user.isOwner || !!user.permissions?.includes("assignments:manage");
   return user?.role === "FOUNDER_ADMIN" || user?.role === "SALES_MANAGER";
 }
 

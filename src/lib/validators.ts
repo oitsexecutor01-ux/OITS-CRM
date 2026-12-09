@@ -5,6 +5,7 @@ import { MAX_PROFILE_CONTACTS, profileContacts, profileContactKey, profileContac
 import { locationSchema } from "./location";
 import { DEPARTMENTS, ORG_ROLES } from "./organization";
 import { z } from "zod";
+import { PERMISSION_KEYS } from "./rbac";
 import { parseIstDateTime } from "./timezone";
 
 const dateTimeSchema = z.string().refine(
@@ -23,8 +24,17 @@ export const loginSchema = z.object({
   password: z.string().min(6, "Password must be at least 6 characters"),
 });
 
+const staffPermissionsSchema = z.array(z.enum(PERMISSION_KEYS))
+  .max(PERMISSION_KEYS.length, "Choose permissions from the available list.")
+  .transform(permissions => [...new Set(permissions)]);
+
 export const createUserSchema = z.object({
   reportsToId: z.string().min(1).optional(),
+  roleTitle: z.string().trim().min(1).max(100).optional(),
+  departmentName: z.string().trim().max(100).optional(),
+  manageTeam: z.boolean().optional(),
+  permissions: staffPermissionsSchema.optional(),
+  invite: z.boolean().optional(),
   name: z.string().trim().min(2, "Name is required"),
   email: z.string().trim().email("Valid email is required"),
   password: z.string().min(6, "Password must be at least 6 characters"),
@@ -35,6 +45,10 @@ export const createUserSchema = z.object({
 });
 
 export const updateUserSchema = z.object({
+  roleTitle: z.string().trim().min(1).max(100).optional(),
+  departmentName: z.string().trim().max(100).optional(),
+  manageTeam: z.boolean().optional(),
+  permissions: staffPermissionsSchema.optional(),
   name: z.string().trim().min(2, "Name is required").optional(),
   email: z.string().trim().email("Valid email is required").optional(),
   role: z.enum(["FOUNDER_ADMIN", "SALES_MANAGER", "SALES_STAFF", "DELIVERY_STAFF"]).optional(),

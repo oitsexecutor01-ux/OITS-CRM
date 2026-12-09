@@ -18,7 +18,7 @@ import {
 import { Modal } from "@/components/Modal";
 import { useAuth } from "@/components/AppShell";
 import { canEditWork } from "@/lib/work-permissions";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { formatDate, formatDateTime } from "@/lib/utils";
 
 interface HandoffRow {
@@ -68,8 +68,8 @@ const STATUS_BADGE: Record<HandoffRow["status"], string> = {
 
 export default function HandoffsPage() {
   const { user } = useAuth();
-  const canWrite = user ? hasPermission(user.role, "handoffs:write") : false;
-  const canAssign = user ? hasPermission(user.role, "handoffs:assign") : false;
+  const canWrite = user ? hasUserPermission(user, "handoffs:write") : false;
+  const canAssign = user ? hasUserPermission(user, "handoffs:assign") : false;
 
   const [handoffs, setHandoffs] = useState<HandoffRow[]>([]);
   const [staff, setStaff] = useState<{ id: string; name: string; role: string }[]>([]);

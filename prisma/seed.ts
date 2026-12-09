@@ -18,7 +18,7 @@ async function main() {
       name: "Aarav Mehta",
       email: "founder@oits.in",
       passwordHash,
-      role: "FOUNDER_ADMIN",
+      role: "FOUNDER_ADMIN", isOwner: true, manageTeam: true,
     },
   });
 

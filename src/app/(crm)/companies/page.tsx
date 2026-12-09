@@ -19,7 +19,7 @@ import {
 import { Modal } from "@/components/Modal";
 import { useAuth } from "@/components/AppShell";
 import { canEditWork, canManageAllWork } from "@/lib/work-permissions";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { LEAD_SOURCES } from "@/lib/utils";
 
 interface StaffMember {
@@ -44,7 +44,7 @@ interface CompanyRow {
 
 export default function CompaniesPage() {
   const { user } = useAuth();
-  const canWrite = user ? hasPermission(user.role, "companies:write") : false;
+  const canWrite = user ? hasUserPermission(user, "companies:write") : false;
 
   const [companies, setCompanies] = useState<CompanyRow[]>([]);
   const [staff, setStaff] = useState<StaffMember[]>([]);

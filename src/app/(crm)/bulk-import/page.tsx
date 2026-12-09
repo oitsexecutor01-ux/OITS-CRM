@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Download, FileSpreadsheet, Upload } from "lucide-react";
 import { useAuth } from "@/components/AppShell";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import {
   BULK_BATCH_SIZE, BULK_FIELDS, BULK_MAX_BYTES, BULK_MAX_ROWS, BULK_FILE_ACCEPT, bulkResultsCsv, validateBulkFile,
   type BulkField, type BulkPreviewRow, type BulkResult, type BulkRow,
@@ -64,7 +64,7 @@ function BulkDataImportPageContent() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [page, setPage] = useState(1);
-  const canImport = !!user && hasPermission(user.role, "imports:write") && hasPermission(user.role, "leads:write");
+  const canImport = !!user && hasUserPermission(user, "imports:write") && hasUserPermission(user, "leads:write");
 
   useEffect(() => {
     if (!importing) return;

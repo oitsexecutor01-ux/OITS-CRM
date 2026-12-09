@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { CalendarPlus } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { useAuth } from "@/components/AppShell";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { toIstDateTimeInput } from "@/lib/timezone";
 import { WORKFLOW_CHANGED, WORKFLOW_LABELS, type WorkflowStep } from "@/lib/workflow-calendar";
 
@@ -22,7 +22,7 @@ export function WorkflowActions({ step, recordId, campaignId }: { step: Workflow
   const [minutes, setMinutes] = useState(5);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const canFollowUp = !!user && hasPermission(user.role, "followups:write");
+  const canFollowUp = !!user && hasUserPermission(user, "followups:write");
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();

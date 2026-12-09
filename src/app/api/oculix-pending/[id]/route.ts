@@ -69,7 +69,7 @@ export async function PATCH(
       // Match existing company or create without duplicates
       let company = parsed.matchedCompanyId
         ? await tx.company.findUnique({ where: { id: parsed.matchedCompanyId } })
-        : await tx.company.findUnique({
+        : await tx.company.findFirst({
             where: { normalizedName: normalizeCompanyName(targetCompanyName) },
           });
 

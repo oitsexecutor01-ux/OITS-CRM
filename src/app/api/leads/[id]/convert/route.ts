@@ -36,7 +36,7 @@ async function POSTHandler(
       let company = parsed.existingCompanyId
         ? await tx.company.findUnique({ where: { id: parsed.existingCompanyId } })
         : lead.companyId ? await tx.company.findUnique({ where: { id: lead.companyId, AND: [scope.company] } })
-          : await tx.company.findUnique({ where: { normalizedName: normalized } });
+          : await tx.company.findFirst({ where: { normalizedName: normalized } });
 
       if (parsed.existingCompanyId && !company) throw new ApiError("Selected company not found.", 404);
 

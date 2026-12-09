@@ -26,7 +26,7 @@ import { canEditWork } from "@/lib/work-permissions";
 import { locationSchema, type LocationCompany } from "@/lib/location";
 import { Modal } from "@/components/Modal";
 import { useAuth } from "@/components/AppShell";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
 interface ClientDetail {
@@ -93,8 +93,8 @@ export default function ClientDetailPage() {
   const params = useParams<{ id: string }>();
   const { user } = useAuth();
   const [search, setSearch] = useState("");
-  const canWriteActivity = user ? hasPermission(user.role, "activities:write") : false;
-  const canAssignHandoff = user ? hasPermission(user.role, "handoffs:assign") : false;
+  const canWriteActivity = user ? hasUserPermission(user, "activities:write") : false;
+  const canAssignHandoff = user ? hasUserPermission(user, "handoffs:assign") : false;
 
   const [editingLocation, setEditingLocation] = useState(false);
   const [location, setLocation] = useState({ ...emptyLocation });
@@ -273,7 +273,7 @@ export default function ClientDetailPage() {
       <div className="grid gap-6 lg:grid-cols-5">
         <div className="space-y-6 lg:col-span-2">
           <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
-            <div className="flex items-center justify-between"><h2 className="text-base font-semibold">Client Location</h2>{user && hasPermission(user.role, "clients:write") && canEditWork(user, client.convertedBy?.id ?? client.company.assignedStaffId) && <button type="button" className="text-xs font-semibold text-indigo-600" onClick={() => { setLocation(locationDraft(client.company)); setLocationError(""); setEditingLocation(true); }}>Edit location</button>}</div>
+            <div className="flex items-center justify-between"><h2 className="text-base font-semibold">Client Location</h2>{user && hasUserPermission(user, "clients:write") && canEditWork(user, client.convertedBy?.id ?? client.company.assignedStaffId) && <button type="button" className="text-xs font-semibold text-indigo-600" onClick={() => { setLocation(locationDraft(client.company)); setLocationError(""); setEditingLocation(true); }}>Edit location</button>}</div>
             <LocationMap company={client.company} name={client.company.name} />
           </div>
           {/* Scope, Quote Ref & Key Dates */}

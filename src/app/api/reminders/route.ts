@@ -15,7 +15,7 @@ export async function GET(request: Request) {
 
   try {
     // Also process any due reminders on fetch so status stays fresh
-    await processDueReminders();
+    await processDueReminders(user.organizationId || "legacy-sivan-films");
 
     const { searchParams } = new URL(request.url);
     const status = searchParams.get("status")?.trim() || "";

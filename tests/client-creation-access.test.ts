@@ -50,6 +50,7 @@ test("all organization roles create clients with GPS; lists, nearby search and d
   stub(prisma.user, "findMany", async () => users);
   stub(prisma, "$transaction", async (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma));
   stub(prisma.company, "findUnique", async ({ where }: { where: Row }) => companies.find(row => matches(row, where)) ?? null);
+  stub(prisma.company, "findFirst", prisma.company.findUnique);
   stub(prisma.company, "create", async ({ data }: { data: Row }) => {
     const company = { id: actor.id, sheetOwnerId: null, contacts: [], ...data };
     companies.push(company);

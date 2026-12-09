@@ -22,7 +22,7 @@ export async function GET() {
   if (errorResponse) return errorResponse;
   try {
     if (!configured()) return NextResponse.json({ configured: false, calls: [] });
-    const members = await chatMembers();
+    const members = await chatMembers(user.organizationId);
     const channels = [...chatGroups(user, members).map(group => group.id), ...chatContacts(user, members).map(person => directChatChannel(user.id, person.id))];
     const rows = await prisma.chatMessage.findMany({ where: { channel: { in: channels }, id: { startsWith: CALL_PREFIX }, createdAt: { gt: new Date(Date.now() - 24 * 3600000) } }, orderBy: { createdAt: "desc" }, take: 100 });
     return NextResponse.json({ configured: true, calls: rows.map(parseCall).filter((call): call is ChatCall => !!call && !callEnded(call)) });

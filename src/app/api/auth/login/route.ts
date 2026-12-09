@@ -1,3 +1,4 @@
+import { withSystemAccess } from "@/lib/tenant-context";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
@@ -22,22 +23,22 @@ export async function POST(request: Request) {
 
     const email = parsed.email.toLowerCase();
     const userFields = { id: true, name: true, email: true, role: true, isActive: true, passwordHash: true } as const;
-    let user = await prisma.user.findUnique({ where: { email }, select: userFields });
+    let user = await withSystemAccess(() => prisma.user.findUnique({ where: { email }, select: userFields }));
     if (!user && matchesLocalFounder(email, parsed.password)) {
-      await prisma.user.createMany({
+      await withSystemAccess(async () => prisma.user.createMany({
         data: {
           email,
           name: "Founder",
           passwordHash: await bcrypt.hash(parsed.password, 10),
           role: "FOUNDER_ADMIN",
-          orgRole: "FOUNDER",
+          orgRole: "FOUNDER", isOwner: true, manageTeam: true,
         },
         skipDuplicates: true,
-      });
-      user = await prisma.user.findUnique({ where: { email }, select: userFields });
+      }));
+      user = await withSystemAccess(() => prisma.user.findUnique({ where: { email }, select: userFields }));
     }
 
-    if (!user || !user.isActive) {
+    if (!user) {
       return NextResponse.json(
         { error: "Invalid email or password." },
         { status: 401 }
@@ -50,6 +51,10 @@ export async function POST(request: Request) {
         { error: "Invalid email or password." },
         { status: 401 }
       );
+    }
+
+    if (!user.isActive) {
+      return NextResponse.json({ error: "This account is inactive. Accept your staff invitation or ask your company owner to activate it.", code: "ACCOUNT_INACTIVE" }, { status: 401 });
     }
 
     const token = await signSessionToken({

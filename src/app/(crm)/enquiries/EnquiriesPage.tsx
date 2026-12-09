@@ -31,7 +31,7 @@ import { ENQUIRY_SCAN_FIELDS, matchScannedCompany } from "@/lib/form-scan";
 import { Modal } from "@/components/Modal";
 import { useAuth } from "@/components/AppShell";
 import { canEditWork, canManageAllWork } from "@/lib/work-permissions";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { ENQUIRY_STAGES, formatCurrency, formatDate } from "@/lib/utils";
 
 interface EnquiryRow {
@@ -67,7 +67,7 @@ export default function EnquiriesPage() {
   const router = useRouter();
   const [actionError, setActionError] = useState("");
   const [convertingId, setConvertingId] = useState<string | null>(null);
-  const canWrite = user ? hasPermission(user.role, "enquiries:write") : false;
+  const canWrite = user ? hasUserPermission(user, "enquiries:write") : false;
 
   const [viewMode, setViewMode] = useState<"kanban" | "list">("kanban");
   const [enquiries, setEnquiries] = useState<EnquiryRow[]>([]);
@@ -437,7 +437,7 @@ export default function EnquiriesPage() {
                                 Client {enq.client.clientCode}
                               </Link>
                             ) : (
-                              canEditWork(user, enq.ownerId) && user && hasPermission(user.role, "enquiries:convert_client") && <button type="button" disabled={convertingId !== null} onClick={() => { void goToClient(enq.id); }} className="w-full rounded-lg bg-emerald-600 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50">{convertingId === enq.id ? "Moving…" : "Go to Client →"}</button>
+                              canEditWork(user, enq.ownerId) && user && hasUserPermission(user, "enquiries:convert_client") && <button type="button" disabled={convertingId !== null} onClick={() => { void goToClient(enq.id); }} className="w-full rounded-lg bg-emerald-600 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50">{convertingId === enq.id ? "Moving…" : "Go to Client →"}</button>
                             )}
                           </div>
                         )}
@@ -485,7 +485,7 @@ export default function EnquiriesPage() {
                         {enq.stage === "REPEAT" && <Link href="/leads" className="mt-2 block text-xs font-semibold text-indigo-600">Repeat sent to Leads →</Link>}
                         {enq.stage === "WON" && (enq.client ? (
                           <Link href={`/clients/${enq.client.id}`} className="mt-2 block text-xs font-semibold text-emerald-700">Client {enq.client.clientCode} →</Link>
-                        ) : canEditWork(user, enq.ownerId) && user && hasPermission(user.role, "enquiries:convert_client") && (
+                        ) : canEditWork(user, enq.ownerId) && user && hasUserPermission(user, "enquiries:convert_client") && (
                           <button type="button" disabled={convertingId !== null || updatingStage} onClick={() => { void goToClient(enq.id); }} className="mt-2 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{convertingId === enq.id ? "Moving…" : "Go to Client →"}</button>
                         ))}
                       </td>

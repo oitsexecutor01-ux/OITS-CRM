@@ -1,5 +1,8 @@
 import { withRealtime } from "@/lib/realtime/publish";
 import { NextResponse } from "next/server";
+import { PERMISSION_KEYS, permissionsForRole } from "@/lib/rbac";
+import { accessibleOwnerIds } from "@/lib/org-access";
+import { reportingBranchIds } from "@/lib/organization";
 import bcrypt from "bcryptjs";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -7,7 +10,7 @@ import { requireAuth } from "@/lib/auth";
 import { updateUserSchema } from "@/lib/validators";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { orgNodeSelect, teamUserSelect } from "@/lib/org-access";
-import { DEPARTMENT_DIVISIONS, isLowerRole } from "@/lib/organization";
+import { DEPARTMENT_DIVISIONS, creatableRoles, isLowerRole } from "@/lib/organization";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -17,8 +20,29 @@ async function PATCHHandler(request: Request, context: Context) {
   try {
     const { id } = await context.params;
     const input = updateUserSchema.parse(await request.json());
+    if (user.roleTitle && !user.isOwner && !user.manageTeam) throw new ApiError("Team management permission required.", 403);
     const target = await prisma.user.findUnique({ where: { id, archivedAt: null }, select: teamUserSelect });
     if (!target) throw new ApiError("Account not found.", 404);
+    if (input.roleTitle || input.departmentName !== undefined || input.permissions || input.manageTeam !== undefined || target.roleTitle) {
+      if ((!user.isOwner && !user.manageTeam && (user.roleTitle || !creatableRoles(user).length)) || !(await accessibleOwnerIds(user)).includes(id)) throw new ApiError("You cannot manage this account.", 403);
+      if (target.isOwner && target.id !== user.id) throw new ApiError("The company owner manages their own account.", 403);
+      if (target.isOwner && (input.isActive === false || input.reportsToId || input.permissions || input.manageTeam === false)) throw new ApiError("Company owner access must be kept.");
+      if (input.orgRole || input.role) throw new ApiError("Use the role name field for this account.");
+      if (input.permissions?.some(p => !PERMISSION_KEYS.includes(p as typeof PERMISSION_KEYS[number]) || (!user.isOwner && !(user.roleTitle ? user.permissions : permissionsForRole(user.role)).includes(p as typeof PERMISSION_KEYS[number])))) throw new ApiError("You cannot grant these permissions.", 403);
+      if (id === user.id && !user.isOwner && (input.permissions || input.manageTeam !== undefined || input.reportsToId !== undefined)) throw new ApiError("Ask your manager to change your access.", 403);
+      if (input.reportsToId !== undefined) {
+        const nodes = await prisma.user.findMany({ select: orgNodeSelect });
+        const parent = nodes.find(n => n.id === input.reportsToId && n.isActive);
+        const descendants = reportingBranchIds(id, nodes);
+        if (!parent || descendants.includes(parent.id) || !(await accessibleOwnerIds(user)).includes(parent.id)) throw new ApiError("Choose a reporting person outside this member's reporting branch.");
+      }
+      const updated = await prisma.user.update({ where: { id }, data: {
+        name: input.name, email: input.email?.toLowerCase(), roleTitle: input.roleTitle, departmentName: input.departmentName,
+        reportsToId: input.reportsToId, permissions: input.permissions, manageTeam: input.manageTeam, isActive: input.isActive,
+        passwordHash: input.password ? await bcrypt.hash(input.password, 12) : undefined,
+      }, select: teamUserSelect });
+      return NextResponse.json({ user: updated });
+    }
     const founder = user.role === "FOUNDER_ADMIN" && (!user.orgRole || user.orgRole === "FOUNDER");
     if (!founder && (target.reportsToId !== user.id || !user.orgRole)) {
       throw new ApiError("You can manage only your direct reports.", 403);
@@ -67,7 +91,7 @@ async function DELETEHandler(_request: Request, context: Context) {
   const { user, errorResponse } = await requireAuth("users:manage");
   if (errorResponse) return errorResponse;
   try {
-    if (user.orgRole && user.orgRole !== "FOUNDER") {
+    if (!user.isOwner && user.orgRole && user.orgRole !== "FOUNDER") {
       throw new ApiError("Only the Founder can delete team accounts.", 403);
     }
     const { id } = await context.params;
@@ -77,9 +101,10 @@ async function DELETEHandler(_request: Request, context: Context) {
       await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${id} FOR UPDATE`;
       const target = await tx.user.findUnique({
         where: { id },
-        select: { archivedAt: true, assignedSheet: { select: { id: true } }, _count: true },
+        select: { isOwner: true, archivedAt: true, assignedSheet: { select: { id: true } }, _count: true },
       });
       if (!target) throw new ApiError("Account not found.", 404);
+      if (target.isOwner) throw new ApiError("The company owner cannot be deleted.", 403);
       if (target.archivedAt) return true;
       if (target.assignedSheet || Object.values(target._count).some(count => count > 0)) {
         await tx.user.update({ where: { id }, data: { isActive: false, archivedAt: new Date() } });

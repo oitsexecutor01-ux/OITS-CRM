@@ -5,8 +5,7 @@ import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { TASK_STATUSES, TASK_PRIORITIES } from "@/lib/staff-tasks";
 import type { OrgRole, UserRole } from "@prisma/client";
-import { ORG_LABELS } from "@/lib/organization";
-import { ROLE_LABELS } from "@/lib/rbac";
+import { roleDisplayName } from "@/lib/organization";
 import { attendanceDate } from "@/lib/attendance";
 
 type Status = keyof typeof TASK_STATUSES;
@@ -78,7 +77,7 @@ export function StaffTaskDetail({ id, onUpdated, onClose }: { id: string; onUpda
       <div className="space-y-3 border-b border-slate-100 pb-5">
         <div className="flex flex-wrap gap-2 text-xs font-semibold"><span className="rounded-full bg-indigo-50 px-3 py-1 text-indigo-700">{TASK_STATUSES[data.task.status]}</span><span className="rounded-full bg-slate-100 px-3 py-1 text-slate-600">{TASK_PRIORITIES[data.task.priority]} priority</span></div>
         <h3 className="break-words text-xl font-semibold text-slate-900">{data.task.title}</h3>
-        <p className="text-sm text-slate-600">Assigned to {data.task.assignee.name} · By {data.task.createdBy.name} ({data.task.createdBy.orgRole ? ORG_LABELS[data.task.createdBy.orgRole] : ROLE_LABELS[data.task.createdBy.role]})</p>
+        <p className="text-sm text-slate-600">Assigned to {data.task.assignee.name} · By {data.task.createdBy.name} ({roleDisplayName(data.task.createdBy)})</p>
         {data.task.project && <p className="break-words text-sm font-medium text-indigo-700">Client / Project: {data.task.project}</p>}
         <p className={`text-sm ${data.task.dueDate && data.task.dueDate < attendanceDate() && data.task.status !== "COMPLETED" ? "font-semibold text-rose-600" : "text-slate-500"}`}>Due: {data.task.dueDate || "No due date"}</p>
         <p className="whitespace-pre-wrap break-words text-sm leading-6 text-slate-800">{data.task.description}</p>

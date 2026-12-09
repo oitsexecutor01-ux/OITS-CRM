@@ -6,8 +6,9 @@ import { findMatchingContactAndCompany } from "@/lib/integrations";
 import { handleApiError } from "@/lib/api-helpers";
 
 export async function GET(request: Request) {
-  const { errorResponse } = await requireAuth("oculix:review");
+  const { user, errorResponse } = await requireAuth("oculix:review");
   if (errorResponse) return errorResponse;
+  if (user.organizationId !== "legacy-sivan-films") return NextResponse.json({ error: "Configure company-specific integrations before using this feature." }, { status: 403 });
 
   try {
     const { searchParams } = new URL(request.url);
@@ -36,8 +37,9 @@ export async function GET(request: Request) {
 
 // Sandbox helper to simulate an incoming Oculix AI WhatsApp or Phone conversation for testing
 export async function POST(request: Request) {
-  const { errorResponse } = await requireAuth("oculix:review");
+  const { user, errorResponse } = await requireAuth("oculix:review");
   if (errorResponse) return errorResponse;
+  if (user.organizationId !== "legacy-sivan-films") return NextResponse.json({ error: "Configure company-specific integrations before using this feature." }, { status: 403 });
 
   try {
     const body = await request.json().catch(() => ({}));

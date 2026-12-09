@@ -29,11 +29,11 @@ export async function GET(request: Request) {
     };
     const [tasks, total, members] = await Promise.all([
       prisma.staffTask.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * 25, take: 25,
-        include: { createdBy: { select: { id: true, name: true, role: true, orgRole: true } }, assignee: { select: { id: true, name: true } }, _count: { select: { updates: true } } } }),
+        include: { createdBy: { select: { id: true, name: true, role: true, orgRole: true, roleTitle: true } }, assignee: { select: { id: true, name: true } }, _count: { select: { updates: true } } } }),
       prisma.staffTask.count({ where }),
       prisma.user.findMany({ where: { isActive: true, archivedAt: null, id: scope.ownerIds }, select: { ...orgNodeSelect, name: true }, orderBy: { name: "asc" } }),
     ]);
-    return NextResponse.json({ tasks, total, page, pageSize: 25, members: members.filter(member => canAssignPrivateTask(user, member, scope.ownerIds?.in)).map(({ id, name, role, orgRole }) => ({ id, name, role, orgRole })) }, { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json({ tasks, total, page, pageSize: 25, members: members.filter(member => canAssignPrivateTask(user, member, scope.ownerIds?.in)).map(({ id, name, role, orgRole, roleTitle }) => ({ id, name, role, orgRole, roleTitle })) }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) { return handleApiError(error); }
 }
 

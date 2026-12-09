@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, GitBranch, Minus, Plus, Scan, X } from "lucide-react";
 import type { TeamMember } from "@/components/MyTeamTree";
-import { DEPARTMENT_LABELS, ORG_LABELS } from "@/lib/organization";
+import { departmentDisplayName, ORG_LABELS } from "@/lib/organization";
 import { ROLE_LABELS } from "@/lib/rbac";
 import { matchesSearch } from "@/lib/search";
 
@@ -14,7 +14,7 @@ type Props = {
   currentUserId?: string;
   renderActions: (member: TeamMember) => ReactNode;
 };
-const roleLabel = (member: TeamMember) => member.orgRole ? ORG_LABELS[member.orgRole] : ROLE_LABELS[member.role];
+const roleLabel = (member: TeamMember) => member.roleTitle || (member.orgRole ? ORG_LABELS[member.orgRole] : ROLE_LABELS[member.role]);
 
 export function TeamOrganizationChart({ members, search, currentUserId, renderActions }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -46,7 +46,7 @@ export function TeamOrganizationChart({ members, search, currentUserId, renderAc
       if (visited.has(member.id)) return null;
       visited.add(member.id);
       const children = (byParent.get(member.id) || []).map(build).filter((branch): branch is Branch => !!branch);
-      const matches = matchesSearch(search, member.name, member.email, roleLabel(member), member.department ? DEPARTMENT_LABELS[member.department] : "", member.division, member.reportsTo?.name, member.isActive ? "Active" : "Inactive");
+      const matches = matchesSearch(search, member.name, member.email, roleLabel(member), member.departmentName || (departmentDisplayName(member)), member.division, member.reportsTo?.name, member.isActive ? "Active" : "Inactive");
       return matches || children.length ? { member, children, matches } : null;
     };
     const roots: Branch[] = [];
@@ -180,7 +180,7 @@ export function TeamOrganizationChart({ members, search, currentUserId, renderAc
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold text-slate-900">{selected.name} <span className="ml-1 text-xs font-normal text-indigo-600">{roleLabel(selected)}</span></p>
           <p className="mt-1 break-all text-xs text-slate-500">{selected.email}</p>
-          <p className="mt-1 text-xs text-slate-400">{[selected.department ? DEPARTMENT_LABELS[selected.department] : "", selected.division, selected.reportsTo?.name ? `Reports to ${selected.reportsTo.name}` : "", selected.isActive ? "Active" : "Inactive"].filter(Boolean).join(" · ")}</p>
+          <p className="mt-1 text-xs text-slate-400">{[departmentDisplayName(selected), selected.division, selected.reportsTo?.name ? `Reports to ${selected.reportsTo.name}` : "", selected.isActive ? "Active" : "Inactive"].filter(Boolean).join(" · ")}</p>
         </div>
         <div className="flex items-center gap-3">{renderActions(selected)}<button type="button" onClick={() => setSelectedId(null)} aria-label="Close member details" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-50"><X className="h-4 w-4" /></button></div>
       </div>}

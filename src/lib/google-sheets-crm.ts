@@ -45,14 +45,14 @@ export async function syncSheetCrmRecord(tx: Prisma.TransactionClient, categoryI
   const normalizedName = fields.sheetCompanyId
     ? `sheet-company-id:${ownerId || "shared"}:${createHash("sha256").update(fields.sheetCompanyId).digest("hex")}`
     : link?.company?.normalizedName.startsWith("sheet-company-id:") ? link.company.normalizedName : legacyName;
-  const identified = await tx.company.findUnique({ where: { normalizedName } });
+  const identified = await tx.company.findFirst({ where: { normalizedName } });
   // The sheet's current Company ID chooses the destination. Relink this row
   // instead of renaming an already identified company or moving its history.
   const linkedCompany = link?.company;
   const canReuseLinked = linkedCompany && (!fields.sheetCompanyId ||
     linkedCompany.normalizedName === normalizedName || !linkedCompany.normalizedName.startsWith("sheet-company-id:"));
   let company = identified || (canReuseLinked ? linkedCompany : null) ||
-    (fields.sheetCompanyId ? await tx.company.findUnique({ where: { normalizedName: legacyName } }) : null);
+    (fields.sheetCompanyId ? await tx.company.findFirst({ where: { normalizedName: legacyName } }) : null);
   targetChanged = !!link && (!company || link.companyId !== company.id);
   const hasBranch = Boolean(fields.branchName);
   const companyFields = hasBranch

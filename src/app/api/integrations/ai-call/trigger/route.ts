@@ -9,6 +9,7 @@ import { handleApiError } from "@/lib/api-helpers";
 export async function POST(request: Request) {
   const { user, errorResponse } = await requireAuth("integrations:write");
   if (errorResponse) return errorResponse;
+  if (user.organizationId !== "legacy-sivan-films") return NextResponse.json({ error: "Company-specific integration setup is required." }, { status: 403 });
 
   try {
     const body = await request.json();

@@ -1,6 +1,6 @@
 import { withRealtime } from "@/lib/realtime/publish";
 import { canManageDataRecord } from "@/lib/work-permissions";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { z } from "zod";
 import { campaignEditSchema } from "@/lib/campaigns";
 import { NextResponse } from "next/server";
@@ -24,7 +24,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       include: { company: true, owner: { select: { name: true } }, lead: { where: scope.lead, select: { id: true } } },
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
     });
-    return NextResponse.json({ campaign, records: records.map(record => ({ ...record, canManage: hasPermission(user.role, "leads:write") && canManageDataRecord(user, record.ownerId, scope.ownerIds?.in) })) });
+    return NextResponse.json({ campaign, records: records.map(record => ({ ...record, canManage: hasUserPermission(user, "leads:write") && canManageDataRecord(user, record.ownerId, scope.ownerIds?.in) })) });
   } catch (error) { return handleApiError(error); }
 }
 

@@ -3,10 +3,11 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, GitBranch, Search, Users } from "lucide-react";
 import type { Department, OrgRole, UserRole } from "@prisma/client";
-import { DEPARTMENT_LABELS, ORG_LABELS } from "@/lib/organization";
+import { departmentDisplayName, ORG_LABELS } from "@/lib/organization";
 import { ROLE_LABELS } from "@/lib/rbac";
 
 export interface TeamMember {
+  roleTitle?: string | null; departmentName?: string | null; isOwner?: boolean; manageTeam?: boolean; permissions?: string[];
   id: string;
   name: string;
   email: string;
@@ -19,9 +20,9 @@ export interface TeamMember {
   isActive: boolean;
 }
 
-type Person = Pick<TeamMember, "id" | "name" | "email" | "role" | "orgRole">;
+type Person = Pick<TeamMember, "id" | "name" | "email" | "role" | "orgRole" | "roleTitle">;
 type Branch = { member: TeamMember; children: Branch[]; matches: boolean };
-const roleLabel = (person: Person) => person.orgRole ? ORG_LABELS[person.orgRole] : ROLE_LABELS[person.role];
+const roleLabel = (person: Person) => person.roleTitle || (person.orgRole ? ORG_LABELS[person.orgRole] : ROLE_LABELS[person.role]);
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase();
 
 export function MyTeamTree({ profile, members }: { profile: Person; members: TeamMember[] }) {
@@ -46,7 +47,7 @@ export function MyTeamTree({ profile, members }: { profile: Person; members: Tea
       if (visited.has(member.id)) return null;
       visited.add(member.id);
       const descendants = (children.get(member.id) || []).map(build).filter((child): child is Branch => child !== null);
-      const matches = !query || [member.name, member.email, roleLabel(member), member.department ? DEPARTMENT_LABELS[member.department] : "", member.division, member.reportsTo?.name]
+      const matches = !query || [member.name, member.email, roleLabel(member), departmentDisplayName(member), member.division, member.reportsTo?.name]
         .some(value => value?.toLowerCase().includes(query));
       return matches || descendants.length ? { member, children: descendants, matches } : null;
     };
@@ -86,7 +87,7 @@ export function MyTeamTree({ profile, members }: { profile: Person; members: Tea
               </div>
               <p className="mt-1 text-xs font-medium text-indigo-600">{roleLabel(member)}</p>
               <p className="mt-1 break-all text-xs text-slate-500">{member.email}</p>
-              {(member.department || member.division) && <p className="mt-1 text-xs text-slate-500">{[member.department ? DEPARTMENT_LABELS[member.department] : "", member.division].filter(Boolean).join(" · ")}</p>}
+              {(member.departmentName || member.department || member.division) && <p className="mt-1 text-xs text-slate-500">{[departmentDisplayName(member), member.division].filter(Boolean).join(" · ")}</p>}
               {member.reportsToId === profile.id && <span className="mt-2 inline-block text-[10px] font-medium text-slate-400">Direct report</span>}
               {member.reportsToId !== profile.id && !members.some(person => person.id === member.reportsToId) && <p className="mt-2 text-[10px] text-slate-400">Reports to {member.reportsTo?.name || "unavailable manager"}</p>}
             </div>

@@ -3,7 +3,7 @@ import { chatDepartment } from "./chat-access";
 import { FOLLOW_UP_SYSTEM_PREFIX, followUpChatEvent, type FollowUpChatEvent } from "./follow-up-chat-event";
 import { crmReadScopes } from "./org-access";
 import type { OrgAccount } from "./organization";
-import { hasPermission } from "./rbac";
+import { hasUserPermission } from "./rbac";
 import { prisma } from "./prisma";
 
 export async function notifyFollowUpReassignment(tx: Prisma.TransactionClient, input: {
@@ -12,7 +12,7 @@ export async function notifyFollowUpReassignment(tx: Prisma.TransactionClient, i
 }) {
   if (input.fromId === input.toId) return;
   const members = await tx.user.findMany({ where: { isActive: true }, select: {
-    id: true, name: true, role: true, orgRole: true, department: true, reportsToId: true, isActive: true,
+    id: true, organizationId: true, name: true, departmentName: true, roleTitle: true, isOwner: true, role: true, orgRole: true, department: true, reportsToId: true, isActive: true,
   } });
   const from = members.find(member => member.id === input.fromId);
   const to = members.find(member => member.id === input.toId);
@@ -37,7 +37,7 @@ export async function chatFollowUpAccess<T extends { id: string; senderId: strin
     const event = followUpChatEvent(message); return event ? [event.followUpId] : [];
   }))];
   if (!ids.length) return messages;
-  if (!hasPermission(user.role, "followups:read")) return messages.map(message => ({ ...message, canViewFollowUp: false }));
+  if (!hasUserPermission(user, "followups:read")) return messages.map(message => ({ ...message, canViewFollowUp: false }));
   const scope = await crmReadScopes(user);
   const records = await prisma.followUp.findMany({ where: { id: { in: ids }, AND: [scope.followUp] }, select: { id: true } });
   const allowed = new Set(records.map(record => record.id));

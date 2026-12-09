@@ -9,8 +9,7 @@ import Link from "next/link";
 import { CalendarDays, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { CALENDAR_TYPES, monthDays, shiftMonth, type CalendarEvent, type CalendarPerson } from "@/lib/dashboard-calendar";
 import { formatIstTime, getIstDateKey } from "@/lib/timezone";
-import { ORG_LABELS } from "@/lib/organization";
-import { ROLE_LABELS } from "@/lib/rbac";
+import { roleDisplayName } from "@/lib/organization";
 import { Modal } from "@/components/Modal";
 import { WorkflowEventControls } from "@/components/WorkflowEventControls";
 import { WORKFLOW_CHANGED, WORKFLOW_LABELS, FOLLOW_UP_SOURCE_LABELS, type WorkflowStep } from "@/lib/workflow-calendar";
@@ -18,7 +17,7 @@ import { StaffTaskDetail } from "@/components/StaffTaskDetail";
 
 const control = "inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40";
 const dateLabel = (date: string) => new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric", weekday: "short" }).format(new Date(`${date}T00:00:00Z`));
-const personLabel = (person: CalendarPerson) => `${person.name} · ${person.orgRole ? ORG_LABELS[person.orgRole] : ROLE_LABELS[person.role]}`;
+const personLabel = (person: CalendarPerson) => `${person.name} · ${roleDisplayName(person)}`;
 function timing(event: CalendarEvent) {
   return event.startsAt ? `${formatIstTime(event.startsAt)}${event.endsAt ? ` – ${formatIstTime(event.endsAt)}` : ""}` : event.hasDueDate ? "Due today" : "Assigned today · No due date";
 }

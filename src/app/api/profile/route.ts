@@ -10,7 +10,7 @@ const profileSelect = {
   id: true,
   name: true,
   email: true,
-  role: true,
+  role: true, roleTitle: true, departmentName: true, isOwner: true,
   orgRole: true,
   department: true,
   division: true,

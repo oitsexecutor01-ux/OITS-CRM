@@ -29,7 +29,7 @@ import { ActivityTimeline, type ActivityItem } from "@/components/ActivityTimeli
 import { ContactShortcuts } from "@/components/ContactShortcuts";
 import { useAuth } from "@/components/AppShell";
 import { canEditWork } from "@/lib/work-permissions";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { ENQUIRY_STAGES, formatCurrency } from "@/lib/utils";
 
 interface ContactItem {
@@ -74,12 +74,12 @@ export default function CompanyDetailPage() {
   const router = useRouter();
   const { user } = useAuth();
   const [search, setSearch] = useState("");
-  const canDeleteContact = user ? hasPermission(user.role, "contacts:delete") : false;
-  const canDeleteCompany = user ? hasPermission(user.role, "companies:delete") : false;
+  const canDeleteContact = user ? hasUserPermission(user, "contacts:delete") : false;
+  const canDeleteCompany = user ? hasUserPermission(user, "companies:delete") : false;
 
   const [company, setCompany] = useState<CompanyDetail | null>(null);
-  const canWriteContact = !!user && hasPermission(user.role, "contacts:write") && canEditWork(user, company?.assignedStaff?.id);
-  const canWriteActivity = !!user && hasPermission(user.role, "activities:write") && canEditWork(user, company?.assignedStaff?.id);
+  const canWriteContact = !!user && hasUserPermission(user, "contacts:write") && canEditWork(user, company?.assignedStaff?.id);
+  const canWriteActivity = !!user && hasUserPermission(user, "activities:write") && canEditWork(user, company?.assignedStaff?.id);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 

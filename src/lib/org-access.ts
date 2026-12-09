@@ -1,8 +1,9 @@
+import { hasUserPermission, type Permission } from "./rbac";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { isLeadership, reportingIds, type OrgAccount } from "./organization";
 
-export const orgNodeSelect = { id: true, role: true, orgRole: true, reportsToId: true, isActive: true } as const;
+export const orgNodeSelect = { id: true, role: true, orgRole: true, reportsToId: true, isActive: true, organizationId: true, roleTitle: true, departmentName: true, isOwner: true, manageTeam: true, permissions: true } as const;
 export const teamUserSelect = {
   ...orgNodeSelect, name: true, email: true, department: true, division: true, createdAt: true,
   reportsTo: { select: { name: true } },
@@ -63,7 +64,14 @@ export async function crmReadScopes(user: OrgAccount, db: Prisma.TransactionClie
     OR: [{ assigneeId: ownerIds }, { createdById: user.id }],
   } : {};
 
-  return { ownerIds, company, sheetCompany, lead, enquiry, client, followUp, appointment, reminder, quotation, receipt, activity, handoff, task };
+  const readable = <T>(where: T, permission: Permission): T => user.roleTitle && !hasUserPermission(user, permission)
+    ? { AND: [where, { id: { in: [] } }] } as T : where;
+  return { ownerIds, sheetCompany,
+    company: readable(company, "companies:read"), lead: readable(lead, "leads:read"), enquiry: readable(enquiry, "enquiries:read"),
+    client: readable(client, "clients:read"), followUp: readable(followUp, "followups:read"), appointment: readable(appointment, "appointments:read"),
+    reminder: readable(reminder, "reminders:read"), quotation: readable(quotation, "quotations:read"), receipt: readable(receipt, "receipts:read"),
+    activity: readable(activity, "activities:read"), handoff: readable(handoff, "handoffs:read"), task: readable(task, "tasks:read"),
+  };
 }
 
 export async function companyReadScope(user: OrgAccount): Promise<Prisma.CompanyWhereInput> {
@@ -81,5 +89,6 @@ export function canManageConnection(user: OrgAccount, ownerId: string | null, ow
 }
 
 export async function dailyLogAuthorScope(user: OrgAccount): Promise<Prisma.UserWhereInput> {
+  if (user.roleTitle && !hasUserPermission(user, "logs:read")) return { id: { in: [] } };
   return isLeadership(user) ? {} : { id: { in: await accessibleOwnerIds(user) } };
 }

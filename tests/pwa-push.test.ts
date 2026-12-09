@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test, afterEach } from "node:test";
 import { runInNewContext } from "node:vm";
-import { prisma } from "../src/lib/prisma";
+import { prisma, systemPrisma } from "../src/lib/prisma";
 import { processDueReminders } from "../src/lib/reminder-worker";
 import { GET as cron } from "../src/app/api/cron/reminders/route";
 
@@ -22,6 +22,7 @@ test("scheduler rejects missing and incorrect secrets without processing data", 
     process.env.CRON_SECRET = "test-secret";
     assert.equal((await cron(new Request("https://crm.test/api/cron/reminders", { headers: { authorization: "Bearer wrong" } }))).status, 401);
     stub(prisma.reminder, "findMany", async () => []);
+    stub(systemPrisma.organization, "findMany", async () => [{ id: "legacy-sivan-films" }]);
     assert.equal((await cron(new Request("https://crm.test/api/cron/reminders", { headers: { authorization: "Bearer test-secret" } }))).status, 200);
   } finally { if (saved === undefined) delete process.env.CRON_SECRET; else process.env.CRON_SECRET = saved; }
 });
@@ -36,6 +37,7 @@ test("subscribed reminders remain retryable when delivery credentials are missin
       return [{ id: "r1", status: "PENDING", userId: "owner", updatedAt: new Date(), remindAt: new Date(), user: { pushSubscriptions: [{ id: "sub1" }] } }];
     });
     stub(prisma.reminder, "updateMany", async (args: typeof updates[number]) => { updates.push(args); return { count: 1 }; });
+    stub(systemPrisma.organization, "findMany", async () => [{ id: "legacy-sivan-films" }]);
     assert.equal(await processDueReminders(), 0);
     assert.equal(updates[0].data.status, "SNOOZED");
     assert.equal(updates[1].where.snoozedUntil, updates[0].data.snoozedUntil);

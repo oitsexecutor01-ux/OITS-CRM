@@ -1,8 +1,9 @@
+import { withOrganization } from "@/lib/tenant-context";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { findMatchingContactAndCompany } from "@/lib/integrations";
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   const secret = process.env.OCULIX_WEBHOOK_SECRET;
   if (!secret) {
     return NextResponse.json({ error: "Oculix webhook is not configured." }, { status: 503 });
@@ -74,3 +75,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid Oculix payload." }, { status: 400 });
   }
 }
+
+export const POST = (request: Request) => withOrganization("legacy-sivan-films", () => POSTHandler(request));

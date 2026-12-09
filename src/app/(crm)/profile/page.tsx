@@ -7,8 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { LockKeyhole, Save, UserRound } from "lucide-react";
 import type { Department, OrgRole, UserRole } from "@prisma/client";
 import { useAuth } from "@/components/AppShell";
-import { DEPARTMENT_LABELS, ORG_LABELS } from "@/lib/organization";
-import { ROLE_LABELS } from "@/lib/rbac";
+import { departmentDisplayName, roleDisplayName } from "@/lib/organization";
 import { MyTeamTree, type TeamMember } from "@/components/MyTeamTree";
 
 interface Profile {
@@ -25,7 +24,7 @@ interface Profile {
 }
 
 const roleLabel = (person: { role: UserRole; orgRole: OrgRole | null }) =>
-  person.orgRole ? ORG_LABELS[person.orgRole] : ROLE_LABELS[person.role];
+  roleDisplayName(person);
 
 export default function ProfilePage() {
   const { refreshUser } = useAuth();
@@ -174,7 +173,7 @@ export default function ProfilePage() {
               <dl className="mt-5 space-y-4 text-sm">
                 {[
                   ["Role", roleLabel(profile)],
-                  ["Department", profile.department ? DEPARTMENT_LABELS[profile.department] : "Not assigned"],
+                  ["Department", departmentDisplayName(profile) || "Not assigned"],
                   ["Division", profile.division || "Not assigned"],
                   ["Reports To", profile.reportsTo ? `${profile.reportsTo.name} (${roleLabel(profile.reportsTo)})` : "No reporting manager"],
                   ["Account Status", profile.isActive ? "Active" : "Inactive"],

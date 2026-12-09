@@ -9,7 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { workflowContext } from "@/lib/workflow-work";
 import { WORKFLOW_STEPS } from "@/lib/workflow-calendar";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { parseIstDateTime } from "@/lib/timezone";
 import { campaignModel } from "@/lib/campaign-access";
 import { crmReadScopes } from "@/lib/org-access";
@@ -29,7 +29,7 @@ async function POSTHandler(request: Request) {
   if (errorResponse) return errorResponse;
   try {
     const input = schema.parse(await request.json());
-    if (!hasPermission(user.role, "followups:write")) throw new ApiError("You cannot schedule this work.", 403);
+    if (!hasUserPermission(user, "followups:write")) throw new ApiError("You cannot schedule this work.", 403);
     const startsAt = parseIstDateTime(input.startsAt);
     if (Number.isNaN(startsAt.getTime())) throw new ApiError("Choose a valid follow-up time.");
     const details = followUpDetailsData(input, startsAt);
@@ -52,7 +52,7 @@ async function POSTHandler(request: Request) {
       if (!companyId) {
         // Standalone leads get a scoped company before their first scheduled work.
         const normalizedName = `sheet:${context.ownerId}:${normalizeCompanyName(context.name)}`;
-        const company = await tx.company.upsert({ where: { normalizedName }, update: {}, create: {
+        const company = await tx.company.upsert({ where: { organizationId_normalizedName: { organizationId: user.organizationId, normalizedName } }, update: {}, create: {
           name: context.name, normalizedName, sheetOwnerId: context.ownerId, assignedStaffId: context.ownerId, source: "Lead",
         } });
         companyId = company.id;

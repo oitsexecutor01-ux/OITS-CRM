@@ -11,7 +11,7 @@ import { useAuth } from "@/components/AppShell";
 import { ChatCallButtons } from "@/components/ChatCalls";
 import { ChatThread } from "@/components/ChatThread";
 import { isChatFounder } from "@/lib/chat-access";
-import { ORG_LABELS } from "@/lib/organization";
+import { roleDisplayName } from "@/lib/organization";
 import type { ChatDirectory } from "@/lib/chat-types";
 
 export default function GroupChatPage() {
@@ -49,7 +49,7 @@ export default function GroupChatPage() {
   const person = directory?.contacts.find(contact => contact.channel === channel);
   const selected = group || person;
   const entries = tab === "groups" ? directory?.groups.map(group => ({ channel: group.id, name: group.name, detail: `${group.members.length} members · Auto-managed` }))
-    : directory?.contacts.map(contact => ({ channel: contact.channel, name: contact.name, detail: contact.orgRole ? ORG_LABELS[contact.orgRole] : "Team member" }));
+    : directory?.contacts.map(contact => ({ channel: contact.channel, name: contact.name, detail: roleDisplayName(contact) }));
   const filtered = entries?.filter(entry => `${entry.name} ${entry.detail}`.toLowerCase().includes(search.toLowerCase()));
   const sections = group ? [
     { label: "Founder", members: group.members.filter(isChatFounder) },
@@ -72,7 +72,7 @@ export default function GroupChatPage() {
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-2">
           {!directory && !error && <p className="p-4 text-sm text-slate-500">Loading chats…</p>}
-          {directory && !filtered?.length && <p className="p-4 text-sm text-slate-500">{search ? "No matching chats." : tab === "groups" ? "No department assigned. Ask your manager to update your team details." : "No other group members yet."}</p>}
+          {directory && !filtered?.length && <p className="p-4 text-sm text-slate-500">{search ? "No matching chats." : tab === "groups" ? (user?.isOwner ? "No company departments yet. Add staff with a department in Team & Roles to create a group." : "No department assigned. Ask your manager to update your team details.") : "No other group members yet."}</p>}
           {filtered?.map(entry => {
             const summary = directory?.summaries.find(summary => summary.channel === entry.channel);
             return <button key={entry.channel} type="button" onClick={() => open(entry.channel)} className={`mb-1 flex w-full gap-3 rounded-xl p-3 text-left ${channel === entry.channel ? "bg-indigo-50" : "hover:bg-slate-50"}`}>
@@ -82,7 +82,7 @@ export default function GroupChatPage() {
             </button>;
           })}
         </div>
-        <p className="border-t border-slate-200 p-3 text-xs text-slate-500">Department members update automatically. Founder belongs to every group.</p>
+        <p className="border-t border-slate-200 p-3 text-xs text-slate-500">Department members update automatically. Company owner belongs to every company group.</p>
       </aside>
       <section aria-label="Conversation" className={`${channel ? "flex" : "hidden md:flex"} relative min-w-0 flex-1 flex-col`}>
         {selected && user ? <>
@@ -95,7 +95,7 @@ export default function GroupChatPage() {
         </> : <div className="flex flex-1 flex-col items-center justify-center p-6 text-center"><MessagesSquare className="mb-4 h-12 w-12 text-indigo-300" /><p className="font-semibold text-slate-700">{channel ? "This chat is no longer available" : "Select a conversation"}</p><p className="mt-1 max-w-xs text-sm text-slate-500">Open a department group or choose a member in Personal to start chatting.</p></div>}
         {group && showMembers && <aside aria-label="Group members" className="absolute inset-y-0 right-0 z-10 flex w-full max-w-sm flex-col border-l border-slate-200 bg-white shadow-xl">
           <div className="flex items-center justify-between border-b border-slate-200 p-4"><h3 className="font-semibold text-slate-900">Members · {group.members.length}</h3><button type="button" aria-label="Close members" onClick={() => setShowMembers(false)} className="rounded-lg p-2 text-slate-500"><X className="h-4 w-4" /></button></div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-4">{sections.map(section => <div key={section.label} className="mb-5"><h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-indigo-600">{section.label}</h4>{section.members.map(member => <div key={member.id} className="flex items-center justify-between gap-2 border-b border-slate-100 py-3"><div className="min-w-0"><p className="break-words text-sm font-semibold text-slate-800">{member.name}{member.id === user?.id ? " (You)" : ""}</p><p className="text-xs text-slate-500">{member.orgRole ? ORG_LABELS[member.orgRole] : "Team member"}</p></div>{member.id !== user?.id && <button type="button" aria-label={`Message ${member.name}`} onClick={() => { const target = directory?.contacts.find(contact => contact.id === member.id); if (target) { setTab("personal"); open(target.channel); } }} className="rounded-lg bg-indigo-50 p-2 text-indigo-600"><MessageCircle className="h-4 w-4" /></button>}</div>)}</div>)}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">{sections.map(section => <div key={section.label} className="mb-5"><h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-indigo-600">{section.label}</h4>{section.members.map(member => <div key={member.id} className="flex items-center justify-between gap-2 border-b border-slate-100 py-3"><div className="min-w-0"><p className="break-words text-sm font-semibold text-slate-800">{member.name}{member.id === user?.id ? " (You)" : ""}</p><p className="text-xs text-slate-500">{roleDisplayName(member)}</p></div>{member.id !== user?.id && <button type="button" aria-label={`Message ${member.name}`} onClick={() => { const target = directory?.contacts.find(contact => contact.id === member.id); if (target) { setTab("personal"); open(target.channel); } }} className="rounded-lg bg-indigo-50 p-2 text-indigo-600"><MessageCircle className="h-4 w-4" /></button>}</div>)}</div>)}</div>
         </aside>}
       </section>
     </div>

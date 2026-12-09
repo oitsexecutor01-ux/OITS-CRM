@@ -11,7 +11,7 @@ export async function GET() {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
   try {
-    const [authors, members] = await Promise.all([dailyLogAuthorScope(user), chatMembers()]);
+    const [authors, members] = await Promise.all([dailyLogAuthorScope(user), chatMembers(user.organizationId)]);
     const channels = [...chatGroups(user, members).map(group => group.id), ...chatContacts(user, members).map(member => directChatChannel(user.id, member.id))];
     const reads = await prisma.chatRead.findMany({ where: { userId: user.id, channel: { in: channels } } });
     const readAt = new Map(reads.map(read => [read.channel, read.readAt]));

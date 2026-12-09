@@ -3,9 +3,10 @@
 import { RealtimeProvider, useLiveRefresh } from "@/components/RealtimeProvider";
 import { ChatCallProvider } from "./ChatCalls";
 import { LiveNotifications } from "@/components/LiveNotifications";
+import { AiAssistant } from "@/components/AiAssistant";
 import { detachDevicePush, SyncDevicePush } from "@/components/PushNotifications";
 
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 
 import { DataStatusProvider } from "@/components/RecordDataStatus";
 import { canManageServiceCatalog } from "@/lib/service-catalog";
@@ -55,7 +56,10 @@ import {
   MobileStickyQuickActions,
 } from "@/components/SidebarQuickFlow";
 
+import { CompanyWorkspace } from "@/components/CompanyWorkspace";
+
 export interface AuthUser {
+  organizationId?: string; roleTitle?: string | null; departmentName?: string | null; isOwner?: boolean; manageTeam?: boolean; permissions?: string[];
   id: string;
   name: string;
   email: string;
@@ -162,7 +166,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ...(user && isLeadership(user)
       ? [{ href: "/subscription", label: "Subscription", icon: CreditCard }]
       : []),
-    ...(user && hasPermission(user.role, "clients:read") ? [{ href: "/client-map", label: "Client Map", icon: MapPinned }] : []),
+    ...(user && hasUserPermission(user, "clients:read") ? [{ href: "/client-map", label: "Client Map", icon: MapPinned }] : []),
     ...(user?.role === "FOUNDER_ADMIN"
       ? [
           { href: "/oculix", label: "Oculix AI Pending", icon: Bot },
@@ -191,6 +195,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </button>
       </div>
 
+      <CompanyWorkspace compact />
       <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain p-3">
         <SidebarQuickActionLink onNavigate={() => setMobileOpen(false)} />
         {navItems.map((item) => {
@@ -225,7 +230,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="truncate text-sm font-semibold text-white">{user.name}</div>
               <div className="truncate text-xs text-slate-400">{user.email}</div>
               <div className="mt-1.5 inline-flex items-center rounded-md bg-indigo-500/20 px-2 py-0.5 text-[11px] font-medium text-indigo-300">
-                {(user.orgRole ? ORG_LABELS[user.orgRole] : ROLE_LABELS[user.role])}
+                {(user.roleTitle || (user.orgRole ? ORG_LABELS[user.orgRole] : ROLE_LABELS[user.role]))}
               </div>
             </Link>
             <button
@@ -285,7 +290,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link href="/" className="flex items-center gap-2 text-sm font-bold text-slate-900 lg:hidden"><BrandLogo size={32} />OITS CRM</Link>
             <div className="flex items-center gap-3">
               <span className="hidden text-xs font-medium text-slate-500 sm:block">
-                {user ? (user.orgRole ? ORG_LABELS[user.orgRole] : ROLE_LABELS[user.role]) : ""}
+                {user ? (user.roleTitle || (user.orgRole ? ORG_LABELS[user.orgRole] : ROLE_LABELS[user.role])) : ""}
               </span>
               <Link
                 href="/settings"
@@ -321,6 +326,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <MobileStickyQuickActions />
           <MobileBottomNav items={navItems} />
+          {user && <AiAssistant key={user.id} />}
         </div>
       </div>
       </ChatCallProvider>

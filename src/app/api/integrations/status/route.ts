@@ -8,6 +8,7 @@ import { handleApiError } from "@/lib/api-helpers";
 export async function GET(request: Request) {
   const { user, errorResponse } = await requireAuth("integrations:read");
   if (errorResponse) return errorResponse;
+  if (user.organizationId !== "legacy-sivan-films") return NextResponse.json({ error: "Company-specific integration setup is required." }, { status: 403 });
 
   try {
     const search = new URL(request.url).searchParams.get("search")?.trim() || "";

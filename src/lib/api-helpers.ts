@@ -9,6 +9,14 @@ export class ApiError extends Error {
 }
 
 export function handleApiError(error: unknown) {
+  const message = error instanceof Error ? error.message : "";
+  if (message.includes("CRM_CLIENT_RESTART_REQUIRED") ||
+      (error instanceof Prisma.PrismaClientValidationError && /(?:organizationId|roleTitle|departmentName|isOwner|manageTeam|permissions)/.test(message) && /Unknown (?:field|argument)/.test(message))) {
+    return NextResponse.json({ error: "The running CRM server is using an old database client. Run npx prisma generate, then restart with npm run dev.", code: "CLIENT_RESTART_REQUIRED" }, { status: 503 });
+  }
+  if (message.includes("CRM_STORAGE_LIMIT")) return NextResponse.json({ error: "Company storage limit reached (100 MB). Delete records to free space.", code: "STORAGE_LIMIT_REACHED" }, { status: 413 });
+  if (/CRM_CROSS_COMPANY_REFERENCE|CRM_TENANT_IMMUTABLE/.test(message)) return NextResponse.json({ error: "Linked record is not in your company." }, { status: 403 });
+  if (message.includes("CRM_ORGANIZATION_REQUIRED")) return NextResponse.json({ error: "Company authentication required." }, { status: 401 });
   if (error instanceof ApiError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
   }

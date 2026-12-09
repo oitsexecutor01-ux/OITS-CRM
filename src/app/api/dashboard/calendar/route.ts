@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { teamUserSelect } from "@/lib/org-access";
 import { followUpReassignmentMembers } from "@/lib/follow-up-assignment";
 import { canManageScheduledWork } from "@/lib/workflow-work";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { WORKFLOW_STEPS } from "@/lib/workflow-calendar";
 import { crmReadScopes } from "@/lib/org-access";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
@@ -14,7 +14,7 @@ import type { Prisma } from "@prisma/client";
 import { calendarMonthRange, eventDay, type CalendarEvent } from "@/lib/dashboard-calendar";
 import { getIstDateKey } from "@/lib/timezone";
 
-const person = { name: true, role: true, orgRole: true } as const;
+const person = { name: true, role: true, orgRole: true, roleTitle: true } as const;
 export async function GET(request: Request) {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
@@ -29,7 +29,7 @@ export async function GET(request: Request) {
     const campaignId = campaignQuery === null ? undefined : z.string().min(1).max(128).parse(campaignQuery);
     let campaignFilter: Prisma.FollowUpWhereInput | undefined;
     if (campaignId) {
-      if (!hasPermission(user.role, "leads:read")) throw new ApiError("You cannot view campaign records.", 403);
+      if (!hasUserPermission(user, "leads:read")) throw new ApiError("You cannot view campaign records.", 403);
       const campaign = await campaignModel().findFirst({ where: { id: campaignId, ownerId: scope.ownerIds } });
       if (!campaign) throw new ApiError("Campaign not found.", 404);
       const records = await prisma.dataRecord.findMany({
@@ -62,7 +62,7 @@ export async function GET(request: Request) {
     const members = await prisma.user.findMany({ where: { archivedAt: null }, select: teamUserSelect });
     const actor = user;
     function metadata(row: { workflowStep?: string | null; workflowRecordId?: string | null; workflowOriginStep?: string | null; updatedAt?: Date; contact?: { name: string } | null }, owner: string) {
-      const canManage = hasPermission(actor.role, "followups:write") && canManageScheduledWork(actor, owner, members);
+      const canManage = hasUserPermission(actor, "followups:write") && canManageScheduledWork(actor, owner, members);
       return { workflowStep: row.workflowStep, workflowRecordId: row.workflowRecordId, workflowOriginStep: row.workflowOriginStep,
         version: row.updatedAt?.toISOString(), contactName: row.contact?.name, assignedToId: owner, canManage,
         reassignMembers: canManage ? followUpReassignmentMembers(actor, owner, members).map(member => ({ id: member.id, name: member.name })) : [] };

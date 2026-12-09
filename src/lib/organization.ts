@@ -15,11 +15,11 @@ export const DEPARTMENT_DIVISIONS: Partial<Record<Department, readonly string[]>
   PRODUCTION: ["Pre-production", "Production", "Post-production"],
 };
 
-export type OrgAccount = { id: string; role: UserRole; orgRole?: OrgRole | null; reportsToId?: string | null };
+export type OrgAccount = { id: string; role: UserRole; orgRole?: OrgRole | null; reportsToId?: string | null; roleTitle?: string | null; isOwner?: boolean; manageTeam?: boolean; permissions?: string[] };
 export type OrgNode = OrgAccount & { isActive: boolean };
 
 export function isLeadership(user: OrgAccount) {
-  return user.orgRole ? ["FOUNDER", "CEO", "DIRECTOR"].includes(user.orgRole) : user.role === "FOUNDER_ADMIN";
+  return user.isOwner || (user.orgRole ? ["FOUNDER", "CEO", "DIRECTOR"].includes(user.orgRole) : user.role === "FOUNDER_ADMIN");
 }
 
 export function subordinateRole(role?: OrgRole | null): OrgRole | null {
@@ -84,9 +84,17 @@ export function reportingBranchIds(viewerId: string, nodes: OrgNode[]) {
 
 export function canAssignPrivateTask(actor: OrgAccount, target: OrgNode, visibleIds: readonly string[] = []) {
   if (!target.isActive || actor.id === target.id) return false;
+  if (actor.roleTitle || target.roleTitle) return isLeadership(actor) || visibleIds.includes(target.id);
   if (target.orgRole) {
     return isLowerRole(actor, target.orgRole) &&
       (isLeadership(actor) || target.reportsToId === actor.id || visibleIds.includes(target.id));
   }
   return !actor.orgRole && actor.role === "FOUNDER_ADMIN" && target.role !== "FOUNDER_ADMIN";
+}
+
+export function roleDisplayName(user: { role: UserRole; orgRole?: OrgRole | null; roleTitle?: string | null }): string {
+  return user.roleTitle || (user.orgRole ? ORG_LABELS[user.orgRole] : user.role === "FOUNDER_ADMIN" ? "Founder / Admin" : user.role === "SALES_MANAGER" ? "Sales Manager" : user.role === "DELIVERY_STAFF" ? "Delivery Staff" : "Sales Staff");
+}
+export function departmentDisplayName(user: { department?: Department | null; departmentName?: string | null }): string {
+  return user.departmentName || (user.department ? DEPARTMENT_LABELS[user.department] : "");
 }

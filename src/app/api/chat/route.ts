@@ -10,15 +10,16 @@ export async function GET() {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
   try {
-    const members = await chatMembers();
+    const members = await chatMembers(user.organizationId);
     const groups = chatGroups(user, members);
     const contacts = chatContacts(user, members).map(member => ({ ...member, channel: directChatChannel(user.id, member.id) }));
     const channels = [...groups.map(group => group.id), ...contacts.map(contact => contact.channel)];
     const reads = await prisma.chatRead.findMany({ where: { userId: user.id, channel: { in: channels } } });
     const [latest, unread] = await Promise.all([
       channels.length ? prisma.$queryRaw<ChatMessage[]>`SELECT DISTINCT ON ("channel") * FROM "ChatMessage"
-        WHERE "channel" IN (${Prisma.join(channels)}) ORDER BY "channel", "createdAt" DESC, "id" DESC` : Promise.resolve([] as ChatMessage[]),
+        WHERE "organizationId" = ${user.organizationId} AND "channel" IN (${Prisma.join(channels)}) ORDER BY "channel", "createdAt" DESC, "id" DESC` : Promise.resolve([] as ChatMessage[]),
       prisma.chatMessage.groupBy({ by: ["channel"], where: {
+        organizationId: user.organizationId,
         AND: [{ OR: [{ senderId: null }, { senderId: { not: user.id } }] }],
         OR: channels.map(channel => ({ channel, createdAt: { gt: reads.find(read => read.channel === channel)?.readAt ?? new Date(0) } })),
       }, _count: { _all: true } }),

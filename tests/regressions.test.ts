@@ -9,7 +9,7 @@ import { ApiError, handleApiError } from "../src/lib/api-helpers";
 import { validateCompanyLinks } from "../src/lib/record-links";
 import { createRecordReference } from "../src/lib/record-reference";
 import { verifyHmacSha256 } from "../src/lib/integrations";
-import { prisma } from "../src/lib/prisma";
+import { prisma, systemPrisma } from "../src/lib/prisma";
 import { POST as aiCallback } from "../src/app/api/webhooks/ai-calling/route";
 import { POST as oculixCallback } from "../src/app/api/webhooks/oculix/route";
 import { processDueReminders } from "../src/lib/reminder-worker";
@@ -148,6 +148,7 @@ test("a reminder claimed by another worker does not send again", async () => {
   stub(prisma.reminder, "findMany", async () => [{ id: "reminder", remindAt: new Date(), user: { email: "test@example.invalid", pushSubscriptions: [] } }]);
   stub(prisma.reminder, "updateMany", async () => ({ count: 0 }));
   const fetchMock = mock.method(globalThis, "fetch", async () => new Response());
+  stub(systemPrisma.organization, "findMany", async () => [{ id: "legacy-sivan-films" }]);
   await processDueReminders();
   assert.equal(fetchMock.mock.callCount(), 0);
 });
@@ -176,6 +177,7 @@ test("reminders read before reassignment cannot be claimed for the previous memb
   });
   stub(prisma.reminder, "updateMany", claim);
   const outgoing = mock.method(globalThis, "fetch", async () => new Response());
+  stub(systemPrisma.organization, "findMany", async () => [{ id: "legacy-sivan-films" }]);
   assert.equal(await processDueReminders(), 0);
   assert.equal(claim.mock.callCount(), 1);
   assert.equal(outgoing.mock.callCount(), 0);

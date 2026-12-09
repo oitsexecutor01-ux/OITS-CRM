@@ -33,6 +33,7 @@ function database() {
       return { ...row };
     };
     return [model, {
+      findFirst: async ({ where }: { where: Record<string, unknown> }) => { const row = find(where); return row ? { ...row } : null; },
       findUnique: async ({ where, include }: { where: Record<string, unknown>; include?: object }) => {
         const row = find(where); if (!row) return null;
         return include && model === "googleSheetCrmLink" ? { ...row, company: tables.company.find(item => item.id === row.companyId), contact: tables.contact.find(item => item.id === row.contactId) } : { ...row };

@@ -2,6 +2,30 @@ import { NextResponse } from "next/server";
 import type { UserRole } from "@prisma/client";
 
 export type Permission =
+  | "tasks:read"
+  | "tasks:write"
+  | "tasks:delete"
+  | "logs:read"
+  | "logs:write"
+  | "logs:delete"
+  | "attendance:read"
+  | "attendance:write"
+  | "attendance:delete"
+  | "chat:read"
+  | "chat:write"
+  | "chat:delete"
+  | "notes:read"
+  | "notes:write"
+  | "notes:delete"
+  | "dashboard:read"
+  | "dashboard:write"
+  | "dashboard:delete"
+  | "services:read"
+  | "services:write"
+  | "services:delete"
+  | "assistant:read"
+  | "assistant:write"
+  | "assistant:delete"
   | "users:read"
   | "users:manage"
   | "companies:read"
@@ -47,6 +71,7 @@ export type Permission =
 
 const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<Permission>> = {
   FOUNDER_ADMIN: new Set<Permission>([
+"tasks:read", "tasks:write", "tasks:delete", "logs:read", "logs:write", "logs:delete", "attendance:read", "attendance:write", "attendance:delete", "chat:read", "chat:write", "chat:delete", "notes:read", "notes:write", "notes:delete", "dashboard:read", "dashboard:write", "dashboard:delete", "services:read", "services:write", "services:delete", "assistant:read", "assistant:write", "assistant:delete",
     "users:read",
     "users:manage",
     "companies:read",
@@ -197,3 +222,13 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   SALES_STAFF: "Telecaller / Sales Staff",
   DELIVERY_STAFF: "Delivery Staff",
 };
+
+export const PERMISSION_KEYS = [...ROLE_PERMISSIONS.FOUNDER_ADMIN];
+
+export function permissionsForRole(role: UserRole): Permission[] { return [...ROLE_PERMISSIONS[role]]; }
+
+export function hasUserPermission(user: { role: UserRole; roleTitle?: string | null; isOwner?: boolean; manageTeam?: boolean; permissions?: string[] }, permission: Permission): boolean {
+  if (user.isOwner) return true;
+  if (user.roleTitle) return (permission.startsWith("users:") && !!user.manageTeam) || !!user.permissions?.includes(permission);
+  return hasPermission(user.role, permission);
+}

@@ -12,7 +12,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     const { id } = await context.params;
     const page = z.coerce.number().int().min(1).max(100000).parse(new URL(request.url).searchParams.get("page") ?? 1);
     const task = await prisma.staffTask.findFirst({ where: { id, AND: [(await crmReadScopes(user)).task] }, include: {
-      assignee: { select: { id: true, name: true } }, createdBy: { select: { id: true, name: true, role: true, orgRole: true } },
+      assignee: { select: { id: true, name: true } }, createdBy: { select: { id: true, name: true, role: true, orgRole: true, roleTitle: true } },
     } });
     if (!task) throw new ApiError("Task not found.", 404);
     const [updates, total] = await Promise.all([

@@ -13,7 +13,7 @@ import { BriefcaseBusiness, Search, Building2, MapPin, Calendar } from "lucide-r
 import { LocationMap } from "@/components/ClientLocation";
 import { getCurrentCoordinates, hasCoordinates, type Coordinates, type LocationCompany } from "@/lib/location";
 import { useAuth } from "@/components/AppShell";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
 interface ClientRow {
@@ -44,7 +44,7 @@ interface ClientRow {
 
 export default function ClientsPage() {
   const { user } = useAuth();
-  const canCreate = user ? hasPermission(user.role, "clients:write") : false;
+  const canCreate = user ? hasUserPermission(user, "clients:write") : false;
 
   const [clients, setClients] = useState<ClientRow[]>([]);
   const [loading, setLoading] = useState(true);

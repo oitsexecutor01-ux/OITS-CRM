@@ -20,7 +20,7 @@ import { useSearchParams } from "next/navigation";
 import { Trash2, Download, Megaphone, ChevronLeft, ChevronRight } from "lucide-react";
 import { ClientProfileForm } from "@/components/ClientProfileForm";
 import { useAuth } from "@/components/AppShell";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { profileContacts, primaryProfileContact, type ProfileContact } from "@/lib/profile-contact";
 
@@ -102,7 +102,7 @@ function DataPageContent() {
     {campaignRecords && <MoveToCampaign recordIds={campaignRecords} onClose={() => setCampaignRecords(null)} />}
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h1 className="text-2xl font-bold text-slate-900">Data<PageHelp page="data" /></h1><p className="text-sm text-slate-500">Save company, service and location details, then move matching records to Campaigns.</p></div>
-      <div className="grid w-full grid-cols-1 gap-2 min-[380px]:grid-cols-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center [&>a]:min-h-11 [&>a]:justify-center [&>button]:min-h-11 [&>button]:justify-center"><BulkDataImportLink folderId={folderId} />{user && hasPermission(user.role, "leads:write") && <div className="min-w-0 [&>button]:min-h-11 [&>button]:w-full [&>button]:justify-center"><ClientProfileForm destination="data" onSaved={() => { void load(); }} /></div>}</div>
+      <div className="grid w-full grid-cols-1 gap-2 min-[380px]:grid-cols-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center [&>a]:min-h-11 [&>a]:justify-center [&>button]:min-h-11 [&>button]:justify-center"><BulkDataImportLink folderId={folderId} />{user && hasUserPermission(user, "leads:write") && <div className="min-w-0 [&>button]:min-h-11 [&>button]:w-full [&>button]:justify-center"><ClientProfileForm destination="data" onSaved={() => { void load(); }} /></div>}</div>
     </div>
     <DataFolders value={folderId} onChange={setFolderId} disabled={deleting} refreshKey={folderRefresh} onDeleted={(ids, count) => {
       setNotice(`${ids.length} folder(s) and ${count} Data records deleted.`);
@@ -113,7 +113,7 @@ function DataPageContent() {
       <p className="text-sm text-slate-500">{loadedFilter !== JSON.stringify([search, folderId]) || loading ? "Loading results…" : `${records.length} matching Data records`}</p>
       <div className="grid w-full grid-cols-1 gap-2 min-[380px]:grid-cols-2 sm:flex sm:w-auto sm:flex-wrap [&>a]:min-h-11 [&>a]:text-center [&>button]:min-h-11 [&>button]:justify-center">
         <button type="button" disabled={!resultsReady} onClick={() => downloadDataRecords(records)} className="min-[380px]:col-span-2 inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 disabled:opacity-50 sm:px-4 sm:py-2 sm:text-sm"><Download className="h-4 w-4" />Download filtered data ({resultsReady ? records.length : 0})</button>
-        {user && hasPermission(user.role, "leads:write") && <button type="button" disabled={!resultsReady} onClick={() => setCampaignRecords(records.map(record => record.id))} className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-indigo-600 px-2 py-2 text-xs font-semibold text-white disabled:opacity-50 sm:gap-2 sm:px-4 sm:text-sm"><Megaphone className="h-4 w-4" />Move to campaign</button>}
+        {user && hasUserPermission(user, "leads:write") && <button type="button" disabled={!resultsReady} onClick={() => setCampaignRecords(records.map(record => record.id))} className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-indigo-600 px-2 py-2 text-xs font-semibold text-white disabled:opacity-50 sm:gap-2 sm:px-4 sm:text-sm"><Megaphone className="h-4 w-4" />Move to campaign</button>}
         <Link href="/campaigns" className="inline-flex items-center justify-center whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-semibold text-slate-700 sm:px-4 sm:text-sm">View campaigns</Link>
       </div>
     </div>
@@ -124,7 +124,7 @@ function DataPageContent() {
         </select>
       </label>
       <div className="flex items-center gap-3 sm:ml-auto">
-        {user && hasPermission(user.role, "leads:write") && <button type="button" disabled={deleting} onClick={() => void deleteAll()} className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" />{deleting ? "Deleting…" : "Delete all"}</button>}
+        {user && hasUserPermission(user, "leads:write") && <button type="button" disabled={deleting} onClick={() => void deleteAll()} className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" />{deleting ? "Deleting…" : "Delete all"}</button>}
       </div>
       {resultsReady && <p className="w-full text-xs sm:order-last sm:w-auto" aria-live="polite">Showing {pageStart + 1}–{Math.min(pageStart + rowsPerPage, records.length)} of {records.length} records</p>}
     </div>

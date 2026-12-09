@@ -32,7 +32,7 @@ import {
 import { Modal } from "@/components/Modal";
 import { useAuth } from "@/components/AppShell";
 import { canEditWork, canManageAllWork } from "@/lib/work-permissions";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { formatInTimezone, toIstDateTimeInput } from "@/lib/timezone";
 
 type FollowUpContact = { id: string; name: string; phone: string | null; whatsappNumber: string | null };
@@ -81,7 +81,7 @@ export default function FollowUpsPage() {
   const [stepFilter, setStepFilter] = useState(searchParams.get("step") || "");
   const initialView = (searchParams.get("view") || "TODAY").toUpperCase();
   const { user } = useAuth();
-  const canWrite = user ? hasPermission(user.role, "followups:write") : false;
+  const canWrite = user ? hasUserPermission(user, "followups:write") : false;
 
   const [view, setView] = useState(initialView);
   const [assignedToId, setAssignedToId] = useState("");

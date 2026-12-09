@@ -29,7 +29,7 @@ import { Modal } from "@/components/Modal";
 import { ActivityTimeline, type ActivityItem } from "@/components/ActivityTimeline";
 import { useAuth } from "@/components/AppShell";
 import { canEditWork, canManageAllWork } from "@/lib/work-permissions";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { LEAD_PIPELINE, leadPipelineStage, savedSalesProfile } from "@/lib/sales-flow-client";
 import { LEAD_SOURCES, formatDateTime } from "@/lib/utils";
 
@@ -69,10 +69,10 @@ const STATUS_BADGE: Record<LeadRow["status"], string> = {
 export default function LeadsPage() {
   const router = useRouter();
   const { user } = useAuth();
-  const canWrite = user ? hasPermission(user.role, "leads:write") : false;
-  const canConvert = user ? hasPermission(user.role, "leads:convert") : false;
-  const canAssign = user ? hasPermission(user.role, "assignments:manage") : false;
-  const canWriteActivity = user ? hasPermission(user.role, "activities:write") : false;
+  const canWrite = user ? hasUserPermission(user, "leads:write") : false;
+  const canConvert = user ? hasUserPermission(user, "leads:convert") : false;
+  const canAssign = user ? hasUserPermission(user, "assignments:manage") : false;
+  const canWriteActivity = user ? hasUserPermission(user, "activities:write") : false;
 
   const [viewMode, setViewMode] = useState<"pipeline" | "list">("pipeline");
   const [movingId, setMovingId] = useState<string | null>(null);

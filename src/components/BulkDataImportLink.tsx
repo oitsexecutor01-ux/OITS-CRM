@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { Upload } from "lucide-react";
 import { useAuth } from "./AppShell";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 
 export function BulkDataImportLink({ folderId = "", campaignId = "" }: { folderId?: string; campaignId?: string }) {
   const { user } = useAuth();
-  if (!user || !hasPermission(user.role, "imports:write") || !hasPermission(user.role, "leads:write")) return null;
+  if (!user || !hasUserPermission(user, "imports:write") || !hasUserPermission(user, "leads:write")) return null;
   const params = new URLSearchParams({ ...(folderId ? { folderId } : {}), ...(campaignId ? { campaignId } : {}) });
   return <Link href={`/bulk-import${params.size ? `?${params}` : ""}`} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"><Upload className="h-4 w-4" />Bulk Data Import</Link>;
 }

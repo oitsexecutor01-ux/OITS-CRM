@@ -3,7 +3,7 @@ import { followUpDetailsData } from "@/lib/follow-up-details-server";
 import { canManageScheduledWork } from "@/lib/workflow-work";
 import { followUpReassignmentMembers } from "@/lib/follow-up-assignment";
 import { teamUserSelect } from "@/lib/org-access";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { z } from "zod";
 import { FOLLOW_UP_SOURCES } from "@/lib/workflow-calendar";
 import { crmReadScopes } from "@/lib/org-access";
@@ -78,8 +78,8 @@ export async function GET(request: Request) {
     const members = await prisma.user.findMany({ where: { archivedAt: null }, select: teamUserSelect });
     return NextResponse.json({ followUps: followUps.map(row => ({ ...row,
       sourceCampaign: row.workflowOriginStep === "CAMPAIGNS" ? campaignById.get(row.workflowOriginRecordId || "") ?? null : null,
-      canManage: hasPermission(user.role, "followups:write") && canManageScheduledWork(user, row.assignedToId, members),
-      reassignMembers: hasPermission(user.role, "followups:write") ? followUpReassignmentMembers(user, row.assignedToId, members).map(member => ({ id: member.id, name: member.name })) : [],
+      canManage: hasUserPermission(user, "followups:write") && canManageScheduledWork(user, row.assignedToId, members),
+      reassignMembers: hasUserPermission(user, "followups:write") ? followUpReassignmentMembers(user, row.assignedToId, members).map(member => ({ id: member.id, name: member.name })) : [],
     })) });
   } catch (error) {
     return handleApiError(error);

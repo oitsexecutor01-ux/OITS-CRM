@@ -42,7 +42,7 @@ test("sync discovers/renames tabs, uses stable sheet IDs, commits atomically and
   stub(prisma, "$transaction", async (fn: (tx: unknown) => Promise<unknown>) => { commits++; return fn({
     googleSheetConnection: { updateMany: async () => ({ count: 1 }) },
     googleSheetCrmLink: { updateMany: async () => ({}), findUnique: async () => null, upsert: async () => ({}) },
-    company: { findUnique: async () => null, create: async ({ data }: { data: object }) => ({ id: "company", ...data }) },
+    company: { findFirst: async () => null, create: async ({ data }: { data: object }) => ({ id: "company", ...data }) },
     contact: { findMany: async () => [], count: async () => 0, create: async ({ data }: { data: object }) => ({ id: "contact", ...data }) },
     client: { findUnique: async () => null, create: async ({ data }: { data: object }) => ({ id: "client", ...data }) },
     googleSheetCategory: {

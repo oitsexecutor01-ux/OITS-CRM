@@ -10,8 +10,7 @@ import { useAuth } from "@/components/AppShell";
 import { attendanceDate } from "@/lib/attendance";
 import { DAILY_LOG_STATUSES } from "@/lib/daily-logs";
 import { dailyLogTime, formatDailyLogTime } from "@/lib/daily-log-time";
-import { ROLE_LABELS } from "@/lib/rbac";
-import { ORG_LABELS } from "@/lib/organization";
+import { roleDisplayName } from "@/lib/organization";
 import type { OrgRole, UserRole } from "@prisma/client";
 
 type Status = keyof typeof DAILY_LOG_STATUSES;
@@ -155,7 +154,7 @@ export default function DailyLogsPage() {
     {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{error}<button type="button" onClick={() => void load()} className="ml-3 underline">Retry</button></div>}
     {loading ? <div className="py-12 text-center text-sm text-slate-400">Loading daily logs…</div> : results?.logs.length ? <div className="space-y-4">{results.logs.map((log) => <article key={log.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><div className="flex flex-wrap items-center gap-2"><span className="text-xs font-medium text-slate-500">{log.workDate}</span><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[log.status]}`}>{DAILY_LOG_STATUSES[log.status]}</span><span className="text-xs text-slate-500">Total time spent: {formatDailyLogTime(log.totalSpentSeconds ?? dailyLogTime(log).totalSpentSeconds)}</span></div><h2 className="mt-2 break-words text-lg font-semibold text-slate-900">{log.title}</h2><p className="mt-1 text-sm text-slate-600">{log.author.name} · {log.author.orgRole ? ORG_LABELS[log.author.orgRole] : ROLE_LABELS[log.author.role]}</p></div>
+        <div><div className="flex flex-wrap items-center gap-2"><span className="text-xs font-medium text-slate-500">{log.workDate}</span><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[log.status]}`}>{DAILY_LOG_STATUSES[log.status]}</span><span className="text-xs text-slate-500">Total time spent: {formatDailyLogTime(log.totalSpentSeconds ?? dailyLogTime(log).totalSpentSeconds)}</span></div><h2 className="mt-2 break-words text-lg font-semibold text-slate-900">{log.title}</h2><p className="mt-1 text-sm text-slate-600">{log.author.name} · {roleDisplayName(log.author)}</p></div>
         <div className="flex flex-wrap gap-2">
         {log.canReview && <button type="button" disabled={saving} onClick={() => { setReviewing(log); setRemark(""); setReviewError(""); }} className={buttonClass}>Review submission</button>}
         {user?.id === log.authorId && log.status === "APPROVED" && <button type="button" disabled={saving} onClick={() => void act(log, "START")} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Start Work</button>}

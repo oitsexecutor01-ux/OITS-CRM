@@ -9,7 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { crmReadScopes } from "@/lib/org-access";
 import { canManageDataRecord } from "@/lib/work-permissions";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { createClientSchema, normalizeCompanyName } from "@/lib/validators";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { campaignModel } from "@/lib/campaign-access";
@@ -40,7 +40,7 @@ export async function GET(request: Request) {
     });
     return NextResponse.json({ records: records.map(record => ({
       ...record,
-      canManage: hasPermission(user.role, "leads:write") && canManageDataRecord(user, record.ownerId, scope.ownerIds?.in),
+      canManage: hasUserPermission(user, "leads:write") && canManageDataRecord(user, record.ownerId, scope.ownerIds?.in),
     })) });
   } catch (error) { return handleApiError(error); }
 }
@@ -65,7 +65,7 @@ async function POSTHandler(request: Request) {
       } else {
         if (!parsed.companyName || parsed.companyName.trim().length < 2) throw new ApiError("Company name is required.");
         const normalizedName = normalizeCompanyName(parsed.companyName);
-        company = await tx.company.findUnique({ where: { normalizedName, AND: [scope.company] } });
+        company = await tx.company.findFirst({ where: { normalizedName, AND: [scope.company] } });
         if (!company) company = await tx.company.create({ data: {
           name: parsed.companyName.trim(), normalizedName,
           industry: parsed.industry, city: parsed.city, assignedStaffId: user.id, source: "Data",

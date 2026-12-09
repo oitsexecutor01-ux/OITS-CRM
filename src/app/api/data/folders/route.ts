@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAuth } from "@/lib/auth";
 import { crmReadScopes } from "@/lib/org-access";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { handleApiError } from "@/lib/api-helpers";
 
 export async function GET(request: Request) {
@@ -26,7 +26,7 @@ export async function GET(request: Request) {
 async function POSTHandler(request: Request) {
   const { user, errorResponse } = await requireAuth("imports:write");
   if (errorResponse) return errorResponse;
-  if (!hasPermission(user.role, "leads:write")) return NextResponse.json({ error: "You cannot create Data folders." }, { status: 403 });
+  if (!hasUserPermission(user, "leads:write")) return NextResponse.json({ error: "You cannot create Data folders." }, { status: 403 });
   try {
     const { name } = z.object({ name: z.string().trim().min(1, "Enter a folder name.").max(100) }).parse(await request.json());
     const folder = await dataFolders().create({ data: { name, ownerId: user.id }, include: { owner: { select: { name: true } }, _count: { select: { records: true } } } });

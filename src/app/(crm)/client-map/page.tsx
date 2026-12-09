@@ -2,7 +2,7 @@
 
 import { useLiveRefresh } from "@/components/RealtimeProvider";
 
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -23,7 +23,7 @@ const inputClass = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2
 
 export default function ClientMapPage() {
   const { user, loading: authLoading } = useAuth();
-  const canReadMap = !!user && hasPermission(user.role, "clients:read");
+  const canReadMap = !!user && hasUserPermission(user, "clients:read");
   const [locations, setLocations] = useState<MapLocation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");

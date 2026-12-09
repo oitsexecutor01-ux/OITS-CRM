@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node --import tsx --test tests/*.test.ts",
+    "db:update:organizations": "node --import tsx scripts/prepare-organizations.ts",
     "db:seed": "tsx prisma/seed.ts",
     "worker": "tsx scripts/reminder-worker.ts",
     "worker:sheets": "tsx scripts/google-sheets-worker.ts",
@@ -54,6 +55,7 @@
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",
-    "typescript": "^5"
+    "typescript": "^5",
+    "@electric-sql/pglite": "^0.4.3"
   }
 }

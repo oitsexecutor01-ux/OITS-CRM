@@ -9,7 +9,7 @@ import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { crmReadScopes, teamUserSelect } from "@/lib/org-access";
 import { followUpReassignmentMembers } from "@/lib/follow-up-assignment";
 import { canManageScheduledWork } from "@/lib/workflow-work";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { parseIstDateTime } from "@/lib/timezone";
 
 const schema = z.object({
@@ -22,7 +22,7 @@ async function PATCHHandler(request: Request, context: { params: Promise<{ kind:
   try {
     const { id, kind: value } = await context.params;
     z.literal("followUp").parse(value);
-    if (!hasPermission(user.role, "followups:write")) throw new ApiError("You cannot update this work.", 403);
+    if (!hasUserPermission(user, "followups:write")) throw new ApiError("You cannot update this work.", 403);
     const input = schema.parse(await request.json());
     await prisma.$transaction(async tx => {
       const scope = await crmReadScopes(user, tx);

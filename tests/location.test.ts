@@ -40,6 +40,7 @@ test("authenticated client routes persist location and filter/sort nearby result
     return [ { id: "outside", company: { latitude: .05, longitude: 0 } }, { id: "near", company: { latitude: .01, longitude: 0 } }, { id: "unset", company: { latitude: null, longitude: null } }, { id: "nearest", company: { latitude: 0, longitude: 0 } } ];
   });
   stub(prisma.company, "findUnique", async () => ({ id: "company", name: "Test", client: null, contacts: [] }));
+  stub(prisma.company, "findFirst", prisma.company.findUnique);
   stub(prisma.company, "update", async (args: { data: unknown }) => { writes++; saved = args.data; return {}; });
   stub(prisma.client, "findUnique", async () => ({ id: "client", companyId: "company", convertedById: "admin" }));
   stub(prisma.client, "create", async () => ({ id: "client", service: "Website", clientCode: "TEST" }));

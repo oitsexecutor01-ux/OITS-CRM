@@ -73,7 +73,7 @@ test("Data search includes contact/service/location fields while maintaining rep
 });
 
 test("integration searches run before history limits and do not expose peer messages or global logs", async (t) => {
-  const actor = { id: "exec", name: "Exec", email: "exec@test.invalid", role: "SALES_STAFF" as const, isActive: true };
+  const actor = { organizationId: "legacy-sivan-films", id: "exec", name: "Exec", email: "exec@test.invalid", role: "SALES_STAFF" as const, isActive: true };
   const rows = Array.from({ length: 30 }, (_, i) => ({ id: String(i), sentById: "exec", companyId: null, body: i === 29 ? "needle old message" : "recent message", toPhone: "9876543210", templateName: "intro" }));
   rows.unshift({ ...rows[29], id: "peer", sentById: "peer" });
   const stub = (target: object, key: string, value: unknown) => { const original = Reflect.get(target, key); Reflect.set(target, key, value); t.after(() => { Reflect.set(target, key, original); }); };

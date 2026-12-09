@@ -23,6 +23,7 @@ export const catalogCategoriesSchema = z.array(z.object({
 export const updateCatalogSchema = z.object({ version: z.number().int().min(1), categories: catalogCategoriesSchema }).strict();
 export type ServiceCategory = z.infer<typeof catalogCategoriesSchema>[number];
 export function canManageServiceCatalog(user: OrgAccount | null | undefined) {
+  if (user?.roleTitle) return !!user.isOwner || !!user.permissions?.includes("services:write");
   return !!user && (user.orgRole ? ["FOUNDER", "CEO", "DIRECTOR", "GENERAL_MANAGER", "HR"].includes(user.orgRole) : user.role === "FOUNDER_ADMIN");
 }
 const initial = [

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Lock, Mail, ArrowRight } from "lucide-react";
@@ -104,6 +105,7 @@ export default function LoginPage() {
           </button>
         </form>
 
+        <p className="mt-5 text-center text-sm text-muted-foreground">New company? <Link href="/signup" className="font-semibold underline">Create account</Link></p>
         <InstallApp />
       </div>
     </div>

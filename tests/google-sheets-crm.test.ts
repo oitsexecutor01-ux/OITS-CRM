@@ -29,7 +29,7 @@ function fixture(existing = false) {
       upsert: async (args: Parameters<typeof key>[0] & { create: Record<string, unknown>; update: Record<string, unknown> }) => { links.set(key(args), { ...(links.get(key(args)) || args.create), ...args.update }); },
     },
     company: {
-      findUnique: async (args: { where: { normalizedName: string } }) => company?.normalizedName === args.where.normalizedName ? { ...company } : null,
+      findFirst: async (args: { where: { normalizedName: string } }) => company?.normalizedName === args.where.normalizedName ? { ...company } : null,
       create: async ({ data }: { data: Record<string, unknown> }) => { counts.company++; company = { id: existing ? "private-co" : "co", ...data }; return { ...company }; },
       update: async ({ data }: { data: Record<string, unknown> }) => { Object.assign(company!, data); return { ...company }; },
     },

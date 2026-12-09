@@ -1,5 +1,7 @@
+import { requestPermission } from "./request-permission";
+import { withSystemAccess } from "./tenant-context";
 import { SignJWT, jwtVerify } from "jose";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
 import type { UserRole } from "@prisma/client";
 import { prisma } from "./prisma";
@@ -67,20 +69,21 @@ export async function getAuthenticatedUser() {
   const session = await getSession();
   if (!session) return null;
   try {
-    const user = await prisma.user.findUnique({
+    const user = await withSystemAccess(() => prisma.user.findUnique({
       where: { id: session.sub },
       select: {
         id: true,
         name: true,
         email: true,
         role: true,
+        organizationId: true, roleTitle: true, departmentName: true, isOwner: true, manageTeam: true, permissions: true,
         orgRole: true,
         department: true,
         division: true,
         reportsToId: true,
         isActive: true,
       },
-    });
+    }));
     if (!user || !user.isActive) return null;
     return user;
   } catch {
@@ -98,20 +101,21 @@ export async function requireAuth(permission?: Permission) {
   }
 
   try {
-    const user = await prisma.user.findUnique({
+    const user = await withSystemAccess(() => prisma.user.findUnique({
       where: { id: session.sub },
       select: {
         id: true,
         name: true,
         email: true,
         role: true,
+        organizationId: true, roleTitle: true, departmentName: true, isOwner: true, manageTeam: true, permissions: true,
         orgRole: true,
         department: true,
         division: true,
         reportsToId: true,
         isActive: true,
       },
-    });
+    }));
 
     if (!user || !user.isActive) {
       return {
@@ -120,7 +124,17 @@ export async function requireAuth(permission?: Permission) {
       };
     }
 
-    if (permission && !hasPermission(user.role, permission)) {
+    try {
+      const h = await headers();
+      if (user.organizationId !== "legacy-sivan-films" && (h.get("x-crm-path") || "").startsWith("/api/sheets")) {
+        return { user: null, errorResponse: forbiddenResponse("Company-specific Google Sheets credentials must be configured before connecting spreadsheets.") };
+      }
+    } catch { /* Direct server calls have no proxy headers. */ }
+    let implied: Permission | undefined;
+    if (user.roleTitle && !user.isOwner) {
+      try { const h = await headers(); implied = requestPermission(h.get("x-crm-path") || "", h.get("x-crm-method") || "GET"); } catch { /* Direct server calls have no proxy headers. */ }
+    }
+    if ([permission, implied].some(required => required && !(user.isOwner || (user.roleTitle ? (required.startsWith("users:") && user.manageTeam) || user.permissions.includes(required) : hasPermission(user.role, required))))) {
       return {
         user: null,
         errorResponse: forbiddenResponse(),

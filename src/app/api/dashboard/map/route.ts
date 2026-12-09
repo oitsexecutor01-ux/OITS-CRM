@@ -4,7 +4,7 @@ import { handleApiError } from "@/lib/api-helpers";
 import { prisma } from "@/lib/prisma";
 import { crmReadScopes } from "@/lib/org-access";
 import { dashboardMapRecord } from "@/lib/dashboard-map";
-import { hasPermission } from "@/lib/rbac";
+import { hasUserPermission } from "@/lib/rbac";
 import { hasCoordinates } from "@/lib/location";
 import { savedSalesProfile } from "@/lib/sales-flow-client";
 
@@ -16,19 +16,19 @@ export async function GET() {
   try {
     const scope = await crmReadScopes(user);
     const [data, leads, enquiries, clients] = await Promise.all([
-      hasPermission(user.role, "leads:read") ? prisma.dataRecord.findMany({
+      hasUserPermission(user, "leads:read") ? prisma.dataRecord.findMany({
         where: { ownerId: scope.ownerIds, company: scope.sheetCompany },
         select: { id: true, companyId: true, company: { select: locationSelect } },
       }) : [],
-      hasPermission(user.role, "leads:read") ? prisma.lead.findMany({
+      hasUserPermission(user, "leads:read") ? prisma.lead.findMany({
         where: scope.lead,
         select: { id: true, companyId: true, companyName: true, profile: true, company: { where: scope.company, select: locationSelect } },
       }) : [],
-      hasPermission(user.role, "enquiries:read") ? prisma.enquiry.findMany({
+      hasUserPermission(user, "enquiries:read") ? prisma.enquiry.findMany({
         where: scope.enquiry,
         select: { id: true, title: true, company: { select: locationSelect } },
       }) : [],
-      hasPermission(user.role, "clients:read") ? prisma.client.findMany({
+      hasUserPermission(user, "clients:read") ? prisma.client.findMany({
         where: scope.client,
         select: { id: true, company: { select: locationSelect } },
       }) : [],

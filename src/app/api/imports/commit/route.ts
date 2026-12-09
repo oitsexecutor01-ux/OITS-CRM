@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { withRealtime } from "@/lib/realtime/publish";
 import { assertLinkedWork } from "@/lib/work-access";
 import { NextResponse } from "next/server";
@@ -15,6 +16,18 @@ async function POSTHandler(request: Request) {
     const body = await request.json();
     const parsed = importCommitSchema.parse(body);
 
+    return await prisma.$transaction(async tx => {
+    // Preserve row-level validation/rejection, but never leave a partial import
+    // behind when this company runs out of storage.
+    const rowTransaction = async (work: (db: Prisma.TransactionClient) => Promise<void>) => {
+      await tx.$executeRaw`SAVEPOINT crm_import_row`;
+      try { await work(tx); await tx.$executeRaw`RELEASE SAVEPOINT crm_import_row`; }
+      catch (error) {
+        await tx.$executeRaw`ROLLBACK TO SAVEPOINT crm_import_row`;
+        await tx.$executeRaw`RELEASE SAVEPOINT crm_import_row`;
+        throw error;
+      }
+    };
     let addedCount = 0;
     let updatedCount = 0;
     let skippedCount = 0;
@@ -62,7 +75,7 @@ async function POSTHandler(request: Request) {
 
       try {
         if (action === "UPDATE" && (row.matchedCompanyId || row.matchedContactId)) {
-          await prisma.$transaction(async (tx) => {
+          await rowTransaction(async (tx) => {
             await assertLinkedWork(tx, user, { companyId: row.matchedCompanyId, contactId: row.matchedContactId });
             if (row.matchedCompanyId && row.matchedContactId) {
               await validateCompanyLinks(tx, { companyId: row.matchedCompanyId, contactId: row.matchedContactId });
@@ -107,8 +120,8 @@ async function POSTHandler(request: Request) {
             outcome: "UPDATED",
           });
         } else {
-          await prisma.$transaction(async (tx) => {
-            let company = await tx.company.findUnique({
+          await rowTransaction(async (tx) => {
+            let company = await tx.company.findFirst({
               where: { normalizedName: normName },
             });
             if (!company) {
@@ -164,6 +177,7 @@ async function POSTHandler(request: Request) {
           });
         }
       } catch (err) {
+        if (err instanceof Error && err.message.includes("CRM_STORAGE_LIMIT")) throw err;
         rejectedCount += 1;
         rowResults.push({
           rowNumber: row.rowNumber,
@@ -174,7 +188,7 @@ async function POSTHandler(request: Request) {
       }
     }
 
-    const batch = await prisma.importBatch.create({
+    const batch = await tx.importBatch.create({
       data: {
         fileName: parsed.fileName,
         totalRows: parsed.rows.length,
@@ -191,6 +205,7 @@ async function POSTHandler(request: Request) {
     });
 
     return NextResponse.json({ batch, rowResults }, { status: 201 });
+    }, { maxWait: 10000, timeout: 60000 });
   } catch (error) {
     return handleApiError(error);
   }
