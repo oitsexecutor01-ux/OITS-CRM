@@ -32,11 +32,23 @@ export default function TeamPage() {
   const eligiblePermissions = user?.isOwner || !user?.roleTitle ? PERMISSION_KEYS : PERMISSION_KEYS.filter(p => user.permissions?.includes(p));
   const descendants = editing ? reportingBranchIds(editing.id, members) : [];
   const parents = members.filter(m => m.isActive && !descendants.includes(m.id));
-  function start(member?: Member) {
+  const start = useCallback((member?: Member) => {
     setEditing(member || null); setError(""); setInviteUrl("");
     setForm(member ? { ...empty, name: member.name, email: member.email, roleTitle: label(member), departmentName: department(member), reportsToId: member.reportsToId || "", manageTeam: !!member.manageTeam, permissions: member.roleTitle ? member.permissions || [] : permissionsForRole(member.role), invite: false } : { ...empty, reportsToId: user?.id || "" });
     setOpen(true);
-  }
+  }, [user?.id]);
+  useEffect(() => {
+    if (!canManage || new URLSearchParams(window.location.search).get("action") !== "add") return;
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      start();
+      const url = new URL(window.location.href);
+      url.searchParams.delete("action");
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    });
+    return () => { cancelled = true; };
+  }, [canManage, start]);
   async function invite(id: string) {
     const r = await fetch(`/api/users/${id}/invite`, { method: "POST" }); const d = await r.json();
     if (!r.ok) throw new Error(d.error); setInviteUrl(d.inviteUrl);

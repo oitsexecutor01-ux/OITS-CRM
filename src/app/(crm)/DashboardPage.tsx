@@ -4,6 +4,7 @@ import { useLiveRefresh } from "@/components/RealtimeProvider";
 
 import { DashboardLocationMap } from "@/components/DashboardLocationMap";
 import { PageHelp } from "@/components/PageHelp";
+import { isLeadership, creatableRoles } from "@/lib/organization";
 import { canManageServiceCatalog } from "@/lib/service-catalog";
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
@@ -64,6 +65,7 @@ interface DashboardData {
 
 export default function DashboardPage() {
   const { user } = useAuth();
+  const canAddTeam = !!user && (isLeadership(user) || !!user.manageTeam || (!user.roleTitle && creatableRoles(user).length > 0));
   const [search, setSearch] = useState("");
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -226,6 +228,7 @@ export default function DashboardPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {canAddTeam && <Link href="/team?action=add" className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-90"><Users className="h-3.5 w-3.5" />Add Team</Link>}
           <Link
             href="/leads"
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
