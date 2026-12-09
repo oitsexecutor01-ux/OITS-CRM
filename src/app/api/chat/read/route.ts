@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { z } from "zod";
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
@@ -5,7 +6,7 @@ import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { prisma } from "@/lib/prisma";
 import { requireChatAccess } from "@/lib/chat-server";
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
   try {
@@ -19,3 +20,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ read: true });
   } catch (error) { return handleApiError(error); }
 }
+
+export const POST = withRealtime("chat", POSTHandler);

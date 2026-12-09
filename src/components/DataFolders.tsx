@@ -1,4 +1,5 @@
 "use client";
+import { useLiveRefresh } from "@/components/RealtimeProvider";
 
 import { useEffect, useId, useState } from "react";
 import { Folder, FolderPlus, Trash2, Plus, Minus } from "lucide-react";
@@ -22,6 +23,7 @@ export function DataFolders({ value, onChange, ownOnly = false, disabled = false
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
+  useLiveRefresh(["data", "imports", "sheets", "team"], () => setRetry(value => value + 1));
   const showFolders = ownOnly || expanded || deleteMode || creating;
   const canDelete = !ownOnly && !!onDeleted && !!user && hasPermission(user.role, "leads:write");
   const canCreate = !!user && hasPermission(user.role, "imports:write") && hasPermission(user.role, "leads:write");

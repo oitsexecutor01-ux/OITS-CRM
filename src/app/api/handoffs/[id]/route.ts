@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { crmReadScopes } from "@/lib/org-access";
 import { assertScopedAssignment, assertWorkOwner } from "@/lib/work-access";
 import { NextResponse } from "next/server";
@@ -7,7 +8,7 @@ import { hasPermission } from "@/lib/rbac";
 import { handoffUpdateSchema } from "@/lib/validators";
 import { handleApiError } from "@/lib/api-helpers";
 
-export async function PATCH(
+async function PATCHHandler(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -103,3 +104,5 @@ export async function PATCH(
     return handleApiError(error);
   }
 }
+
+export const PATCH = withRealtime("handoffs", PATCHHandler);

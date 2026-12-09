@@ -13,7 +13,8 @@
     "worker:sheets": "tsx scripts/google-sheets-worker.ts",
     "predev": "npm run db:update:sales-flow && prisma generate",
     "prebuild": "prisma generate",
-    "db:update:sales-flow": "node --import tsx scripts/prepare-sales-flow.ts"
+    "db:update:sales-flow": "node --import tsx scripts/prepare-sales-flow.ts",
+    "realtime": "tsx scripts/realtime-server.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
@@ -32,7 +33,8 @@
     "tailwind-merge": "^3.7.1",
     "web-push": "^4.0.0",
     "xlsx": "^0.18.5",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "socket.io": "^4.8.1"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",

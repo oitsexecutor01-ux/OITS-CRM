@@ -1,4 +1,6 @@
 "use client";
+
+import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Save, Layers } from "lucide-react";
@@ -26,6 +28,8 @@ export default function ServicesPage() {
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to load catalogue"); }
     finally { setLoading(false); }
   }, []);
+  useLiveRefresh(["services"], () => load());
+
   useEffect(() => { if (allowed) void Promise.resolve().then(load); }, [allowed, load]);
   useEffect(() => {
     if (!dirty) return;

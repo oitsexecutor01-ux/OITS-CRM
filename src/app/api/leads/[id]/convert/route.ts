@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { moveWorkflowWork } from "@/lib/workflow-work";
 import { saveProfileContact, primaryProfileContact } from "@/lib/profile-contact";
 import { crmReadScopes } from "@/lib/org-access";
@@ -10,7 +11,7 @@ import { convertLeadSchema, normalizeCompanyName } from "@/lib/validators";
 import { savedSalesProfile } from "@/lib/sales-flow";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 
-export async function POST(
+async function POSTHandler(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -160,3 +161,5 @@ export async function POST(
     return handleApiError(error);
   }
 }
+
+export const POST = withRealtime("leads", POSTHandler);

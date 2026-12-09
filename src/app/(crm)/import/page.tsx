@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/components/RealtimeProvider";
+
 import { PageHelp } from "@/components/PageHelp";
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch, searchIndexedRows } from "@/lib/search";
@@ -95,6 +97,8 @@ export default function ImportPage() {
       setHistory(json.batches || []);
     }
   }, []);
+  useLiveRefresh(["imports", "data", "companies"], () => loadHistory());
+
 
   useEffect(() => {
     void Promise.resolve().then(() => loadHistory());

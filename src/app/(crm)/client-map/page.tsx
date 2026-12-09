@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/components/RealtimeProvider";
+
 import { hasPermission } from "@/lib/rbac";
 import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useState } from "react";
@@ -51,6 +53,8 @@ export default function ClientMapPage() {
       if (!signal?.aborted) setError(error instanceof Error ? error.message : "Unable to load locations.");
     } finally { if (!signal?.aborted) setLoading(false); }
   }, []);
+  useLiveRefresh(["data", "leads", "enquiries", "clients", "companies", "team"], signal => load(signal, true));
+
   useEffect(() => {
     if (!canReadMap) return;
     const controller = new AbortController();

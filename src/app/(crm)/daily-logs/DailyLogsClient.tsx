@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/components/RealtimeProvider";
+
 import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, Plus, Pencil, Search } from "lucide-react";
@@ -61,9 +63,9 @@ export default function DailyLogsPage() {
   const sequence = useRef(0);
   const submitting = useRef(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (background = false) => {
     const requestId = ++sequence.current;
-    setLoading(true);
+    if (!background) setLoading(true);
     try {
       const params = new URLSearchParams({ month, page: String(page) });
       if (date) params.set("date", date);
@@ -78,6 +80,8 @@ export default function DailyLogsPage() {
       if (requestId === sequence.current) { setResults(null); setError(err instanceof Error ? err.message : "Unable to load daily logs."); }
     } finally { if (requestId === sequence.current) setLoading(false); }
   }, [month, date, member, status, search, page]);
+  useLiveRefresh(["daily-logs", "team"], () => load(true));
+
 
   useEffect(() => {
     let active = true;

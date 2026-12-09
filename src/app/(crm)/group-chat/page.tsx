@@ -1,20 +1,28 @@
 "use client";
 
+import { useLiveRefresh, useRealtimeConnected } from "@/components/RealtimeProvider";
+
 import { chatMessagePreview } from "@/lib/follow-up-chat-event";
 import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { ArrowLeft, MessageCircle, MessagesSquare, Search, Users, X } from "lucide-react";
 import { useAuth } from "@/components/AppShell";
+import { ChatCallButtons } from "@/components/ChatCalls";
 import { ChatThread } from "@/components/ChatThread";
 import { isChatFounder } from "@/lib/chat-access";
 import { ORG_LABELS } from "@/lib/organization";
 import type { ChatDirectory } from "@/lib/chat-types";
 
 export default function GroupChatPage() {
+  const params = useSearchParams();
+  const requestedChannel = params.get("channel") || "";
   const { user } = useAuth();
+  const realtime = useRealtimeConnected();
   const [directory, setDirectory] = useState<ChatDirectory | null>(null);
   const [tab, setTab] = useState<"groups" | "personal">("groups");
-  const [channel, setChannel] = useState("");
+  const [selection, setChannel] = useState(() => ({ requested: requestedChannel, value: requestedChannel }));
+  const channel = selection.requested === requestedChannel ? selection.value : requestedChannel;
   const [search, setSearch] = useState("");
   const [showMembers, setShowMembers] = useState(false);
   const [error, setError] = useState("");
@@ -26,14 +34,16 @@ export default function GroupChatPage() {
       if (!signal?.aborted) { setDirectory(data); setError(""); }
     } catch (error) { if (!signal?.aborted) setError(error instanceof Error ? error.message : "Unable to load chats."); }
   }, []);
+  useLiveRefresh(["chat", "team"], signal => load(signal));
+
   useEffect(() => {
     const controller = new AbortController();
     void Promise.resolve().then(() => load(controller.signal));
-    const interval = setInterval(() => { if (!document.hidden) void load(controller.signal); }, 10000);
+    const interval = setInterval(() => { if (!document.hidden && !realtime) void load(controller.signal); }, 10000);
     const refresh = () => { if (!document.hidden) void load(controller.signal); };
     document.addEventListener("visibilitychange", refresh);
     return () => { controller.abort(); clearInterval(interval); document.removeEventListener("visibilitychange", refresh); };
-  }, [load]);
+  }, [load, realtime]);
 
   const group = directory?.groups.find(group => group.id === channel);
   const person = directory?.contacts.find(contact => contact.channel === channel);
@@ -47,7 +57,7 @@ export default function GroupChatPage() {
       .map(level => ({ label: `Level ${level}`, members: group.members.filter(member => !isChatFounder(member) && member.level === level) })),
   ].filter(section => section.members.length) : [];
 
-  function open(channel: string) { setChannel(channel); setShowMembers(false); }
+  function open(channel: string) { setChannel({ requested: requestedChannel, value: channel }); setShowMembers(false); }
 
   return <div className="space-y-4">
     <div><h1 className="text-2xl font-bold text-slate-900">Group Chat<PageHelp page="group-chat" /></h1><p className="mt-1 text-sm text-slate-500">Your department conversations and personal messages.</p></div>
@@ -77,7 +87,8 @@ export default function GroupChatPage() {
       <section aria-label="Conversation" className={`${channel ? "flex" : "hidden md:flex"} relative min-w-0 flex-1 flex-col`}>
         {selected && user ? <>
           <header className="flex min-h-20 items-center justify-between gap-2 border-b border-slate-200 px-3 py-4 sm:px-5">
-            <div className="flex min-w-0 items-center gap-2"><button type="button" aria-label="Back to chats" onClick={() => setChannel("")} className="rounded-lg p-2 text-slate-600 md:hidden"><ArrowLeft className="h-5 w-5" /></button><div className="min-w-0"><h2 className="truncate font-semibold text-slate-900">{selected.name}</h2><p className="text-xs text-slate-500">{group ? `${group.members.length} members · Department group` : "Personal message · Only you and this member"}</p></div></div>
+            <div className="flex min-w-0 items-center gap-2"><button type="button" aria-label="Back to chats" onClick={() => open("")} className="rounded-lg p-2 text-slate-600 md:hidden"><ArrowLeft className="h-5 w-5" /></button><div className="min-w-0"><h2 className="truncate font-semibold text-slate-900">{selected.name}</h2><p className="text-xs text-slate-500">{group ? `${group.members.length} members · Department group` : "Personal message · Only you and this member"}</p></div></div>
+            <ChatCallButtons channel={channel} />
             {group && <button type="button" onClick={() => setShowMembers(value => !value)} aria-expanded={showMembers} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-semibold text-slate-600"><Users className="h-4 w-4" />Members</button>}
           </header>
           <ChatThread key={channel} channel={channel} userId={user.id} onSent={() => void load()} />

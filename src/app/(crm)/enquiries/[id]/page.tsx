@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/components/RealtimeProvider";
+
 import { RecordDataStatus } from "@/components/RecordDataStatus";
 import { PageHelp } from "@/components/PageHelp";
 import type { EnquiryStage } from "@prisma/client";
@@ -93,13 +95,14 @@ export default function EnquiryDetailPage() {
   const [converting, setConverting] = useState(false);
   const [convertError, setConvertError] = useState<string | null>(null);
 
-  const loadEnquiry = useCallback(async () => {
+  const loadEnquiry = useCallback(async (background = false) => {
     try {
       const res = await fetch(`/api/enquiries/${params.id}`);
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Enquiry not found.");
       const e: EnquiryDetail = json.enquiry;
       setEnquiry(e);
+      if (!background) {
       setStage(e.stage);
       setQuotedAmount(e.quotedAmount !== null && e.quotedAmount !== undefined ? String(e.quotedAmount) : "");
       setExpectedDecisionDate(
@@ -107,12 +110,15 @@ export default function EnquiryDetailPage() {
       );
       setNotes(e.notes || "");
       setLostReason(e.lostReason || "");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load enquiry.");
     } finally {
       setLoading(false);
     }
   }, [params.id]);
+  useLiveRefresh(["enquiries", "quotations", "activities", "follow-ups", "team"], () => loadEnquiry(true));
+
 
   useEffect(() => {
     void Promise.resolve().then(() => loadEnquiry());

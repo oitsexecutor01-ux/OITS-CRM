@@ -11,7 +11,7 @@ import { Modal } from "@/components/Modal";
 import { LocationFields, emptyLocation, locationDraft } from "@/components/ClientLocation";
 import { locationSchema, type LocationCompany } from "@/lib/location";
 
-export function ClientProfileForm({ destination = "clients", onSaved }: { destination?: "clients" | "data"; onSaved?: () => void }) {
+export function ClientProfileForm({ destination = "clients", campaignId, onSaved }: { destination?: "clients" | "data"; campaignId?: string; onSaved?: () => void }) {
   const router = useRouter();
   const [companies, setCompanies] = useState<(LocationCompany & { id: string; name: string; client?: { id: string } | null })[]>([]);
   const [step, setStep] = useState(1);
@@ -89,6 +89,7 @@ export function ClientProfileForm({ destination = "clients", onSaved }: { destin
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          ...(destination === "data" && campaignId ? { campaignId } : {}),
           location: validated.data,
           website: website || null,
           ...people,
@@ -107,7 +108,7 @@ export function ClientProfileForm({ destination = "clients", onSaved }: { destin
       });
       const json = await res.json();
       if (!res.ok) {
-        setFormError(json.error || "Failed to create client.");
+        setFormError(json.error || (destination === "data" ? "Failed to save Data." : "Failed to create client."));
         return;
       }
       setModalOpen(false);
@@ -143,7 +144,7 @@ export function ClientProfileForm({ destination = "clients", onSaved }: { destin
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={destination === "data" ? "Add Data Profile" : "Add Client Profile"}
+        title={destination === "data" ? (campaignId ? "Add Data to Campaign" : "Add Data Profile") : "Add Client Profile"}
         subtitle="Step 1: Client details · Step 2: Full location"
       >
         <form onSubmit={handleCreate} className="space-y-4">

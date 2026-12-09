@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { crmReadScopes } from "@/lib/org-access";
 import { assertWorkOwner, assertScopedAssignment } from "@/lib/work-access";
 import { NextResponse } from "next/server";
@@ -44,7 +45,7 @@ export async function GET(
   }
 }
 
-export async function PATCH(
+async function PATCHHandler(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -104,7 +105,7 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
+async function DELETEHandler(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -119,3 +120,6 @@ export async function DELETE(
     return handleApiError(error);
   }
 }
+
+export const PATCH = withRealtime("leads", PATCHHandler);
+export const DELETE = withRealtime("leads", DELETEHandler);

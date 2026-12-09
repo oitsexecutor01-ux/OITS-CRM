@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
@@ -11,7 +12,7 @@ import { primaryProfileContact, saveProfileContacts, profileContacts } from "@/l
 
 type Context = { params: Promise<{ id: string }> };
 
-export async function PATCH(request: Request, { params }: Context) {
+async function PATCHHandler(request: Request, { params }: Context) {
   const { user, errorResponse } = await requireAuth("leads:write");
   if (errorResponse) return errorResponse;
   try {
@@ -61,7 +62,7 @@ export async function PATCH(request: Request, { params }: Context) {
   } catch (error) { return handleApiError(error); }
 }
 
-export async function DELETE(request: Request, { params }: Context) {
+async function DELETEHandler(request: Request, { params }: Context) {
   const { user, errorResponse } = await requireAuth("leads:write");
   if (errorResponse) return errorResponse;
   try {
@@ -73,3 +74,6 @@ export async function DELETE(request: Request, { params }: Context) {
     return NextResponse.json({ deleted: true });
   } catch (error) { return handleApiError(error); }
 }
+
+export const PATCH = withRealtime("data", PATCHHandler);
+export const DELETE = withRealtime("data", DELETEHandler);

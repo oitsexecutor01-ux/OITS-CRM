@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/components/RealtimeProvider";
+
 import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useState } from "react";
 import { LockKeyhole, Save, UserRound } from "lucide-react";
@@ -39,8 +41,8 @@ export default function ProfilePage() {
   const [passwordNotice, setPasswordNotice] = useState("");
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
 
-  const load = useCallback(async (signal?: AbortSignal) => {
-    setLoading(true);
+  const load = useCallback(async (signal?: AbortSignal, background = false) => {
+    if (!background) setLoading(true);
     setError("");
     try {
       const response = await fetch("/api/profile", { cache: "no-store", signal });
@@ -48,7 +50,7 @@ export default function ProfilePage() {
       if (!response.ok) throw new Error(data.error || "Unable to load your profile.");
       if (signal?.aborted) return;
       setProfile(data.profile);
-      setName(data.profile.name);
+      if (!background) setName(data.profile.name);
       setTeamMembers(data.teamMembers);
     } catch (err) {
       if (!signal?.aborted) setError(err instanceof Error ? err.message : "Unable to load your profile.");
@@ -56,6 +58,7 @@ export default function ProfilePage() {
       if (!signal?.aborted) setLoading(false);
     }
   }, []);
+  useLiveRefresh(["team"], signal => load(signal, true));
 
   useEffect(() => {
     const controller = new AbortController();

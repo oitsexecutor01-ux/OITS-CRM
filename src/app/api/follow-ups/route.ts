@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { followUpDetailsData } from "@/lib/follow-up-details-server";
 import { canManageScheduledWork } from "@/lib/workflow-work";
 import { followUpReassignmentMembers } from "@/lib/follow-up-assignment";
@@ -85,7 +86,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   const { user, errorResponse } = await requireAuth("followups:write");
   if (errorResponse) return errorResponse;
 
@@ -148,3 +149,5 @@ export async function POST(request: Request) {
     return handleApiError(error);
   }
 }
+
+export const POST = withRealtime("follow-ups", POSTHandler);

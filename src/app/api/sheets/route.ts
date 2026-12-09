@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAuth } from "@/lib/auth";
@@ -40,7 +41,7 @@ const saveSchema = z.object({
   spreadsheet: z.string().min(1).max(500), enabled: z.boolean().default(true), ownerId: z.string().min(1).optional(),
 }).strict();
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
   if (!user.orgRole && user.role !== "FOUNDER_ADMIN") return NextResponse.json({ error: "Ask your GM to set up your team account." }, { status: 403 });
@@ -78,3 +79,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ connection }, { status: 201 });
   } catch (error) { return handleApiError(error); }
 }
+
+export const POST = withRealtime("sheets", POSTHandler);

@@ -1,4 +1,5 @@
 import { configureWebPush, sendDevicePush } from "./web-push";
+import { notifyRealtimeOwners } from "./realtime/publish";
 import { prisma } from "./prisma";
 
 let workerTimer: NodeJS.Timeout | null = null;
@@ -74,6 +75,7 @@ export async function processDueReminders(): Promise<number> {
       });
       if (retry) continue;
       processedCount += 1;
+      await notifyRealtimeOwners("reminders", [reminder.userId]).catch(() => {});
 
       if (webhookUrl) {
         await fetch(webhookUrl, {

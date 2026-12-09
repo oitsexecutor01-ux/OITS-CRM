@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAuth } from "@/lib/auth";
@@ -45,6 +46,10 @@ async function handle(request: Request, context: Context, mode: "START" | "RESUL
     return NextResponse.json({ activity, sheet }, { status: mode === "START" ? 201 : 200 });
   } catch (error) { return handleApiError(error); }
 }
-export async function POST(request: Request, context: Context) { return handle(request, context, "START"); }
-export async function PATCH(request: Request, context: Context) { return handle(request, context, "RESULT"); }
-export async function PUT(request: Request, context: Context) { return handle(request, context, "RETRY"); }
+async function POSTHandler(request: Request, context: Context) { return handle(request, context, "START"); }
+async function PATCHHandler(request: Request, context: Context) { return handle(request, context, "RESULT"); }
+async function PUTHandler(request: Request, context: Context) { return handle(request, context, "RETRY"); }
+
+export const POST = withRealtime("contacts", POSTHandler);
+export const PATCH = withRealtime("contacts", PATCHHandler);
+export const PUT = withRealtime("contacts", PUTHandler);

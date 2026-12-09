@@ -1,3 +1,4 @@
+import { parseCall, callLabel } from "./chat-call";
 import { z } from "zod";
 
 export const FOLLOW_UP_SYSTEM_PREFIX = "system-followup-reassignment:";
@@ -17,6 +18,8 @@ export function followUpChatEvent(message: { id: string; senderId: string | null
 }
 
 export function chatMessagePreview(message: { id: string; senderId: string | null; senderName: string; body: string }, userId?: string) {
+  const call = parseCall(message);
+  if (call) return callLabel(call);
   const event = followUpChatEvent(message);
   return event ? `Follow-up reassigned · ${event.company} · ${event.from} → ${event.to}`
     : `${message.senderId === userId ? "You" : message.senderName}: ${message.body}`;

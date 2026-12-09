@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/components/RealtimeProvider";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { TASK_STATUSES, TASK_PRIORITIES } from "@/lib/staff-tasks";
 import type { OrgRole, UserRole } from "@prisma/client";
@@ -24,6 +26,7 @@ function time(value: string) { return new Intl.DateTimeFormat("en-IN", { timeZon
 
 export function StaffTaskDetail({ id, onUpdated, onClose }: { id: string; onUpdated: () => void; onClose: () => void }) {
   const [data, setData] = useState<Detail | null>(null);
+  const [formVersion, setFormVersion] = useState<number | null>(null);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -37,17 +40,18 @@ export function StaffTaskDetail({ id, onUpdated, onClose }: { id: string; onUpda
   const [saving, setSaving] = useState(false);
   const sequence = useRef(0);
   const submitting = useRef(false);
-  const load = useCallback(async () => {
+  const load = useCallback(async (background = false) => {
     const requestId = ++sequence.current;
-    setLoading(true);
+    if (!background) setLoading(true);
     try {
       const response = await fetch(`/api/tasks/${id}?page=${page}`, { cache: "no-store" });
       const json = await response.json();
       if (!response.ok) throw new Error(json.error || "Unable to load task.");
-      if (requestId === sequence.current) { setData(json); setStatus(json.task.status); setError(""); }
+      if (requestId === sequence.current) { setData(json); if (!background) { setStatus(json.task.status); setFormVersion(json.task.version); } setError(""); }
     } catch (err) { if (requestId === sequence.current) { setData(null); setError(err instanceof Error ? err.message : "Unable to load task."); } }
     finally { if (requestId === sequence.current) setLoading(false); }
   }, [id, page]);
+  useLiveRefresh(["tasks", "team"], () => load(true), !saving);
   useEffect(() => {
     let active = true;
     void Promise.resolve().then(() => { if (active) return load(); });
@@ -58,7 +62,7 @@ export function StaffTaskDetail({ id, onUpdated, onClose }: { id: string; onUpda
     if (!data?.canUpdate || submitting.current) return;
     submitting.current = true; setSaving(true); setFormError(""); setNotice("");
     try {
-      const response = await fetch(`/api/tasks/${id}/updates`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: data.task.version, status, details, minutes, blockers, nextPlan }) });
+      const response = await fetch(`/api/tasks/${id}/updates`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: formVersion ?? data.task.version, status, details, minutes, blockers, nextPlan }) });
       const json = await response.json();
       if (!response.ok) throw new Error(json.error || "Unable to save update.");
       setDetails(""); setMinutes(0); setBlockers(""); setNextPlan(""); setNotice("Work update saved.");

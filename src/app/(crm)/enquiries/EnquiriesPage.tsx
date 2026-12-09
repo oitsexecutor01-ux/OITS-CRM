@@ -1,4 +1,6 @@
 "use client";
+
+import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { RecordLocations } from "@/components/RecordLocations";
 import type { LocationCompany } from "@/lib/location";
 import { RecordDataStatus } from "@/components/RecordDataStatus";
@@ -117,6 +119,8 @@ export default function EnquiriesPage() {
       if (sequence === searchSequence.current) setLoading(false);
     }
   }, [search, stageFilter, ownerFilter]);
+  useLiveRefresh(["enquiries", "leads", "clients", "companies", "contacts", "team"], () => loadEnquiries());
+
 
   useEffect(() => {
     let active = true;

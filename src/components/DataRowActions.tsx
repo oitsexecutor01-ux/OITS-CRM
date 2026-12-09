@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { MessageSquare, Mail } from "lucide-react";
 import { DataRecordCall, type DataLastCall } from "./DataRecordCall";
 import { DataRecordActions } from "./DataRecordActions";
+import { DataShareToChat } from "./DataShareToChat";
 import { WorkflowActions } from "./WorkflowActions";
 import { normalizePhone } from "@/lib/validators";
 import type { ExportDataRow } from "@/lib/data-export";
@@ -69,6 +70,7 @@ export function DataRowActions({ record, contact, onChanged, onMoveToCampaign, c
           {(!record.leadId || record.lead) && <WorkflowActions campaignId={campaignId} step={record.lead ? "LEADS" : "DATA"} recordId={record.lead?.id || record.id} />}
         </div>
         {record.canManage && <div className="grid grid-cols-2 gap-1.5 [&>button]:justify-center [&>p]:col-span-2"><DataRecordActions record={record} onChanged={onChanged} /></div>}
+        <DataShareToChat id={record.id} name={record.company.name} />
         </div>
         {!canCall && !canWhatsApp && <p className="mt-2 text-xs text-slate-400">No contact number saved.</p>}
     {error && <p role="alert" className="mt-2 text-xs text-rose-700">{error}</p>}

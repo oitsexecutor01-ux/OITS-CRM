@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { assertLinkedWork } from "@/lib/work-access";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -6,7 +7,7 @@ import { importCommitSchema, normalizeCompanyName } from "@/lib/validators";
 import { handleApiError } from "@/lib/api-helpers";
 import { validateCompanyLinks } from "@/lib/record-links";
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   const { user, errorResponse } = await requireAuth("imports:write");
   if (errorResponse) return errorResponse;
 
@@ -194,3 +195,5 @@ export async function POST(request: Request) {
     return handleApiError(error);
   }
 }
+
+export const POST = withRealtime("imports", POSTHandler);

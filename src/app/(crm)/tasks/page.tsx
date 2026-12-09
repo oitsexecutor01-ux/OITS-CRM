@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/components/RealtimeProvider";
+
 import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ClipboardList, Search } from "lucide-react";
@@ -43,9 +45,9 @@ export default function TasksPage() {
   const [formError, setFormError] = useState("");
   const sequence = useRef(0);
   const inFlight = useRef(false);
-  const load = useCallback(async () => {
+  const load = useCallback(async (background = false) => {
     const current = ++sequence.current;
-    setLoading(true);
+    if (!background) setLoading(true);
     try {
       const params = new URLSearchParams({ page: String(page) });
       if (status) params.set("status", status);
@@ -59,6 +61,8 @@ export default function TasksPage() {
     } catch (err) { if (current === sequence.current) { setResults(null); setError(err instanceof Error ? err.message : "Unable to load tasks."); } }
     finally { if (current === sequence.current) setLoading(false); }
   }, [page, status, member, search, view]);
+  useLiveRefresh(["tasks", "team"], () => load(true));
+
   useEffect(() => {
     let active = true;
     void Promise.resolve().then(() => { if (active && user) return load(); });

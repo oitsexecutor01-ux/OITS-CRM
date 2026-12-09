@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { followUpDetailsSchema, validateFollowUpPurpose } from "@/lib/follow-up-details";
 import { followUpDetailsData } from "@/lib/follow-up-details-server";
 import { NextResponse } from "next/server";
@@ -23,7 +24,7 @@ const schema = z.object({
   assignedToId: z.string().min(1), contactId: z.string().optional().nullable(),
   reminderMinutesBefore: z.coerce.number().int().min(0).max(10080).default(5),
 }).superRefine(validateFollowUpPurpose);
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
   try {
@@ -72,3 +73,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ record }, { status: 201 });
   } catch (error) { return handleApiError(error); }
 }
+
+export const POST = withRealtime("follow-ups", POSTHandler);

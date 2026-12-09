@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/components/RealtimeProvider";
+
 import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -99,6 +101,8 @@ export default function HandoffsPage() {
       if (sequence === searchSequence.current) setLoading(false);
     }
   }, [search, statusFilter]);
+  useLiveRefresh(["handoffs", "clients", "team"], () => loadHandoffs());
+
 
   useEffect(() => {
     let active = true;

@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { notifyFollowUpReassignment } from "@/lib/follow-up-chat-server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -15,7 +16,7 @@ const schema = z.object({
   action: z.enum(["REASSIGN", "COMPLETE", "CANCEL", "RESCHEDULE"]), version: z.string().datetime(),
   assignedToId: z.string().min(1).optional(), startsAt: z.string().optional(), endsAt: z.string().optional(),
 });
-export async function PATCH(request: Request, context: { params: Promise<{ kind: string; id: string }> }) {
+async function PATCHHandler(request: Request, context: { params: Promise<{ kind: string; id: string }> }) {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
   try {
@@ -75,3 +76,5 @@ export async function PATCH(request: Request, context: { params: Promise<{ kind:
     return NextResponse.json({ success: true });
   } catch (error) { return handleApiError(error); }
 }
+
+export const PATCH = withRealtime("follow-ups", PATCHHandler);

@@ -255,6 +255,22 @@ test("Data → Lead → Enquiry → Repeat → Lead → Won → Client preserves
   response = await call(createData, "data", { ...multi, companyName: "Invalid Index Company", primaryContactIndex: 20 });
   assert.equal(response.status, 400);
   assert.equal(companies.length, beforeInvalid, "Invalid primary selection is rejected before database writes");
+
+  const campaign = { id: "single-data-campaign", ownerId: actor.id };
+  stub(prisma.campaign, "findFirst", async ({ where }: Row) => matches(campaign, where) ? campaign : null);
+  const beforeCampaignAdd = records.length;
+  response = await call(createData, "data", { ...multi, companyName: "Campaign Single Entry", campaignId: campaign.id });
+  assert.equal(response.status, 201, JSON.stringify(await response.json()));
+  assert.equal(records.length, beforeCampaignAdd + 1);
+  assert.deepEqual(records.at(-1)!.campaigns, { create: { campaignId: campaign.id } }, "Campaign membership is a nested write in the Data creation transaction");
+  assert.equal(records.at(-1)!.payload.campaignId, undefined, "Campaign routing is not stored in the reusable Data profile");
+  const beforeDenied = { companies: companies.length, records: records.length, contacts: contacts.length };
+  actor = users[2];
+  response = await call(createData, "data", { ...multi, companyName: "Denied Campaign Entry", campaignId: campaign.id });
+  assert.equal(response.status, 404, "Peers cannot add Data to an inaccessible campaign");
+  assert.deepEqual({ companies: companies.length, records: records.length, contacts: contacts.length }, beforeDenied, "Campaign access is checked before any writes");
+  response = await call(createData, "data", { ...multi, campaignId: "" });
+  assert.equal(response.status, 400, "An invalid campaign cannot silently save unlinked Data");
 });
 
 test("visible pipeline order and legacy lead mappings retain old records", () => {

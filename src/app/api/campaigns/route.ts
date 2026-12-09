@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { crmReadScopes } from "@/lib/org-access";
@@ -19,7 +20,7 @@ export async function GET() {
   } catch (error) { return handleApiError(error); }
 }
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   const { user, errorResponse } = await requireAuth("leads:write");
   if (errorResponse) return errorResponse;
   try {
@@ -27,3 +28,5 @@ export async function POST(request: Request) {
     return NextResponse.json(await createCampaign(user, input), { status: 201 });
   } catch (error) { return handleApiError(error); }
 }
+
+export const POST = withRealtime("campaigns", POSTHandler);

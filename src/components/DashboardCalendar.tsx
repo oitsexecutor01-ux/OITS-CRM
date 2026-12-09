@@ -1,4 +1,6 @@
 "use client";
+
+import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { RecordDataStatus } from "./RecordDataStatus";
 import { followUpTypeLabel, followUpPurposeLabel } from "@/lib/follow-up-details";
 
@@ -31,6 +33,7 @@ export function DashboardCalendar({ step, campaignId }: { step?: WorkflowStep; c
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
+  useLiveRefresh(["tasks", "follow-ups", "reminders", "team"], () => setRefresh(value => value + 1));
   const [filters, setFilters] = useState({ followUp: true, task: !scoped });
   const [selected, setSelected] = useState<CalendarEvent | null>(null);
   useEffect(() => {

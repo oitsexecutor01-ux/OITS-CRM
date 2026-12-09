@@ -1,4 +1,6 @@
 "use client";
+
+import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { PageHelp } from "@/components/PageHelp";
 import { BulkDataImportLink } from "@/components/BulkDataImportLink";
 
@@ -67,6 +69,8 @@ export default function SheetCategoriesPage() {
     }
 
   }, []);
+  useLiveRefresh(["sheets", "team"], () => loadStatus());
+
   const connections = status?.connections.filter(connection => scope === "mine" ? connection.ownerId === user?.id || (connection.ownerId === null && user?.role === "FOUNDER_ADMIN") : !!connection.ownerId && connection.ownerId !== user?.id) || [];
   const visibleConnections = connections.filter(connection => matchesSearch(directorySearch, connection.title, connection.owner?.name, connection.categories.map(category => category.name)));
   const availableCategories = connections.flatMap(connection => connection.categories);

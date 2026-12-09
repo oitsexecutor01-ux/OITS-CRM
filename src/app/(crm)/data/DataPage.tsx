@@ -1,4 +1,6 @@
 "use client";
+
+import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { RecordLocations } from "@/components/RecordLocations";
 import type { LocationCompany } from "@/lib/location";
 import { PageHelp } from "@/components/PageHelp";
@@ -58,9 +60,9 @@ function DataPageContent() {
   const [rowsPerPage, setRowsPerPage] = useState(25);
   const [pagination, setPagination] = useState({ page: 1, filterKey: "" });
   const [contactChoices, setContactChoices] = useState<Record<string, number>>({});
-  const load = useCallback(async (signal?: AbortSignal) => {
+  const load = useCallback(async (signal?: AbortSignal, background = false) => {
     if (signal?.aborted) return;
-    setLoading(true); setRecords([]);
+    if (!background) { setLoading(true); setRecords([]); }
     try {
       const res = await fetch(`/api/data?${new URLSearchParams({ search, ...(folderId ? { folderId } : {}) })}`, { signal });
       const json = await res.json();
@@ -70,6 +72,8 @@ function DataPageContent() {
       if (!signal?.aborted) setError(error instanceof Error ? error.message : "Unable to load data.");
     } finally { if (!signal?.aborted) setLoading(false); }
   }, [search, folderId]);
+  useLiveRefresh(["data", "leads", "campaigns", "imports", "sheets", "team"], signal => load(signal, true));
+
   useEffect(() => { const controller = new AbortController(); void Promise.resolve().then(() => load(controller.signal)); return () => controller.abort(); }, [load]);
   async function deleteAll() {
     if (deleting || !window.confirm("Delete ALL Data records available to your account, across every folder? Search and folder filters do not limit this action.\n\nFolders, existing companies, contacts and promoted leads will be kept. This cannot be undone.")) return;

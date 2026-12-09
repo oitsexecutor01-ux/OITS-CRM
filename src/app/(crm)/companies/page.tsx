@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/components/RealtimeProvider";
+
 import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -89,6 +91,8 @@ export default function CompaniesPage() {
       if (sequence === searchSequence.current) setLoading(false);
     }
   }, [search, sourceFilter, staffFilter, clientFilter]);
+  useLiveRefresh(["companies", "contacts", "data", "leads", "clients", "imports", "sheets", "team"], () => loadCompanies());
+
 
   useEffect(() => {
     let active = true;

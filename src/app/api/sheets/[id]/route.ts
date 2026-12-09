@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -51,10 +52,13 @@ async function changeConnection(request: Request, context: Context, remove: bool
   } catch (error) { return handleApiError(error); }
 }
 
-export async function PATCH(request: Request, context: Context) {
+async function PATCHHandler(request: Request, context: Context) {
   return changeConnection(request, context, false);
 }
 
-export async function DELETE(request: Request, context: Context) {
+async function DELETEHandler(request: Request, context: Context) {
   return changeConnection(request, context, true);
 }
+
+export const PATCH = withRealtime("sheets", PATCHHandler);
+export const DELETE = withRealtime("sheets", DELETEHandler);

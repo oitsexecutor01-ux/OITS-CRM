@@ -1,4 +1,6 @@
 "use client";
+
+import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { RecordLocations } from "@/components/RecordLocations";
 import { hasCoordinates, locationSchema, type LocationCompany } from "@/lib/location";
 import { RecordDataStatus } from "@/components/RecordDataStatus";
@@ -134,6 +136,8 @@ export default function LeadsPage() {
     }
     return json.leads;
   }, [search, statusFilter, sourceFilter]);
+  useLiveRefresh(["leads", "data", "enquiries", "companies", "contacts", "imports", "sheets", "team"], async signal => { const rows = await loadLeads(); if (!signal.aborted) setLeads(rows); });
+
 
   useEffect(() => {
     let active = true;

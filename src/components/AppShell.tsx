@@ -1,5 +1,8 @@
 "use client";
 
+import { RealtimeProvider, useLiveRefresh } from "@/components/RealtimeProvider";
+import { ChatCallProvider } from "./ChatCalls";
+import { LiveNotifications } from "@/components/LiveNotifications";
 import { detachDevicePush, SyncDevicePush } from "@/components/PushNotifications";
 
 import { hasPermission } from "@/lib/rbac";
@@ -140,6 +143,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => { active = false; };
   }, [refreshUser]);
 
+  useLiveRefresh(["team"], () => refreshUser());
+
   const handleLogout = async () => {
     try { await detachDevicePush(); } catch {
       window.alert("Unable to disconnect device notifications. Please check your connection and try signing out again.");
@@ -245,6 +250,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider value={{ user, loading, refreshUser }}>
+      <RealtimeProvider key={user?.id || "anonymous"} userId={user?.id}>
+      <ChatCallProvider>
       <div className="relative isolate flex min-h-screen w-full overflow-x-clip bg-slate-50">
         <ParallaxBackground />
         {/* Desktop Sidebar */}
@@ -295,6 +302,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Settings className="h-5 w-5" aria-hidden="true" />
               </Link>
             </div>
+            <LiveNotifications />
           </header>
 
           <MainQuickFlowPipeline />
@@ -315,6 +323,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <MobileBottomNav items={navItems} />
         </div>
       </div>
+      </ChatCallProvider>
+      </RealtimeProvider>
     </AuthContext.Provider>
   );
 }

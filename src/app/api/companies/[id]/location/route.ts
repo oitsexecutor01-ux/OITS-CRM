@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
@@ -5,7 +6,7 @@ import { locationSchema } from "@/lib/location";
 import { assertLinkedWork } from "@/lib/work-access";
 import { handleApiError } from "@/lib/api-helpers";
 
-export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
+async function PATCHHandler(request: Request, context: { params: Promise<{ id: string }> }) {
   const { user, errorResponse } = await requireAuth("companies:write");
   if (errorResponse) return errorResponse;
   try {
@@ -18,3 +19,5 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     return NextResponse.json({ company });
   } catch (error) { return handleApiError(error); }
 }
+
+export const PATCH = withRealtime("companies", PATCHHandler);

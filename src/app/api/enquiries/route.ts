@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { ensureRepeatLead } from "@/lib/sales-flow";
 import { crmReadScopes } from "@/lib/org-access";
 import { assertScopedAssignment } from "@/lib/work-access";
@@ -63,7 +64,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   const { user, errorResponse } = await requireAuth("enquiries:write");
   if (errorResponse) return errorResponse;
 
@@ -123,3 +124,5 @@ export async function POST(request: Request) {
     return handleApiError(error);
   }
 }
+
+export const POST = withRealtime("enquiries", POSTHandler);

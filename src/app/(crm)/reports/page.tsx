@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/components/RealtimeProvider";
+
 import { PageHelp } from "@/components/PageHelp";
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
@@ -86,6 +88,8 @@ export default function ReportsPage() {
       setLoading(false);
     }
   }, [month]);
+  useLiveRefresh(["enquiries", "clients", "leads", "activities", "receipts", "quotations", "follow-ups", "team"], () => loadReport());
+
 
   useEffect(() => {
     void Promise.resolve().then(() => loadReport());

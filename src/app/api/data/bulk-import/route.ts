@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { dataFolders } from "@/lib/data-folders";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -7,7 +8,7 @@ import { hasPermission } from "@/lib/rbac";
 import { analyzeBulkRows, BULK_BATCH_SIZE, bulkRequestSchema } from "@/lib/bulk-data-import";
 import { bulkDuplicateIndex, commitBulkData, bulkImportCampaign, campaignImportFolderId } from "@/lib/bulk-data-import-server";
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   const { user, errorResponse } = await requireAuth("imports:write");
   if (errorResponse) return errorResponse;
   if (!hasPermission(user.role, "leads:write")) return NextResponse.json({ error: "You cannot add Data records." }, { status: 403 });
@@ -28,3 +29,5 @@ export async function POST(request: Request) {
     return NextResponse.json(await commitBulkData(user, input.fileName, input.rows, input.folderId, input.reuseExisting, input.campaignId), { status: 201 });
   } catch (error) { return handleApiError(error); }
 }
+
+export const POST = withRealtime("data", POSTHandler);

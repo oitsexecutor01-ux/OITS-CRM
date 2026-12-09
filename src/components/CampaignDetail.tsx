@@ -1,6 +1,11 @@
 "use client";
 
+import { useLiveRefresh } from "@/components/RealtimeProvider";
+
 import { BulkDataImportLink } from "./BulkDataImportLink";
+import { ClientProfileForm } from "./ClientProfileForm";
+import { useAuth } from "./AppShell";
+import { hasPermission } from "@/lib/rbac";
 import { DataRowActions, type ActionDataRecord } from "./DataRowActions";
 import { DashboardCalendar } from "./DashboardCalendar";
 import { DataRecordStatus, type DataStatus } from "./DataRecordStatus";
@@ -21,12 +26,14 @@ type CampaignData = {
 };
 
 export function CampaignDetail({ id }: { id: string }) {
+  const { user } = useAuth();
   const router = useRouter();
   const [data, setData] = useState<CampaignData | null>(null);
   const [contactChoices, setContactChoices] = useState<Record<string, number>>({});
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  useLiveRefresh(["campaigns", "data", "imports", "companies", "contacts", "team"], () => setRetry(value => value + 1));
   useEffect(() => {
     const controller = new AbortController();
     fetch(`/api/campaigns/${encodeURIComponent(id)}`, { signal: controller.signal }).then(async res => {
@@ -47,7 +54,7 @@ export function CampaignDetail({ id }: { id: string }) {
       <div className="flex flex-wrap items-start justify-between gap-3"><h1 className="break-words text-2xl font-bold text-slate-900">{campaign.name}<PageHelp page="campaign-detail" /></h1><span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">{campaign.status.replaceAll("_", " ")}</span></div>
       <p className="text-sm text-slate-600">{campaign.date.slice(0, 10).split("-").reverse().join("/")} · {campaign.channel.replaceAll("_", " ")} · Created by {campaign.owner.name}</p>
       {campaign.notes && <p className="whitespace-pre-wrap text-sm text-slate-600">{campaign.notes}</p>}
-      <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm font-semibold text-indigo-700">{records.length} campaign Data records</p><div className="flex flex-wrap items-center gap-2"><BulkDataImportLink campaignId={id} /><CampaignActions campaign={campaign} onSaved={() => setRetry(value => value + 1)} onDeleted={() => router.push("/campaigns")} /></div></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm font-semibold text-indigo-700">{records.length} campaign Data records</p><div className="flex flex-wrap items-center gap-2">{user && hasPermission(user.role, "leads:write") && <ClientProfileForm destination="data" campaignId={id} onSaved={() => setRetry(value => value + 1)} />}<BulkDataImportLink campaignId={id} /><CampaignActions campaign={campaign} onSaved={() => setRetry(value => value + 1)} onDeleted={() => router.push("/campaigns")} /></div></div>
     </section>
     <div className="flex flex-wrap items-center gap-3"><input aria-label="Search campaign data" type="search" placeholder="Search within this campaign…" value={search} onChange={event => setSearch(event.target.value)} className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm" /><button type="button" disabled={!filtered.length} onClick={() => downloadDataRecords(filtered, `campaign-${id}.csv`)} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 disabled:opacity-50"><Download className="h-4 w-4" />Download data ({filtered.length})</button></div>
     <p className="text-sm text-slate-500">Showing {filtered.length} of {records.length} records saved to this campaign.</p>

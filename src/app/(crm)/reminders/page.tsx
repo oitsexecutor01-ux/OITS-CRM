@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/components/RealtimeProvider";
+
 import { PushNotifications } from "@/components/PushNotifications";
 import { PageHelp } from "@/components/PageHelp";
 import { SearchBox } from "@/components/SearchBox";
@@ -62,6 +64,8 @@ export default function RemindersPage() {
       setLoading(false);
     }
   }, [statusFilter]);
+  useLiveRefresh(["reminders", "follow-ups", "team"], () => loadReminders());
+
 
   useEffect(() => {
     void Promise.resolve().then(() => loadReminders());

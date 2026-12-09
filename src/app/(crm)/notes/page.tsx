@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/components/RealtimeProvider";
+
 import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LockKeyhole, Pin, PinOff, Plus, Search, StickyNote, Trash2, X } from "lucide-react";
@@ -29,6 +31,8 @@ export default function MyNotesPage() {
     } catch (error) { if (!signal?.aborted) setError(error instanceof Error ? error.message : "Unable to load notes."); }
     finally { if (!signal?.aborted) setLoading(false); }
   }, []);
+  useLiveRefresh(["notes"], signal => load(signal));
+
   useEffect(() => { const controller = new AbortController(); void Promise.resolve().then(() => load(controller.signal)); return () => controller.abort(); }, [load]);
   async function change(note: PersonalNoteRow, remove = false) {
     if (busyIds.includes(note.id)) return;

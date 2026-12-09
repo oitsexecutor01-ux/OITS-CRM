@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/components/RealtimeProvider";
+
 import { PageHelp } from "@/components/PageHelp";
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
@@ -109,6 +111,8 @@ export default function CompanyDetailPage() {
       setLoading(false);
     }
   }, [params.id]);
+  useLiveRefresh(["companies", "contacts", "activities", "follow-ups", "team"], () => loadCompany());
+
 
   useEffect(() => {
     void Promise.resolve().then(() => loadCompany());

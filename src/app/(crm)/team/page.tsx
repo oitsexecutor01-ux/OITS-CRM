@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/components/RealtimeProvider";
+
 import { PageHelp } from "@/components/PageHelp";
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
@@ -53,6 +55,8 @@ export default function TeamPage() {
     setMembers(data.users);
     setLoading(false);
   }, []);
+  useLiveRefresh(["team"], () => load());
+
   useEffect(() => { if (user) void Promise.resolve().then(load).catch(err => setError(err.message)); }, [user, load]);
 
   function start(member?: Member) {

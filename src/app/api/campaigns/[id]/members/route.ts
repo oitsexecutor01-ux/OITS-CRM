@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
@@ -7,7 +8,7 @@ import { campaignMembersSchema } from "@/lib/campaigns";
 import { crmReadScopes } from "@/lib/org-access";
 import { prisma } from "@/lib/prisma";
 
-export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+async function POSTHandler(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, errorResponse } = await requireAuth("leads:write");
   if (errorResponse) return errorResponse;
   try {
@@ -30,3 +31,5 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json(result);
   } catch (error) { return handleApiError(error); }
 }
+
+export const POST = withRealtime("campaigns", POSTHandler);

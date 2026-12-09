@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/components/RealtimeProvider";
+
 import { DashboardLocationMap } from "@/components/DashboardLocationMap";
 import { PageHelp } from "@/components/PageHelp";
 import { canManageServiceCatalog } from "@/lib/service-catalog";
@@ -67,6 +69,8 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [liveRevision, setLiveRevision] = useState(0);
+  useLiveRefresh(["tasks", "daily-logs", "follow-ups", "reminders", "data", "leads", "enquiries", "clients", "companies", "contacts", "campaigns", "activities", "receipts", "team"], () => setLiveRevision(value => value + 1));
   useEffect(() => {
     let active = true;
     fetch("/api/dashboard")
@@ -89,7 +93,7 @@ export default function DashboardPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [liveRevision]);
 
   const dailyOpsCards = data
     ? [

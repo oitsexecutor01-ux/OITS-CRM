@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { deleteData } from "@/lib/delete-data";
 import { dataFolders } from "@/lib/data-folders";
 import { NextResponse } from "next/server";
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
   } catch (error) { return handleApiError(error); }
 }
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   const { user, errorResponse } = await requireAuth("imports:write");
   if (errorResponse) return errorResponse;
   if (!hasPermission(user.role, "leads:write")) return NextResponse.json({ error: "You cannot create Data folders." }, { status: 403 });
@@ -33,7 +34,7 @@ export async function POST(request: Request) {
   } catch (error) { return handleApiError(error); }
 }
 
-export async function DELETE(request: Request) {
+async function DELETEHandler(request: Request) {
   const { user, errorResponse } = await requireAuth("leads:write");
   if (errorResponse) return errorResponse;
   try {
@@ -44,3 +45,6 @@ export async function DELETE(request: Request) {
     return NextResponse.json(await deleteData(user, folderIds));
   } catch (error) { return handleApiError(error); }
 }
+
+export const POST = withRealtime("data", POSTHandler);
+export const DELETE = withRealtime("data", DELETEHandler);

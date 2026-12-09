@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { z } from "zod";
 import { deleteData } from "@/lib/delete-data";
 import { dataFolders } from "@/lib/data-folders";
@@ -11,6 +12,7 @@ import { canManageDataRecord } from "@/lib/work-permissions";
 import { hasPermission } from "@/lib/rbac";
 import { createClientSchema, normalizeCompanyName } from "@/lib/validators";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
+import { campaignModel } from "@/lib/campaign-access";
 
 export async function GET(request: Request) {
   const { user, errorResponse } = await requireAuth("leads:read");
@@ -43,13 +45,18 @@ export async function GET(request: Request) {
   } catch (error) { return handleApiError(error); }
 }
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   const { user, errorResponse } = await requireAuth("leads:write");
   if (errorResponse) return errorResponse;
   try {
-    const parsed = createClientSchema.parse(await request.json());
+    const body = await request.json();
+    const parsed = createClientSchema.parse(body);
+    const { campaignId } = z.object({ campaignId: z.string().trim().min(1).max(128).optional() }).parse(body);
     const record = await prisma.$transaction(async (tx) => {
       const scope = await crmReadScopes(user, tx);
+      if (campaignId && !await campaignModel(tx).findFirst({ where: { id: campaignId, ownerId: scope.ownerIds }, select: { id: true } })) {
+        throw new ApiError("Campaign not found.", 404);
+      }
       let company;
       if (parsed.mode === "EXISTING_COMPANY") {
         if (!parsed.companyId) throw new ApiError("Please select a company.");
@@ -72,6 +79,7 @@ export async function POST(request: Request) {
       } });
       return tx.dataRecord.create({ data: {
         ownerId: user.id, companyId: company.id,
+        ...(campaignId ? { campaigns: { create: { campaignId } } } : {}),
         payload: { ...parsed, contacts: profileContacts(parsed), contact: primaryProfileContact(parsed), companyId: company.id, companyName: company.name, industry: company.industry } as Prisma.InputJsonObject,
       } });
     }, {
@@ -85,7 +93,7 @@ export async function POST(request: Request) {
   } catch (error) { return handleApiError(error); }
 }
 
-export async function DELETE(request: Request) {
+async function DELETEHandler(request: Request) {
   const { user, errorResponse } = await requireAuth("leads:write");
   if (errorResponse) return errorResponse;
   try {
@@ -93,3 +101,6 @@ export async function DELETE(request: Request) {
     return NextResponse.json(await deleteData(user));
   } catch (error) { return handleApiError(error); }
 }
+
+export const POST = withRealtime("data", POSTHandler);
+export const DELETE = withRealtime("data", DELETEHandler);

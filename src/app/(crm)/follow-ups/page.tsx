@@ -1,4 +1,6 @@
 "use client";
+
+import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { RecordDataStatus } from "@/components/RecordDataStatus";
 import { SearchableCompanySelect } from "@/components/SearchableCompanySelect";
 import { PageHelp } from "@/components/PageHelp";
@@ -135,6 +137,8 @@ export default function FollowUpsPage() {
       setLoading(false);
     }
   }, [view, assignedToId, stepFilter]);
+  useLiveRefresh(["follow-ups", "team"], () => loadFollowUps());
+
 
   useEffect(() => {
     void Promise.resolve().then(() => loadFollowUps());

@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/components/RealtimeProvider";
+
 import { CampaignForm } from "@/components/CampaignForm";
 import { useAuth } from "@/components/AppShell";
 import { hasPermission } from "@/lib/rbac";
@@ -23,6 +25,7 @@ export default function CampaignsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  useLiveRefresh(["campaigns", "data", "imports", "team"], () => setRetry(value => value + 1));
   useEffect(() => {
     const controller = new AbortController();
     fetch("/api/campaigns", { signal: controller.signal }).then(async res => {

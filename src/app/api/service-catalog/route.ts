@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -14,7 +15,7 @@ export async function GET() {
     return NextResponse.json({ categories: catalogCategoriesSchema.parse(catalog.categories), version: catalog.version, canManage: canManageServiceCatalog(user) }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) { return handleApiError(error); }
 }
-export async function PUT(request: Request) {
+async function PUTHandler(request: Request) {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
   if (!canManageServiceCatalog(user)) return NextResponse.json({ error: "Only Founder, CEO, Director, GM and HR can manage categories and services." }, { status: 403 });
@@ -30,3 +31,5 @@ export async function PUT(request: Request) {
     return NextResponse.json({ categories: catalog.categories, version: catalog.version, canManage: true });
   } catch (error) { return handleApiError(error); }
 }
+
+export const PUT = withRealtime("services", PUTHandler);

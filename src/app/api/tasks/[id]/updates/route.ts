@@ -1,10 +1,11 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { taskUpdateSchema, taskVisibility } from "@/lib/staff-tasks";
 
-export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
+async function POSTHandler(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const { user, errorResponse } = await requireAuth();
     if (errorResponse) return errorResponse;
@@ -20,3 +21,5 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     return NextResponse.json({ update }, { status: 201 });
   } catch (error) { return handleApiError(error); }
 }
+
+export const POST = withRealtime("tasks", POSTHandler);

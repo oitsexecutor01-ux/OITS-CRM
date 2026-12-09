@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/components/RealtimeProvider";
+
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DATA_STATUS_CHANGED, DATA_STATUS_STORAGE_KEY, readDataTemperature, statusReferenceKey, type StatusReference, type RecordStatus } from "@/lib/record-data-status";
 
@@ -11,6 +13,7 @@ export function DataStatusProvider({ children }: { children: ReactNode }) {
   const [references, setReferences] = useState<StatusReference[]>([]);
   const [statuses, setStatuses] = useState<Record<string, RecordStatus>>({});
   const [revision, setRevision] = useState(0);
+  useLiveRefresh(["data", "leads", "enquiries", "clients", "campaigns"], () => setRevision(value => value + 1));
   const [unavailable, setUnavailable] = useState(false);
   const register = useCallback((ref: StatusReference) => {
     const key = statusReferenceKey(ref);

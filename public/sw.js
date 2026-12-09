@@ -43,11 +43,12 @@ self.addEventListener("push", (event) => {
     data.body = event.data.text();
   }
 
+  if (data.expiresAt && Date.now() > data.expiresAt) return;
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
       icon: "/pwa/oits-crm-192.png",
-      tag: data.reminderId || "oits-crm-reminder",
+      tag: data.tag || data.reminderId || "oits-crm-reminder",
       badge: "/pwa/oits-crm-192.png",
       data: { url: data.url || "/reminders" },
       requireInteraction: true,

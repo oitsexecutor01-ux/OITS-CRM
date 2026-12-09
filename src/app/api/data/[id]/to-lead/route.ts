@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { moveWorkflowWork } from "@/lib/workflow-work";
 import { saveProfileContact, primaryProfileContact } from "@/lib/profile-contact";
 import { savedSalesProfile } from "@/lib/sales-flow-client";
@@ -9,7 +10,7 @@ import { crmReadScopes } from "@/lib/org-access";
 import { canManageDataRecord } from "@/lib/work-permissions";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 
-export async function POST(_request: Request, context: { params: Promise<{ id: string }> }) {
+async function POSTHandler(_request: Request, context: { params: Promise<{ id: string }> }) {
   const { user, errorResponse } = await requireAuth("leads:write");
   if (errorResponse) return errorResponse;
   try {
@@ -50,3 +51,5 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
     return NextResponse.json({ lead });
   } catch (error) { return handleApiError(error); }
 }
+
+export const POST = withRealtime("data", POSTHandler);

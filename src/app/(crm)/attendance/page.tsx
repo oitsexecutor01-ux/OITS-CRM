@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/components/RealtimeProvider";
+
 import { PageHelp } from "@/components/PageHelp";
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
@@ -92,6 +94,8 @@ export default function AttendancePage() {
       if (requestId === sequence.current) { setData(null); setError(err instanceof Error ? err.message : "Unable to load attendance."); }
     } finally { if (requestId === sequence.current) setLoading(false); }
   }, [month, scope, staffId, teamAccess]);
+  useLiveRefresh(["attendance", "team"], () => load());
+
 
   useEffect(() => { if (user) void load(); }, [user, load]);
 

@@ -1,4 +1,6 @@
 "use client";
+
+import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { PageHelp } from "@/components/PageHelp";
 import { ServicePicker } from "@/components/ServicePicker";
 
@@ -71,6 +73,8 @@ export default function OculixPendingPage() {
       setLoading(false);
     }
   }, [statusFilter]);
+  useLiveRefresh(["data", "activities"], () => loadRecords());
+
 
   useEffect(() => {
     void Promise.resolve().then(() => loadRecords());

@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -37,7 +38,7 @@ export async function GET(request: Request) {
   } catch (error) { return handleApiError(error); }
 }
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   try {
     const { user, errorResponse } = await requireAuth();
     if (errorResponse) return errorResponse;
@@ -68,3 +69,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ record }, { status: input.action === "CHECK_IN" ? 201 : 200 });
   } catch (error) { return handleApiError(error); }
 }
+
+export const POST = withRealtime("attendance", POSTHandler);

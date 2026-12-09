@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { assertLinkedWork } from "@/lib/work-access";
 import { crmReadScopes } from "@/lib/org-access";
 import { NextResponse } from "next/server";
@@ -80,7 +81,7 @@ export async function GET(
   }
 }
 
-export async function PATCH(
+async function PATCHHandler(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -122,3 +123,5 @@ export async function PATCH(
     return handleApiError(error);
   }
 }
+
+export const PATCH = withRealtime("clients", PATCHHandler);

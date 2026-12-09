@@ -1,3 +1,5 @@
+import { CALL_PREFIX } from "@/lib/chat-call";
+import { withRealtime } from "@/lib/realtime/publish";
 import { chatFollowUpAccess } from "@/lib/follow-up-chat-server";
 import { z } from "zod";
 import { NextResponse } from "next/server";
@@ -23,11 +25,12 @@ export async function GET(request: Request) {
       orderBy: [{ createdAt: after ? "asc" : "desc" }, { id: after ? "asc" : "desc" }], take: 51,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
-    return NextResponse.json({ messages: await chatFollowUpAccess(user, after ? rows.slice(0, 50) : rows.slice(0, 50).reverse()), hasMore: rows.length > 50 });
+    const callUpdates = after ? await prisma.chatMessage.findMany({ where: { channel, id: { startsWith: CALL_PREFIX }, createdAt: { gt: new Date(Date.now() - 24 * 3600000) } }, orderBy: { createdAt: "desc" }, take: 51 }) : [];
+    return NextResponse.json({ messages: await chatFollowUpAccess(user, after ? rows.slice(0, 50) : rows.slice(0, 50).reverse()), callUpdates, hasMore: rows.length > 50 });
   } catch (error) { return handleApiError(error); }
 }
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
   try {
@@ -39,3 +42,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ message }, { status: existing ? 200 : 201 });
   } catch (error) { return handleApiError(error); }
 }
+
+export const POST = withRealtime("chat", POSTHandler);

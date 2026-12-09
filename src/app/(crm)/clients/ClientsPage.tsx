@@ -1,4 +1,6 @@
 "use client";
+
+import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { RecordDataStatus } from "@/components/RecordDataStatus";
 import { PageHelp } from "@/components/PageHelp";
 import { DashboardCalendar } from "@/components/DashboardCalendar";
@@ -80,6 +82,8 @@ export default function ClientsPage() {
       if (!signal?.aborted) setLoading(false);
     }
   }, [search, statusFilter, industryFilter, center, radius]);
+  useLiveRefresh(["clients", "enquiries", "companies", "contacts", "team"], signal => loadClients(signal));
+
 
   useEffect(() => {
     const controller = new AbortController();

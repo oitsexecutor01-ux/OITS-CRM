@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-helpers";
@@ -14,7 +15,7 @@ export async function GET() {
   } catch (error) { return handleApiError(error); }
 }
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
   try {
@@ -23,3 +24,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ note }, { status: 201, headers: { "Cache-Control": "private, no-store" } });
   } catch (error) { return handleApiError(error); }
 }
+
+export const POST = withRealtime("notes", POSTHandler);

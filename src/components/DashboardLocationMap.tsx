@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/components/RealtimeProvider";
+
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { LocateFixed, MapPinned, RefreshCw } from "lucide-react";
@@ -39,6 +41,8 @@ export function DashboardLocationMap() {
       if (!signal?.aborted) { setLocations([]); setError(error instanceof Error ? error.message : "Unable to load locations."); }
     } finally { if (!signal?.aborted) setLoading(false); }
   }, []);
+  useLiveRefresh(["data", "leads", "enquiries", "clients", "companies", "team"], signal => load(signal));
+
   useEffect(() => {
     const controller = new AbortController();
     void Promise.resolve().then(() => load(controller.signal));

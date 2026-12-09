@@ -1,8 +1,11 @@
 "use client";
 
+import { useLiveRefresh, useRealtimeConnected } from "@/components/RealtimeProvider";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FollowUpSystemCard } from "./FollowUpSystemCard";
 import { followUpChatEvent } from "@/lib/follow-up-chat-event";
+import { parseCall, callLabel } from "@/lib/chat-call";
 import { Send } from "lucide-react";
 import type { ChatMessage } from "@/lib/chat-types";
 
@@ -12,6 +15,7 @@ function mergeMessages(previous: ChatMessage[], incoming: ChatMessage[]) {
 }
 
 export function ChatThread({ channel, userId, onSent }: { channel: string; userId: string; onSent: () => void }) {
+  const realtime = useRealtimeConnected();
   const [openedAt] = useState(() => Date.now());
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [body, setBody] = useState("");
@@ -41,20 +45,22 @@ export function ChatThread({ channel, userId, onSent }: { channel: string; userI
       if (signal.aborted) return;
       if (firstLoad.current) { setHasMore(data.hasMore); firstLoad.current = false; }
       if (data.messages.length) latestFetched.current = data.messages.at(-1).id;
-      setMessages(current => mergeMessages(current, data.messages)); setError(""); setBlocked(false);
+      setMessages(current => mergeMessages(current, [...data.messages, ...(data.callUpdates || [])])); setError(""); setBlocked(false);
     } catch (error) {
       if (!signal.aborted) setError(error instanceof Error ? error.message : "Unable to load messages.");
     } finally { fetching.current = false; if (!signal.aborted) setLoading(false); }
   }, [channel]);
 
+  useLiveRefresh(["chat", "follow-ups", "team"], signal => load(signal));
+
   useEffect(() => {
     const controller = new AbortController();
     void Promise.resolve().then(() => load(controller.signal));
-    const interval = setInterval(() => { if (!document.hidden) void load(controller.signal); }, 5000);
+    const interval = setInterval(() => { if (!document.hidden && !realtime) void load(controller.signal); }, 5000);
     const refresh = () => { if (!document.hidden) void load(controller.signal); };
     document.addEventListener("visibilitychange", refresh);
     return () => { controller.abort(); clearInterval(interval); document.removeEventListener("visibilitychange", refresh); };
-  }, [load]);
+  }, [load, realtime]);
 
   const lastMessage = messages.at(-1);
   useEffect(() => {
@@ -122,6 +128,8 @@ export function ChatThread({ channel, userId, onSent }: { channel: string; userI
       {hasMore && <div className="text-center"><button type="button" disabled={loadingOlder} onClick={() => void loadOlder()} className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-indigo-600 disabled:opacity-50">{loadingOlder ? "Loading…" : "Load earlier messages"}</button></div>}
       {loading ? <p className="text-center text-sm text-slate-500">Loading messages…</p> : !messages.length && !blocked && <div className="py-16 text-center"><p className="font-semibold text-slate-700">Start the conversation</p><p className="mt-1 text-sm text-slate-500">Send the first message to this chat.</p></div>}
       {messages.map(message => {
+        const call = parseCall(message);
+        if (call) return <div key={message.id} className="mx-auto max-w-sm rounded-xl border border-slate-200 bg-white p-4 text-center text-sm text-slate-700"><p className="mb-2 font-semibold">{callLabel(call)}</p><p className="mb-2 text-xs">Started by {call.callerName}</p></div>;
         if (followUpChatEvent(message)) return <FollowUpSystemCard key={message.id} message={message} fresh={new Date(message.createdAt).getTime() >= openedAt} />;
         const own = message.senderId === userId;
         return <div key={message.id} className={`flex ${own ? "justify-end" : "justify-start"}`}>

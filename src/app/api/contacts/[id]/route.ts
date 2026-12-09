@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { resolveContactBranch } from "@/lib/company-branches";
 import { companyReadScope } from "@/lib/org-access";
 import { assertLinkedWork } from "@/lib/work-access";
@@ -7,7 +8,7 @@ import { requireAuth } from "@/lib/auth";
 import { contactSchema } from "@/lib/validators";
 import { handleApiError } from "@/lib/api-helpers";
 
-export async function PATCH(
+async function PATCHHandler(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -59,7 +60,7 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
+async function DELETEHandler(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -75,3 +76,6 @@ export async function DELETE(
     return handleApiError(error);
   }
 }
+
+export const PATCH = withRealtime("contacts", PATCHHandler);
+export const DELETE = withRealtime("contacts", DELETEHandler);

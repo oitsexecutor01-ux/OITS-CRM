@@ -1,4 +1,5 @@
 "use client";
+import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { useEffect, useState } from "react";
 import { MAX_SERVICE_TEXT, selectedServices, serviceChoice, toggleService, type ServiceCategory } from "@/lib/service-catalog";
 
@@ -7,6 +8,7 @@ export function ServicePicker({ value, onChange, required = true }: { value: str
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  useLiveRefresh(["services"], () => setRetry(value => value + 1));
   useEffect(() => {
     const controller = new AbortController();
     fetch("/api/service-catalog", { cache: "no-store", signal: controller.signal }).then(async res => {

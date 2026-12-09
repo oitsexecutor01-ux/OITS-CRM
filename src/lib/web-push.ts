@@ -9,9 +9,9 @@ export function configureWebPush(): boolean {
   return true;
 }
 
-export async function sendDevicePush(sub: { id: string; endpoint: string; p256dh: string; auth: string }, payload: string) {
+export async function sendDevicePush(sub: { id: string; endpoint: string; p256dh: string; auth: string }, payload: string, ttl = 3600) {
   try {
-    await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, { TTL: 3600, timeout: 10000 });
+    await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, { TTL: ttl, timeout: 10000 });
     return "sent" as const;
   } catch (error) {
     const status = (error as { statusCode?: number }).statusCode;

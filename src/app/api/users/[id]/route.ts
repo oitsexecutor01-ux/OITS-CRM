@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { Prisma } from "@prisma/client";
@@ -10,7 +11,7 @@ import { DEPARTMENT_DIVISIONS, isLowerRole } from "@/lib/organization";
 
 type Context = { params: Promise<{ id: string }> };
 
-export async function PATCH(request: Request, context: Context) {
+async function PATCHHandler(request: Request, context: Context) {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
   try {
@@ -62,7 +63,7 @@ export async function PATCH(request: Request, context: Context) {
   }
 }
 
-export async function DELETE(_request: Request, context: Context) {
+async function DELETEHandler(_request: Request, context: Context) {
   const { user, errorResponse } = await requireAuth("users:manage");
   if (errorResponse) return errorResponse;
   try {
@@ -92,3 +93,6 @@ export async function DELETE(_request: Request, context: Context) {
     return handleApiError(error);
   }
 }
+
+export const PATCH = withRealtime("team", PATCHHandler);
+export const DELETE = withRealtime("team", DELETEHandler);

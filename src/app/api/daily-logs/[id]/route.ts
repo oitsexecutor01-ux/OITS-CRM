@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { requireAuth } from "@/lib/auth";
@@ -6,7 +7,7 @@ import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { dailyLogAuthorScope } from "@/lib/org-access";
 import { canReviewDailyLog, dailyLogActionSchema, updateDailyLogSchema } from "@/lib/daily-logs";
 
-export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
+async function PATCHHandler(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const { user, errorResponse } = await requireAuth();
     if (errorResponse) return errorResponse;
@@ -59,3 +60,5 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     return NextResponse.json({ success: true });
   } catch (error) { return handleApiError(error); }
 }
+
+export const PATCH = withRealtime("daily-logs", PATCHHandler);

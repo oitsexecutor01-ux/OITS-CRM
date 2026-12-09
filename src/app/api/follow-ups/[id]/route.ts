@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { notifyFollowUpReassignment } from "@/lib/follow-up-chat-server";
 import { followUpDetailsSchema, validateFollowUpPurpose } from "@/lib/follow-up-details";
 import { followUpDetailsData } from "@/lib/follow-up-details-server";
@@ -13,7 +14,7 @@ import { followUpActionSchema } from "@/lib/validators";
 import { handleApiError } from "@/lib/api-helpers";
 import { parseIstDateTime } from "@/lib/timezone";
 
-export async function PATCH(
+async function PATCHHandler(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -187,7 +188,7 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
+async function DELETEHandler(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -202,3 +203,6 @@ export async function DELETE(
     return handleApiError(error);
   }
 }
+
+export const PATCH = withRealtime("follow-ups", PATCHHandler);
+export const DELETE = withRealtime("follow-ups", DELETEHandler);

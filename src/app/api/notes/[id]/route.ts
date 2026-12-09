@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
@@ -19,7 +20,7 @@ export async function GET(_request: Request, { params }: Context) {
   } catch (error) { return handleApiError(error); }
 }
 
-export async function PATCH(request: Request, { params }: Context) {
+async function PATCHHandler(request: Request, { params }: Context) {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
   try {
@@ -38,7 +39,7 @@ export async function PATCH(request: Request, { params }: Context) {
   } catch (error) { return handleApiError(error); }
 }
 
-export async function DELETE(request: Request, { params }: Context) {
+async function DELETEHandler(request: Request, { params }: Context) {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
   try {
@@ -53,3 +54,6 @@ export async function DELETE(request: Request, { params }: Context) {
     return NextResponse.json({ deleted: true }, { headers: privateHeaders });
   } catch (error) { return handleApiError(error); }
 }
+
+export const PATCH = withRealtime("notes", PATCHHandler);
+export const DELETE = withRealtime("notes", DELETEHandler);

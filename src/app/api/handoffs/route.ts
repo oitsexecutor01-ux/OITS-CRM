@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { assertLinkedWork, assertScopedAssignment } from "@/lib/work-access";
 import { validateCompanyLinks } from "@/lib/record-links";
 import { crmReadScopes } from "@/lib/org-access";
@@ -63,7 +64,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   const { user, errorResponse } = await requireAuth("handoffs:assign");
   if (errorResponse) return errorResponse;
 
@@ -133,3 +134,5 @@ export async function POST(request: Request) {
     return handleApiError(error);
   }
 }
+
+export const POST = withRealtime("handoffs", POSTHandler);

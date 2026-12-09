@@ -1,5 +1,7 @@
 "use client";
 
+import { useLiveRefresh } from "@/components/RealtimeProvider";
+
 import { RecordDataStatus } from "@/components/RecordDataStatus";
 import { PageHelp } from "@/components/PageHelp";
 import { SearchBox } from "@/components/SearchBox";
@@ -137,6 +139,8 @@ export default function ClientDetailPage() {
       setLoading(false);
     }
   }, [params.id]);
+  useLiveRefresh(["clients", "companies", "activities", "follow-ups", "receipts", "team"], () => loadClient());
+
 
   useEffect(() => {
     void Promise.resolve().then(() => loadClient());

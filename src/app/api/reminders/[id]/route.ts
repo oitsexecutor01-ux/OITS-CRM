@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { crmReadScopes } from "@/lib/org-access";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -7,7 +8,7 @@ import { handleApiError } from "@/lib/api-helpers";
 import { assertWorkOwner } from "@/lib/work-access";
 import { parseIstDateTime } from "@/lib/timezone";
 
-export async function PATCH(
+async function PATCHHandler(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -76,7 +77,7 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
+async function DELETEHandler(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -97,3 +98,6 @@ export async function DELETE(
     return handleApiError(error);
   }
 }
+
+export const PATCH = withRealtime("reminders", PATCHHandler);
+export const DELETE = withRealtime("reminders", DELETEHandler);

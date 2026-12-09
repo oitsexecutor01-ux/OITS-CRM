@@ -1,3 +1,4 @@
+import { withRealtime } from "@/lib/realtime/publish";
 import { canManageDataRecord } from "@/lib/work-permissions";
 import { hasPermission } from "@/lib/rbac";
 import { z } from "zod";
@@ -27,7 +28,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   } catch (error) { return handleApiError(error); }
 }
 
-export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+async function PATCHHandler(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, errorResponse } = await requireAuth("leads:write");
   if (errorResponse) return errorResponse;
   try {
@@ -42,7 +43,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   } catch (error) { return handleApiError(error); }
 }
 
-export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+async function DELETEHandler(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, errorResponse } = await requireAuth("leads:write");
   if (errorResponse) return errorResponse;
   try {
@@ -54,3 +55,6 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     return NextResponse.json({ deleted: true });
   } catch (error) { return handleApiError(error); }
 }
+
+export const PATCH = withRealtime("campaigns", PATCHHandler);
+export const DELETE = withRealtime("campaigns", DELETEHandler);
