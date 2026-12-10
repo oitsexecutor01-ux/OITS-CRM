@@ -52,6 +52,17 @@ export default function TasksPage() {
   const [formError, setFormError] = useState("");
   const sequence = useRef(0);
   const inFlight = useRef(false);
+  const taskDetails = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!selected || !window.matchMedia("(max-width: 1023px)").matches) return;
+    const frame = requestAnimationFrame(() => {
+      taskDetails.current?.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+        block: "start",
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selected]);
   const load = useCallback(async (background = false) => {
     const current = ++sequence.current;
     if (!background) setLoading(true);
@@ -126,7 +137,7 @@ export default function TasksPage() {
         </button>) : !error && <p className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">{"No tasks found for these filters."}</p>}
         {results && !loading && <div className="flex items-center justify-between gap-2 text-xs text-slate-500"><span>{results.total} tasks · Page {page} of {Math.max(1, Math.ceil(results.total / results.pageSize))}</span><div className="flex gap-2"><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className={button}>Previous</button><button type="button" disabled={page * results.pageSize >= results.total} onClick={() => setPage(page + 1)} className={button}>Next</button></div></div>}
       </section>
-      {selected && <StaffTaskDetail key={selected} id={selected} onClose={() => setSelected(null)} onUpdated={() => void load()} />}
+      {selected && <div ref={taskDetails} className="min-w-0 scroll-mt-24"><StaffTaskDetail key={selected} id={selected} onClose={() => setSelected(null)} onUpdated={() => void load()} /></div>}
     </div>
     <Modal open={open && canAssign} onClose={close} title="Assign Staff Task" maxWidth="2xl">
       <form onSubmit={save} className="space-y-4"><label className="grid gap-1 text-xs font-semibold text-slate-600">Assigned staff *<select value={form.assigneeId} required onChange={(e) => field("assigneeId", e.target.value)} className={control} disabled={saving}><option value="">Choose a member</option>{results?.members.map((person) => <option key={person.id} value={person.id}>{person.name} · {roleDisplayName(person)}</option>)}</select></label>

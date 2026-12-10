@@ -18,6 +18,32 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [colorTheme, updateColorTheme] = useState<ColorTheme>("honey-glow");
   const preferenceUser = useRef<string | null>(null);
 
+  useEffect(() => {
+    // Android/PWA browser chrome follows the active palette rather than the
+    // static manifest's installation-time default. Use a dark surface at night.
+    const root = document.documentElement;
+    const styles = getComputedStyle(root);
+    const color = styles.getPropertyValue(root.dataset.theme === "dark" ? "--background" : "--primary").trim();
+    if (!color) return;
+    // Convert CSS colors (including OKLCH) to sRGB hex for theme-color support.
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    context.fillStyle = color;
+    context.fillRect(0, 0, 1, 1);
+    const pixels = context.getImageData(0, 0, 1, 1).data;
+    const hex = `#${[pixels[0], pixels[1], pixels[2]].map(channel => channel.toString(16).padStart(2, "0")).join("")}`;
+    const tags = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+    if (!tags.length) {
+      const tag = document.createElement("meta");
+      tag.name = "theme-color"; tag.content = hex;
+      document.head.appendChild(tag);
+    } else {
+      tags.forEach(tag => { tag.content = hex; });
+    }
+  }, [theme, colorTheme]);
+
   const applyColorTheme = useCallback((next: ColorTheme) => {
     document.documentElement.dataset.palette = next;
     updateColorTheme(next);

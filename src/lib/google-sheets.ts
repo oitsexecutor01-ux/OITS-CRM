@@ -1,3 +1,4 @@
+import { organizationAllowsAccess } from "./organization-status";
 import { withOrganization } from "./tenant-context";
 import { createPrivateKey, randomUUID, sign } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -197,7 +198,10 @@ export async function processGoogleSheetSyncs() {
   try {
     const due = new Date(Date.now() - SHEETS_INTERVAL_MS);
     const connections = await systemPrisma.googleSheetConnection.findMany({ where: { enabled: true, OR: [{ lastAttemptAt: null }, { lastAttemptAt: { lte: due } }] }, select: { id: true, organizationId: true } });
-    for (const connection of connections) await withOrganization(connection.organizationId, () => syncGoogleSheet(connection.id)).catch(() => {});
+    for (const connection of connections) {
+      if (!await organizationAllowsAccess(connection.organizationId)) continue;
+      await withOrganization(connection.organizationId, () => syncGoogleSheet(connection.id)).catch(() => {});
+    }
   } catch { console.error("[Google Sheets] Background sync unavailable. Check database connectivity and migration."); }
   finally { processing = false; }
 }

@@ -59,7 +59,7 @@ async function requestOrganizationId(): Promise<string | null> {
       const { getSession } = await import("./auth");
       const session = await getSession();
       if (!session) return null;
-      const user = await basePrisma.user.findUnique({ where: { id: session.sub }, select: { organizationId: true, isActive: true } });
+      const user = await basePrisma.user.findUnique({ where: { id: session.sub, organization: { isSuspended: false } }, select: { organizationId: true, isActive: true } });
       return user?.isActive ? user.organizationId : null;
     })();
     requestTenants.set(store, pending);

@@ -1,62 +1,14 @@
+import { SESSION_COOKIE_NAME, verifySessionToken, type SessionPayload } from "./session-token";
 import { requestPermission } from "./request-permission";
 import { withSystemAccess } from "./tenant-context";
-import { SignJWT, jwtVerify } from "jose";
 import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
-import type { UserRole } from "@prisma/client";
 import { prisma } from "./prisma";
 import { handleApiError } from "./api-helpers";
 import { forbiddenResponse, hasPermission, type Permission } from "./rbac";
 
-export const SESSION_COOKIE_NAME = "oits_crm_session";
-
-export interface SessionPayload {
-  sub: string;
-  email: string;
-  name: string;
-  role: UserRole;
-}
-
-function getJwtSecret(): Uint8Array {
-  const secret = process.env.JWT_SECRET;
-  if (!secret || secret.length < 16) {
-    if (process.env.NODE_ENV === "production") {
-      throw new Error("JWT_SECRET environment variable must be set and at least 16 characters.");
-    }
-    return new TextEncoder().encode("oits-crm-dev-secret-change-in-production-min-32-chars");
-  }
-  return new TextEncoder().encode(secret);
-}
-
-export async function signSessionToken(payload: SessionPayload): Promise<string> {
-  return new SignJWT({
-    email: payload.email,
-    name: payload.name,
-    role: payload.role,
-  })
-    .setProtectedHeader({ alg: "HS256" })
-    .setSubject(payload.sub)
-    .setIssuedAt()
-    .setExpirationTime("7d")
-    .sign(getJwtSecret());
-}
-
-export async function verifySessionToken(token: string): Promise<SessionPayload | null> {
-  try {
-    const { payload } = await jwtVerify(token, getJwtSecret());
-    if (!payload.sub || typeof payload.email !== "string" || typeof payload.role !== "string") {
-      return null;
-    }
-    return {
-      sub: payload.sub,
-      email: payload.email,
-      name: typeof payload.name === "string" ? payload.name : payload.email,
-      role: payload.role as UserRole,
-    };
-  } catch {
-    return null;
-  }
-}
+export { SESSION_COOKIE_NAME, signSessionToken, verifySessionToken } from "./session-token";
+export type { SessionPayload } from "./session-token";
 
 export async function getSession(): Promise<SessionPayload | null> {
   const cookieStore = await cookies();
@@ -70,7 +22,7 @@ export async function getAuthenticatedUser() {
   if (!session) return null;
   try {
     const user = await withSystemAccess(() => prisma.user.findUnique({
-      where: { id: session.sub },
+      where: { id: session.sub, organization: { isSuspended: false } },
       select: {
         id: true,
         name: true,
@@ -102,7 +54,7 @@ export async function requireAuth(permission?: Permission) {
 
   try {
     const user = await withSystemAccess(() => prisma.user.findUnique({
-      where: { id: session.sub },
+      where: { id: session.sub, organization: { isSuspended: false } },
       select: {
         id: true,
         name: true,

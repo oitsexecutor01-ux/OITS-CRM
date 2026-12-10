@@ -217,7 +217,7 @@ export default function DashboardPage() {
   const visibleActivities = (data?.recentActivities || []).filter(activity => matchesSearch(search, activity.summary, activity.outcome, activity.type, activity.staff.name, activity.company?.name, activity.enquiry?.title, formatDateTime(activity.occurredAt)));
   return (
     <div className="min-w-0 space-y-6">
-      <Link href="/sheet-categories" className="inline-flex items-center gap-2 rounded-lg border bg-white px-4 py-2 text-sm font-semibold text-indigo-700"><FileText size={16} />My Sheets</Link>
+      {/* <Link href="/sheet-categories" className="inline-flex items-center gap-2 rounded-lg border bg-white px-4 py-2 text-sm font-semibold text-indigo-700"><FileText size={16} />My Sheets</Link> */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">

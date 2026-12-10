@@ -80,7 +80,7 @@ export function SidebarQuickActionLink({ onNavigate }: { onNavigate?: () => void
       >
         <span className="flex items-center gap-3">
           <Zap className="h-4 w-4 shrink-0" />
-          <span className="hidden sm:inline">Quick Actions</span>
+          <span>Quick Actions</span>
         </span>
         <span
           className={cn(

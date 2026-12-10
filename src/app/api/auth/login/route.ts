@@ -21,7 +21,7 @@ export async function POST(request: Request) {
     const parsed = loginSchema.parse(body);
 
     const email = parsed.email.toLowerCase();
-    const userFields = { id: true, name: true, email: true, role: true, isActive: true, passwordHash: true } as const;
+    const userFields = { id: true, name: true, email: true, role: true, isActive: true, passwordHash: true, organizationId: true, organization: { select: { isSuspended: true } } } as const;
     let user = await prisma.user.findUnique({ where: { email }, select: userFields });
     if (!user && matchesLocalFounder(email, parsed.password)) {
       await prisma.user.createMany({
@@ -54,6 +54,10 @@ export async function POST(request: Request) {
 
     if (!user.isActive) {
       return NextResponse.json({ error: "This account is inactive. Accept your staff invitation or ask your company owner to activate it.", code: "ACCOUNT_INACTIVE" }, { status: 401 });
+    }
+
+    if (user.organization?.isSuspended) {
+      return NextResponse.json({ error: "This company is suspended. Contact the platform administrator.", code: "COMPANY_SUSPENDED" }, { status: 403 });
     }
 
     const token = await signSessionToken({

@@ -110,6 +110,7 @@ export default function LoginPage() {
         </form>
 
         <p className="mt-5 text-center text-sm text-muted-foreground">New company? <Link href="/signup" className="font-semibold underline">Create account</Link></p>
+        <p className="mt-3 text-center text-xs text-muted-foreground"><Link href="/platform-admin/login" className="underline">Platform Admin login</Link></p>
         <InstallApp />
       </div>
     </div>

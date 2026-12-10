@@ -161,7 +161,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const navItems = [
     ...NAV_ITEMS,
     ...(canManageServiceCatalog(user) ? [{ href: "/services", label: "Categories & Services", icon: FileText }] : []),
-    { href: "/sheet-categories", label: "My Sheets", icon: FileSpreadsheet },
+    // { href: "/sheet-categories", label: "My Sheets", icon: FileSpreadsheet },
     { href: "/team", label: "Team & Roles", icon: ShieldCheck },
     ...(user && isLeadership(user)
       ? [{ href: "/subscription", label: "Subscription", icon: CreditCard }]

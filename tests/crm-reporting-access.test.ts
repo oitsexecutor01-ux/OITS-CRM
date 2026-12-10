@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import type { OrgRole, UserRole } from "@prisma/client";
-import { prisma } from "../src/lib/prisma";
+import { prisma, systemPrisma } from "../src/lib/prisma";
 import { SESSION_COOKIE_NAME, signSessionToken } from "../src/lib/auth";
 import { GET as listActivities } from "../src/app/api/activities/route";
 import { GET as listClients } from "../src/app/api/clients/route";
@@ -111,6 +111,7 @@ test("CRM lists, direct record and calendar requests, dashboard and reports use 
     stub(prisma[model], "findFirst", async ({ where }: { where: Row }) => rows.find(row => matches(row, where)) ?? null);
   }
 
+  stub(systemPrisma.organization, "findUnique", async () => ({ isSuspended: false }));
   let viewer = exec1;
   stub(prisma.user, "findUnique", async () => viewer);
   stub(prisma.user, "findMany", async ({ where }: { where?: Row }) => users.filter(user => matches(user, where)));
