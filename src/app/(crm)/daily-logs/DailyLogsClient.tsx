@@ -39,6 +39,7 @@ const statusStyles: Record<Status, string> = { PENDING_APPROVAL: "bg-amber-50 te
 
 export default function DailyLogsPage() {
   const { user } = useAuth();
+  const userId = user?.id;
   const [month, setMonth] = useState(() => attendanceDate().slice(0, 7));
   const [date, setDate] = useState("");
   const [member, setMember] = useState("");
@@ -76,7 +77,7 @@ export default function DailyLogsPage() {
       if (!res.ok) throw new Error(json.error || "Unable to load daily logs.");
       if (requestId === sequence.current) { setResults(json); setError(""); }
     } catch (err) {
-      if (requestId === sequence.current) { setResults(null); setError(err instanceof Error ? err.message : "Unable to load daily logs."); }
+      if (requestId === sequence.current) { if (!background) setResults(null); setError(err instanceof Error ? err.message : "Unable to load daily logs."); }
     } finally { if (requestId === sequence.current) setLoading(false); }
   }, [month, date, member, status, search, page]);
   useLiveRefresh(["daily-logs", "team"], () => load(true));
@@ -84,9 +85,9 @@ export default function DailyLogsPage() {
 
   useEffect(() => {
     let active = true;
-    void Promise.resolve().then(() => { if (active && user) return load(); });
+    void Promise.resolve().then(() => { if (active && userId) return load(); });
     return () => { active = false; };
-  }, [user, load]);
+  }, [userId, load]);
 
   const start = (log?: DailyLog) => {
     setEditing(log ?? null);

@@ -26,6 +26,7 @@ const button = "rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm fo
 const emptyForm = { title: "", description: "", project: "", assigneeId: "", dueDate: "", priority: "NORMAL" };
 export default function TasksPage() {
   const { user } = useAuth();
+  const userId = user?.id;
   const [results, setResults] = useState<Results | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -57,16 +58,16 @@ export default function TasksPage() {
       const json = await response.json();
       if (!response.ok) throw new Error(json.error || "Unable to load tasks.");
       if (current === sequence.current) { setResults(json); setError(""); }
-    } catch (err) { if (current === sequence.current) { setResults(null); setError(err instanceof Error ? err.message : "Unable to load tasks."); } }
+    } catch (err) { if (current === sequence.current) { if (!background) setResults(null); setError(err instanceof Error ? err.message : "Unable to load tasks."); } }
     finally { if (current === sequence.current) setLoading(false); }
   }, [page, status, member, search, view]);
   useLiveRefresh(["tasks", "team"], () => load(true));
 
   useEffect(() => {
     let active = true;
-    void Promise.resolve().then(() => { if (active && user) return load(); });
+    void Promise.resolve().then(() => { if (active && userId) return load(); });
     return () => { active = false; };
-  }, [user, load, refreshKey]);
+  }, [userId, load, refreshKey]);
   useEffect(() => {
     if (!assignedTaskId) return;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;

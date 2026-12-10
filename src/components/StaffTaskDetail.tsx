@@ -47,7 +47,7 @@ export function StaffTaskDetail({ id, onUpdated, onClose }: { id: string; onUpda
       const json = await response.json();
       if (!response.ok) throw new Error(json.error || "Unable to load task.");
       if (requestId === sequence.current) { setData(json); if (!background) { setStatus(json.task.status); setFormVersion(json.task.version); } setError(""); }
-    } catch (err) { if (requestId === sequence.current) { setData(null); setError(err instanceof Error ? err.message : "Unable to load task."); } }
+    } catch (err) { if (requestId === sequence.current) { if (!background) setData(null); setError(err instanceof Error ? err.message : "Unable to load task."); } }
     finally { if (requestId === sequence.current) setLoading(false); }
   }, [id, page]);
   useLiveRefresh(["tasks", "team"], () => load(true), !saving);
