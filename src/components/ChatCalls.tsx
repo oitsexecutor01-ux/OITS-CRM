@@ -4,6 +4,7 @@ import { Phone, Video, PhoneOff, Mic, MicOff, Volume2, VolumeX, X } from "lucide
 import { useAuth } from "./AppShell";
 import { useLiveRefresh } from "./RealtimeProvider";
 import { callEnded, callLabel, RING_MS, type ChatCall } from "@/lib/chat-call";
+import { ensureCallAudio, releaseCallAudio } from "@/lib/call-audio";
 import { loadCallingSDK, type MediaRoom } from "@/lib/livekit-client";
 
 type Active = { call: ChatCall; token: string; url: string };
@@ -54,22 +55,28 @@ export function ChatCallProvider({ children }: { children: ReactNode }) {
       if (soundPref === "off") setSound(false);
       if (Number.isFinite(volumePref)) setVolume(Math.min(1, Math.max(0, volumePref)));
     });
-    return () => { void audio.current?.close(); };
+    return () => { releaseCallAudio(audio); };
   }, []);
-  function unlock() {
+  const unlockAudio = useCallback(async (reportError: boolean) => {
+    let context: AudioContext | null = null;
     try {
-      audio.current ??= new AudioContext();
-      void audio.current.resume().then(() => setUnlocked(audio.current?.state === "running"));
-    } catch { setError("This browser cannot play call sound."); }
-  }
+      context = ensureCallAudio(audio);
+      await context.resume();
+      if (audio.current === context) setUnlocked(context.state === "running");
+    } catch {
+      // Cleanup can close the context while resume is awaiting a user gesture.
+      if (context && audio.current !== context) return;
+      setUnlocked(false);
+      if (reportError) setError("This browser cannot play call sound.");
+    }
+  }, []);
+  function unlock() { void unlockAudio(true); }
   useEffect(() => {
-    const unlockOnGesture = () => {
-      try { audio.current ??= new AudioContext(); void audio.current.resume().then(() => setUnlocked(audio.current?.state === "running")); } catch {}
-    };
+    const unlockOnGesture = () => { void unlockAudio(false); };
     window.addEventListener("pointerdown", unlockOnGesture);
     window.addEventListener("keydown", unlockOnGesture);
     return () => { window.removeEventListener("pointerdown", unlockOnGesture); window.removeEventListener("keydown", unlockOnGesture); };
-  }, []);
+  }, [unlockAudio]);
   useEffect(() => {
     if (!calls.length) return;
     const timer = setInterval(() => setClock(Date.now()), 1000);

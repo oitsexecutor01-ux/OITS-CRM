@@ -1,3 +1,4 @@
+import { retryTransactionConflict } from "@/lib/retry-transaction-conflict";
 import { withRealtime } from "@/lib/realtime/publish";
 import { moveWorkflowWork } from "@/lib/workflow-work";
 import { savedSalesProfile } from "@/lib/sales-flow";
@@ -24,8 +25,8 @@ async function POSTHandler(
     const body = await request.json();
     const parsed = convertToClientSchema.parse(body);
 
-    const scope = await crmReadScopes(user);
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await retryTransactionConflict(() => prisma.$transaction(async (tx) => {
+      const scope = await crmReadScopes(user, tx);
       const enquiry = await tx.enquiry.findUnique({
         where: { id, AND: [scope.enquiry] },
         include: {
@@ -207,7 +208,7 @@ async function POSTHandler(
       });
 
       return { client: targetClient, handoff };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000, maxWait: 10000 });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 60000, maxWait: 10000 }));
 
     return NextResponse.json(result, { status: 201 });
   } catch (error) {

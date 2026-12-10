@@ -8,7 +8,7 @@ import type { EnquiryStage } from "@prisma/client";
 import { FormScanner } from "@/components/FormScanner";
 import { savedSalesProfile } from "@/lib/sales-flow-client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -92,40 +92,49 @@ export default function EnquiryDetailPage() {
   const [deliveryOwnerId, setDeliveryOwnerId] = useState("");
   const [kickoffDate, setKickoffDate] = useState("");
   const [targetDeliveryDate, setTargetDeliveryDate] = useState("");
+  const conversionPending = useRef(false);
   const [converting, setConverting] = useState(false);
   const [convertError, setConvertError] = useState<string | null>(null);
 
-  const loadEnquiry = useCallback(async (background = false) => {
+  const loadSequence = useRef(0);
+  const loadEnquiry = useCallback(async (background = false, signal?: AbortSignal) => {
+    const sequence = ++loadSequence.current;
     try {
-      const res = await fetch(`/api/enquiries/${params.id}`);
+      const res = await fetch(`/api/enquiries/${params.id}`, { signal, cache: "no-store" });
       const json = await res.json();
+      if (signal?.aborted || sequence !== loadSequence.current) return;
       if (!res.ok) throw new Error(json.error || "Enquiry not found.");
+      if (!background) setError(null);
       const e: EnquiryDetail = json.enquiry;
-      setEnquiry(e);
+      setEnquiry(current => background && JSON.stringify(current) === JSON.stringify(e) ? current : e);
       if (!background) {
-      setStage(e.stage);
-      setQuotedAmount(e.quotedAmount !== null && e.quotedAmount !== undefined ? String(e.quotedAmount) : "");
-      setExpectedDecisionDate(
-        e.expectedDecisionDate ? e.expectedDecisionDate.slice(0, 10) : ""
-      );
-      setNotes(e.notes || "");
-      setLostReason(e.lostReason || "");
+        setStage(e.stage);
+        setQuotedAmount(e.quotedAmount !== null && e.quotedAmount !== undefined ? String(e.quotedAmount) : "");
+        setExpectedDecisionDate(
+          e.expectedDecisionDate ? e.expectedDecisionDate.slice(0, 10) : ""
+        );
+        setNotes(e.notes || "");
+        setLostReason(e.lostReason || "");
       }
     } catch (err) {
+      if (background || signal?.aborted || sequence !== loadSequence.current) return;
       setError(err instanceof Error ? err.message : "Failed to load enquiry.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted && sequence === loadSequence.current) setLoading(false);
     }
   }, [params.id]);
-  useLiveRefresh(["enquiries", "quotations", "activities", "follow-ups", "team"], () => loadEnquiry(true));
+  useLiveRefresh(["enquiries", "quotations", "activities", "follow-ups", "team"], signal => loadEnquiry(true, signal), !loading && !saving && !convertOpen && !converting);
 
 
   useEffect(() => {
-    void Promise.resolve().then(() => loadEnquiry());
+    const controller = new AbortController();
+    const sequence = loadSequence;
+    void Promise.resolve().then(() => { if (!controller.signal.aborted) return loadEnquiry(false, controller.signal); });
     fetch("/api/users")
       .then((r) => (r.ok ? r.json() : { users: [] }))
       .then((d) => setStaff(d.users || []))
       .catch(() => {});
+    return () => { controller.abort(); sequence.current++; };
   }, [loadEnquiry]);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -209,6 +218,7 @@ export default function EnquiryDetailPage() {
     } catch {
       setConvertError("Network error.");
     } finally {
+      conversionPending.current = false;
       setConverting(false);
     }
   };
@@ -357,7 +367,7 @@ export default function EnquiryDetailPage() {
                     companyId={enquiry.companyId}
                     contactId={enquiry.company.contacts[0].id}
                     enquiryId={enquiry.id}
-                    onActionComplete={loadEnquiry}
+                    onActionComplete={() => loadEnquiry(true)}
                   />
                 </div>
               )}
@@ -466,7 +476,7 @@ export default function EnquiryDetailPage() {
             companyId={enquiry.companyId}
             enquiryId={enquiry.id}
             contacts={enquiry.company.contacts}
-            onActivityAdded={loadEnquiry}
+            onActivityAdded={() => loadEnquiry(true)}
             canWrite={canWriteActivity}
           />
         </div>

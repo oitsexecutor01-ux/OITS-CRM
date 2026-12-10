@@ -9,7 +9,7 @@ import { ServicePicker } from "@/components/ServicePicker";
 import { DashboardCalendar } from "@/components/DashboardCalendar";
 import { WorkflowActions } from "@/components/WorkflowActions";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -115,6 +115,8 @@ export default function LeadsPage() {
   const [enqReq, setEnqReq] = useState("");
   const [enqAmount, setEnqAmount] = useState("");
   const [enqDate, setEnqDate] = useState("");
+  const conversionPending = useRef(false);
+  const stagePending = useRef(false);
   const [converting, setConverting] = useState(false);
   const [convertError, setConvertError] = useState<string | null>(null);
 
@@ -260,7 +262,8 @@ export default function LeadsPage() {
 
   const handleConvert = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!convertLead) return;
+    if (!convertLead || conversionPending.current) return;
+    conversionPending.current = true;
     setConverting(true);
     setConvertError(null);
     try {
@@ -288,19 +291,22 @@ export default function LeadsPage() {
     } catch {
       setConvertError("Network error.");
     } finally {
+      conversionPending.current = false;
       setConverting(false);
     }
   };
 
   const moveLead = async (lead: LeadRow, nextStatus: LeadRow["status"]) => {
+    if (stagePending.current) return;
+    stagePending.current = true;
     setMovingId(lead.id); setLoadError(null);
     try {
-      const res = await fetch(`/api/leads/${lead.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...lead, status: nextStatus }) });
+      const res = await fetch(`/api/leads/${lead.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: nextStatus }) });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Unable to update lead stage.");
       setLeads(await loadLeads());
     } catch (error) { setLoadError(error instanceof Error ? error.message : "Unable to update lead stage."); }
-    finally { setMovingId(null); }
+    finally { stagePending.current = false; setMovingId(null); }
   };
 
   return (

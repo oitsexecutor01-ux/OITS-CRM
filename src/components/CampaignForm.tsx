@@ -19,14 +19,18 @@ export function CampaignForm({ recordIds = [], campaign, onSaved, onClose }: { r
     submitting.current = true; setBusy(true); setError("");
     const form = new FormData(event.currentTarget);
     try {
-      const res = await fetch(campaign ? `/api/campaigns/${encodeURIComponent(campaign.id)}` : "/api/campaigns", { method: campaign ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      const res = await fetch(campaign ? `/api/campaigns/${encodeURIComponent(campaign.id)}` : "/api/campaigns", { method: campaign ? "PATCH" : "POST", signal: AbortSignal.timeout(90_000), headers: { "Content-Type": "application/json" }, body: JSON.stringify({
         name: form.get("name"), date: form.get("date"), channel: form.get("channel"), status: form.get("status"), notes: form.get("notes"), ...(campaign ? {} : { recordIds }),
       }) });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Unable to create campaign.");
       if (campaign) onSaved?.(); else router.push(`/campaigns/${json.campaign.id}`);
       onClose();
-    } catch (error) { setError(error instanceof Error ? error.message : "Unable to create campaign."); }
+    } catch (error) {
+      setError(error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")
+        ? "The save response took too long. Check View campaigns before trying again; your campaign may already have been saved."
+        : error instanceof Error ? error.message : "Unable to save campaign.");
+    }
     finally { submitting.current = false; setBusy(false); }
   }
   return <dialog ref={dialog} aria-labelledby="campaign-form-title" onCancel={event => { if (busy) event.preventDefault(); else onClose(); }} className="fixed inset-0 m-auto max-h-[90dvh] w-[min(95vw,36rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-xl backdrop:bg-slate-900/50">

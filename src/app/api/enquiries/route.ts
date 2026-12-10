@@ -23,6 +23,12 @@ export async function GET(request: Request) {
 
     const scope = await crmReadScopes(user);
     const where: Prisma.EnquiryWhereInput = { AND: [scope.enquiry] };
+    // The active pipeline excludes both first-time and repeat-project conversions.
+    // Keep history available to other callers and direct enquiry links.
+    if (searchParams.get("unconverted") === "true") {
+      where.client = null;
+      where.handoffs = { none: {} };
+    }
     if (stage) where.stage = enquirySchema.shape.stage.parse(stage);
     if (ownerId) where.ownerId = ownerId;
     if (companyId) where.companyId = companyId;

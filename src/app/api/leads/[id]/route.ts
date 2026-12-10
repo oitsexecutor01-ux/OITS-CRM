@@ -1,3 +1,5 @@
+import { Prisma } from "@prisma/client";
+import { retryTransactionConflict } from "@/lib/retry-transaction-conflict";
 import { withRealtime } from "@/lib/realtime/publish";
 import { crmReadScopes } from "@/lib/org-access";
 import { assertWorkOwner, assertScopedAssignment } from "@/lib/work-access";
@@ -5,7 +7,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { leadSchema } from "@/lib/validators";
-import { handleApiError } from "@/lib/api-helpers";
+import { ApiError, handleApiError } from "@/lib/api-helpers";
 
 export async function GET(
   _request: Request,
@@ -55,36 +57,39 @@ async function PATCHHandler(
   try {
     const { id } = await context.params;
     const body = await request.json();
-    const parsed = leadSchema.parse(body);
+    const stageOnly = body && typeof body === "object" && !Array.isArray(body) && Object.keys(body).length === 1 && "status" in body;
+    const stage = stageOnly ? leadSchema.pick({ status: true }).required().parse(body).status : undefined;
+    const parsed = stageOnly ? null : leadSchema.parse(body);
 
-    const scope = await crmReadScopes(user);
-    const where = { id, AND: [scope.lead] };
-    const existing = await prisma.lead.findUnique({ where });
-    if (!existing) return NextResponse.json({ error: "Lead not found." }, { status: 404 });
-    assertWorkOwner(user, existing.assignedStaffId);
-    await assertScopedAssignment(user, parsed.assignedStaffId, existing.assignedStaffId);
-
-    if (parsed.status === "CONVERTED" && !existing.convertedEnquiryId) {
-      return NextResponse.json({ error: "Use Convert to Enquiry to convert this lead." }, { status: 400 });
-    }
-
-    const lead = await prisma.$transaction(async (tx) => {
+    const lead = await retryTransactionConflict(() => prisma.$transaction(async (tx) => {
+      const scope = await crmReadScopes(user, tx);
+      const where = { id, AND: [scope.lead] };
+      const existing = await tx.lead.findUnique({ where });
+      if (!existing) throw new ApiError("Lead not found.", 404);
+      assertWorkOwner(user, existing.assignedStaffId);
+      if (parsed) await assertScopedAssignment(user, parsed.assignedStaffId, existing.assignedStaffId, tx);
+      const nextStatus = stage ?? parsed?.status ?? existing.status;
+      if (nextStatus === "CONVERTED" && !existing.convertedEnquiryId) {
+        throw new ApiError("Use Convert to Enquiry to convert this lead.");
+      }
       const updated = await tx.lead.update({
         where: { ...where, assignedStaffId: existing.assignedStaffId, status: existing.status },
         data: {
-          companyName: parsed.companyName,
-          contactName: parsed.contactName,
-          jobTitle: parsed.jobTitle || null,
-          email: parsed.email || null,
-          phone: parsed.phone || null,
-          whatsappNumber: parsed.whatsappNumber || null,
-          city: parsed.city || null,
-          industry: parsed.industry || null,
-          source: parsed.source,
-          ...(parsed.service !== undefined ? { profile: { ...(existing.profile && typeof existing.profile === "object" && !Array.isArray(existing.profile) ? existing.profile : {}), service: parsed.service } } : {}),
-          status: existing.convertedEnquiryId ? "CONVERTED" : parsed.status ?? existing.status,
-          notes: parsed.notes || null,
-          assignedStaffId: parsed.assignedStaffId === undefined ? existing.assignedStaffId : parsed.assignedStaffId || null,
+          ...(parsed ? {
+            companyName: parsed.companyName,
+            contactName: parsed.contactName,
+            jobTitle: parsed.jobTitle || null,
+            email: parsed.email || null,
+            phone: parsed.phone || null,
+            whatsappNumber: parsed.whatsappNumber || null,
+            city: parsed.city || null,
+            industry: parsed.industry || null,
+            source: parsed.source,
+            ...(parsed.service !== undefined ? { profile: { ...(existing.profile && typeof existing.profile === "object" && !Array.isArray(existing.profile) ? existing.profile : {}), service: parsed.service } } : {}),
+            notes: parsed.notes || null,
+            assignedStaffId: parsed.assignedStaffId === undefined ? existing.assignedStaffId : parsed.assignedStaffId || null,
+          } : {}),
+          status: existing.convertedEnquiryId ? "CONVERTED" : nextStatus,
         },
         include: {
           assignedStaff: { select: { id: true, name: true, role: true } },
@@ -97,7 +102,7 @@ async function PATCHHandler(
         companyId: updated.companyId, leadId: updated.id,
       } });
       return updated;
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000, maxWait: 10000 }));
 
     return NextResponse.json({ lead });
   } catch (error) {

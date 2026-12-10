@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MessageSquare, Mail } from "lucide-react";
@@ -22,6 +22,7 @@ export function DataRowActions({ record, contact, onChanged, onMoveToCampaign, c
   record: ActionDataRecord; contact: ProfileContact | null; onChanged: () => void; onMoveToCampaign?: () => void; campaignId?: string;
 }) {
   const router = useRouter();
+  const movePending = useRef(false);
   const [moving, setMoving] = useState(false);
   const [error, setError] = useState("");
   const phone = normalizePhone(contact?.phone || contact?.whatsappNumber);
@@ -31,15 +32,20 @@ export function DataRowActions({ record, contact, onChanged, onMoveToCampaign, c
   const email = contact?.email?.trim() || "";
   const canEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
   async function move() {
-    if (moving) return;
+    if (movePending.current) return;
+    movePending.current = true;
     setMoving(true); setError("");
     try {
-      const response = await fetch(`/api/data/${encodeURIComponent(record.id)}/to-lead`, { method: "POST" });
+      const response = await fetch(`/api/data/${encodeURIComponent(record.id)}/to-lead`, { method: "POST", signal: AbortSignal.timeout(120_000) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to move to Leads.");
       onChanged(); router.push("/leads");
-    } catch (error) { setError(error instanceof Error ? error.message : "Unable to move to Leads."); }
-    finally { setMoving(false); }
+    } catch (error) {
+      setError(error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")
+        ? "The move response took too long. Check Leads or refresh this campaign before trying again."
+        : error instanceof Error ? error.message : "Unable to move to Leads.");
+    }
+    finally { movePending.current = false; setMoving(false); }
   }
   return <>
         <div className="space-y-2">

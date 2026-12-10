@@ -1,3 +1,4 @@
+import { retryTransactionConflict } from "@/lib/retry-transaction-conflict";
 import { withRealtime } from "@/lib/realtime/publish";
 import { moveWorkflowWork } from "@/lib/workflow-work";
 import { saveProfileContact, primaryProfileContact } from "@/lib/profile-contact";
@@ -15,7 +16,7 @@ async function POSTHandler(_request: Request, context: { params: Promise<{ id: s
   if (errorResponse) return errorResponse;
   try {
     const { id } = await context.params;
-    const lead = await prisma.$transaction(async (tx) => {
+    const lead = await retryTransactionConflict(() => prisma.$transaction(async (tx) => {
       const scope = await crmReadScopes(user, tx);
       const record = await tx.dataRecord.findFirst({
         where: { id, ownerId: scope.ownerIds, company: scope.sheetCompany },
@@ -47,7 +48,7 @@ async function POSTHandler(_request: Request, context: { params: Promise<{ id: s
         staffId: user.id, companyId: record.companyId, leadId: lead.id,
       } });
       return lead;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000, maxWait: 10000 });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000, maxWait: 10000 }));
     return NextResponse.json({ lead });
   } catch (error) { return handleApiError(error); }
 }

@@ -1,3 +1,4 @@
+import { retryTransactionConflict } from "@/lib/retry-transaction-conflict";
 import { withRealtime } from "@/lib/realtime/publish";
 import { Prisma } from "@prisma/client";
 import { ensureRepeatLead } from "@/lib/sales-flow";
@@ -76,17 +77,15 @@ async function PATCHHandler(
     const body = await request.json();
     const parsed = patchEnquirySchema.parse(body);
 
-    const scope = await crmReadScopes(user);
-    const where = { id, AND: [scope.enquiry] };
-    const existing = await prisma.enquiry.findUnique({ where });
-    if (!existing) {
-      return NextResponse.json({ error: "Enquiry not found." }, { status: 404 });
-    }
+    const updated = await retryTransactionConflict(() => prisma.$transaction(async (tx) => {
+      // Each retry must use the current owner and stage, not the failed snapshot.
+      const scope = await crmReadScopes(user, tx);
+      const where = { id, AND: [scope.enquiry] };
+      const existing = await tx.enquiry.findUnique({ where });
+      if (!existing) throw new ApiError("Enquiry not found.", 404);
+      assertWorkOwner(user, existing.ownerId);
+      await assertScopedAssignment(user, parsed.ownerId, existing.ownerId, tx);
 
-    assertWorkOwner(user, existing.ownerId);
-    await assertScopedAssignment(user, parsed.ownerId, existing.ownerId);
-
-    const updated = await prisma.$transaction(async (tx) => {
       if (parsed.companyId && parsed.companyId !== existing.companyId) {
         const company = await tx.company.findUnique({ where: { id: parsed.companyId, AND: [scope.company] }, select: { id: true } });
         if (!company) throw new ApiError("Company not found.", 404);
@@ -153,7 +152,7 @@ async function PATCHHandler(
 
       if (enquiry.stage === "REPEAT") await ensureRepeatLead(tx, enquiry, user.id);
       return enquiry;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000, maxWait: 10000 });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000, maxWait: 10000 }));
 
     return NextResponse.json({ enquiry: updated });
   } catch (error) {

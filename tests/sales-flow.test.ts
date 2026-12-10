@@ -2,6 +2,7 @@ import "./helpers/next-request-context";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
+import { Prisma } from "@prisma/client";
 import { prisma } from "../src/lib/prisma";
 import { SESSION_COOKIE_NAME, signSessionToken } from "../src/lib/auth";
 import { GET as listData, POST as createData } from "../src/app/api/data/route";
@@ -48,6 +49,8 @@ test("Data → Lead → Enquiry → Repeat → Lead → Won → Client preserves
     { id: "director", orgRole: "DIRECTOR", reportsToId: null },
   ].map(user => ({ ...user, role: "SALES_STAFF" as const, name: user.id, email: `${user.id}@test.invalid`, isActive: true }));
   let actor = users[1];
+  let remainingConflicts = 0;
+  let transactionAttempts = 0;
   let transactionOptions: { timeout?: number; maxWait?: number; isolationLevel?: string } | undefined;
   const companies: Row[] = [], records: Row[] = [], leads: Row[] = [], enquiries: Row[] = [], contacts: Row[] = [], clients: Row[] = [], activities: Row[] = [], handoffs: Row[] = [];
   const stub = (target: object, key: string, replacement: unknown) => {
@@ -60,6 +63,11 @@ test("Data → Lead → Enquiry → Repeat → Lead → Won → Client preserves
   stub(prisma.user, "findMany", async () => users);
   stub(prisma, "$transaction", async (fn: (tx: typeof prisma) => unknown, options?: typeof transactionOptions) => {
     transactionOptions = options;
+    transactionAttempts++;
+    if (remainingConflicts > 0) {
+      remainingConflicts--;
+      throw new Prisma.PrismaClientKnownRequestError("Serialization conflict", { code: "P2034", clientVersion: "6.19.3" });
+    }
     return fn(prisma);
   });
   const hydrate = (kind: string, row: Row): Row => {
@@ -141,13 +149,39 @@ test("Data → Lead → Enquiry → Repeat → Lead → Won → Client preserves
   assert.equal(leads[0].email, profile.contact.email);
   assert.equal(contacts.length, 2, "Promotion reuses the selected scanned contact, even if another primary exists");
   const firstLead = leads[0];
-  for (const status of ["PROPOSAL_SENT", "QUALIFIED", "QUOTATION"]) {
+  const originalEmail = firstLead.email;
+  const originalProfile = structuredClone(firstLead.profile);
+  // Imported data can have legacy fields which should not block a stage-only edit.
+  firstLead.email = "legacy-import-without-valid-email";
+  remainingConflicts = 1;
+  const stageAttempts = transactionAttempts;
+  response = await call(updateLead, `leads/${firstLead.id}`, { status: "PROPOSAL_SENT" }, "PATCH");
+  assert.equal(response.status, 200, JSON.stringify(await response.json()));
+  assert.equal(transactionAttempts - stageAttempts, 2, "Stage changes retry rolled-back conflicts");
+  assert.equal(firstLead.status, "PROPOSAL_SENT");
+  assert.equal(firstLead.email, "legacy-import-without-valid-email", "Stage-only edits preserve existing contact fields");
+  assert.deepEqual(firstLead.profile, originalProfile);
+  firstLead.email = originalEmail;
+  for (const status of ["QUALIFIED", "QUOTATION"]) {
     response = await call(updateLead, `leads/${firstLead.id}`, { ...firstLead, status }, "PATCH");
     assert.equal(response.status, 200);
   }
   assert.equal(activities.filter(a => a.leadId === firstLead.id && a.type === "STAGE_CHANGE").length, 4);
   const proposal = { title: "Advertising Film Project", service: profile.service, requirement: profile.agreedScope, quotedAmount: 55000 };
+  // Assigned Lead access governs conversion even when its shared Company is
+  // assigned to another executive. Reuse the linked company instead of duplicating it.
+  const originalCompanyOwner = companies[0].assignedStaffId;
+  const originalSheetOwner = companies[0].sheetOwnerId;
+  companies[0].assignedStaffId = users[2].id;
+  companies[0].sheetOwnerId = null;
+  const companyCount = companies.length;
+  remainingConflicts = 1;
+  const conversionAttempts = transactionAttempts;
   response = await call(toEnquiry, `leads/${firstLead.id}/convert`, proposal);
+  assert.equal(transactionAttempts - conversionAttempts, 2, "Enquiry conversion retries rolled-back conflicts");
+  assert.equal(companies.length, companyCount, "Conversion reuses the Lead's linked Company");
+  companies[0].assignedStaffId = originalCompanyOwner;
+  companies[0].sheetOwnerId = originalSheetOwner;
   assert.equal(response.status, 201, JSON.stringify(await response.json()));
   assert.equal(enquiries.length, 1); assert.equal(companies.length, 1);
   assert.equal(firstLead.status, "CONVERTED");
@@ -156,9 +190,16 @@ test("Data → Lead → Enquiry → Repeat → Lead → Won → Client preserves
   assert.deepEqual(enquiries[0].profile, records[0].payload);
   response = await call(updateEnquiry, `enquiries/${enquiries[0].id}`, { currency: "USD" }, "PATCH");
   assert.equal(response.status, 200);
-  for (const stage of ["PROPOSAL_SENT", "QUALIFIED", "QUOTATION", "NEGOTIATION", "WON", "REPEAT", "REPEAT", "WON", "REPEAT"]) {
+  for (const stage of ["PROPOSAL_SENT", "QUALIFIED", "QUOTATION", "NEGOTIATION", "QUALIFIED", "NEGOTIATION", "QUOTATION", "NEGOTIATION", "WON", "REPEAT", "REPEAT", "WON", "REPEAT"]) {
+    const beforeStage: string = enquiries[0].stage;
+    const previousHistory = activities.filter(a => a.enquiryId === enquiries[0].id && a.summary.startsWith("Stage moved from")).length;
+    remainingConflicts = 1;
+    const attemptsBeforeStage = transactionAttempts;
     response = await call(updateEnquiry, `enquiries/${enquiries[0].id}`, { stage }, "PATCH");
     assert.equal(response.status, 200, JSON.stringify(await response.json()));
+    assert.equal(enquiries[0].stage, stage);
+    assert.equal(transactionAttempts - attemptsBeforeStage, 2, `${beforeStage} → ${stage} retries a rolled-back conflict`);
+    assert.equal(activities.filter(a => a.enquiryId === enquiries[0].id && a.summary.startsWith("Stage moved from")).length, previousHistory + (beforeStage === stage ? 0 : 1), "Stage history is recorded once");
     assert.equal(enquiries[0].currency, "USD", "A stage-only update must preserve the quoted currency");
   }
   response = await call(updateEnquiry, `enquiries/${enquiries[0].id}`, { notes: "Updated repeat notes" }, "PATCH");
@@ -183,7 +224,11 @@ test("Data → Lead → Enquiry → Repeat → Lead → Won → Client preserves
   actor = users[2];
   assert.equal((await call(toClient, `enquiries/${next.id}/convert-client`, {})).status, 404);
   actor = users[1];
+  remainingConflicts = 1;
+  const clientConversionAttempts = transactionAttempts;
   response = await call(toClient, `enquiries/${next.id}/convert-client`, {});
+  assert.equal(transactionAttempts - clientConversionAttempts, 2, "Client conversion retries rolled-back conflicts");
+  assert.equal(transactionOptions?.timeout, 60000, "Client and delivery handoff writes allow remote database round trips");
   assert.equal(response.status, 201, JSON.stringify(await response.json()));
   assert.equal(clients.length, 1); assert.equal(companies.length, 1);
   assert.equal(clients[0].acceptedQuoteRef, profile.acceptedQuoteRef);

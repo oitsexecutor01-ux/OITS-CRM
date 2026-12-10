@@ -66,6 +66,7 @@ export default function EnquiriesPage() {
   const { user } = useAuth();
   const router = useRouter();
   const [actionError, setActionError] = useState("");
+  const clientConversionPending = useRef(false);
   const [convertingId, setConvertingId] = useState<string | null>(null);
   const canWrite = user ? hasUserPermission(user, "enquiries:write") : false;
 
@@ -98,28 +99,35 @@ export default function EnquiriesPage() {
   const [formError, setFormError] = useState<string | null>(null);
 
   const searchSequence = useRef(0);
-  const loadEnquiries = useCallback(async () => {
+  const interactionPending = useRef(false);
+  useEffect(() => { interactionPending.current = modalOpen || updatingStage || !!draggedId || !!convertingId; }, [modalOpen, updatingStage, draggedId, convertingId]);
+  const loadEnquiries = useCallback(async (background = false, signal?: AbortSignal, deferWhileInteracting = false) => {
+    if (deferWhileInteracting && interactionPending.current) return;
     const sequence = ++searchSequence.current;
-    setLoading(true);
+    if (!background) setLoading(true);
     try {
-      const params = new URLSearchParams();
+      const params = new URLSearchParams({ unconverted: "true" });
       if (search.trim()) params.set("search", search.trim());
       if (stageFilter) params.set("stage", stageFilter);
       if (ownerFilter) params.set("ownerId", ownerFilter);
-      const res = await fetch(`/api/enquiries?${params.toString()}`);
+      const res = await fetch(`/api/enquiries?${params.toString()}`, { signal, cache: "no-store" });
       const json = await res.json();
-      if (sequence !== searchSequence.current) return;
+      if (signal?.aborted || sequence !== searchSequence.current) return;
       if (!res.ok) throw new Error(json.error || "Unable to load enquiries.");
-      setEnquiries(json.enquiries || []);
+      if (deferWhileInteracting && interactionPending.current) return;
+      const next: EnquiryRow[] = json.enquiries || [];
+      setEnquiries(current => background && JSON.stringify(current) === JSON.stringify(next) ? current : next);
     } catch (error) {
-      if (sequence !== searchSequence.current) return;
+      if (signal?.aborted || sequence !== searchSequence.current) return;
+      // Keep the current board and any interaction intact on a background failure.
+      if (background) return;
       setEnquiries([]);
       setActionError(error instanceof Error ? error.message : "Unable to load enquiries.");
     } finally {
       if (sequence === searchSequence.current) setLoading(false);
     }
   }, [search, stageFilter, ownerFilter]);
-  useLiveRefresh(["enquiries", "leads", "clients", "companies", "contacts", "team"], () => loadEnquiries());
+  useLiveRefresh(["enquiries", "leads", "clients", "companies", "contacts", "team"], signal => loadEnquiries(true, signal, true), !loading && !modalOpen && !updatingStage && !draggedId && !convertingId);
 
 
   useEffect(() => {
@@ -185,7 +193,7 @@ export default function EnquiriesPage() {
         return;
       }
       setModalOpen(false);
-      loadEnquiries();
+      void loadEnquiries(true);
     } catch {
       setFormError("Network error.");
     } finally {
@@ -211,10 +219,12 @@ export default function EnquiriesPage() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Unable to update stage.");
-      await loadEnquiries();
+      await loadEnquiries(true);
     } catch (error) {
+      // Restore the card even if the follow-up background read also fails.
+      setEnquiries(current => current.map(row => row.id === enquiryId ? { ...row, stage: enquiry.stage } : row));
       setActionError(error instanceof Error ? error.message : "Unable to update stage.");
-      await loadEnquiries();
+      await loadEnquiries(true);
     } finally {
       stageUpdatePending.current = false;
       setUpdatingStage(false);
@@ -222,15 +232,17 @@ export default function EnquiriesPage() {
   };
 
   const goToClient = async (id: string) => {
-    if (stageUpdatePending.current || convertingId) return;
+    if (stageUpdatePending.current || clientConversionPending.current) return;
+    clientConversionPending.current = true;
     setConvertingId(id); setActionError("");
     try {
       const res = await fetch(`/api/enquiries/${id}/convert-client`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Unable to move enquiry to Clients.");
+      setEnquiries(current => current.filter(enquiry => enquiry.id !== id));
       router.push(`/clients/${json.client.id}`);
     } catch (error) { setActionError(error instanceof Error ? error.message : "Unable to move enquiry to Clients."); }
-    finally { setConvertingId(null); }
+    finally { clientConversionPending.current = false; setConvertingId(null); }
   };
 
   return (

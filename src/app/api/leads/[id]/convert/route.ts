@@ -1,3 +1,4 @@
+import { retryTransactionConflict } from "@/lib/retry-transaction-conflict";
 import { withRealtime } from "@/lib/realtime/publish";
 import { moveWorkflowWork } from "@/lib/workflow-work";
 import { saveProfileContact, primaryProfileContact } from "@/lib/profile-contact";
@@ -23,8 +24,8 @@ async function POSTHandler(
     const body = await request.json();
     const parsed = convertLeadSchema.parse(body);
 
-    const scope = await crmReadScopes(user);
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await retryTransactionConflict(() => prisma.$transaction(async (tx) => {
+      const scope = await crmReadScopes(user, tx);
       const lead = await tx.lead.findUnique({ where: { id, AND: [scope.lead] }, include: { activities: true } });
       if (!lead) throw new ApiError("Lead not found.", 404);
       assertWorkOwner(user, lead.assignedStaffId);
@@ -35,8 +36,10 @@ async function POSTHandler(
       const normalized = user.orgRole ? `sheet:${user.id}:${nameKey}` : nameKey;
       let company = parsed.existingCompanyId
         ? await tx.company.findUnique({ where: { id: parsed.existingCompanyId } })
-        : lead.companyId ? await tx.company.findUnique({ where: { id: lead.companyId, AND: [scope.company] } })
+        : lead.companyId ? await tx.company.findUnique({ where: { id: lead.companyId, AND: [scope.sheetCompany] } })
           : await tx.company.findFirst({ where: { normalizedName: normalized } });
+
+      if (lead.companyId && !parsed.existingCompanyId && !company) throw new ApiError("The linked company is unavailable. Refresh the lead before converting.", 404);
 
       if (parsed.existingCompanyId && !company) throw new ApiError("Selected company not found.", 404);
 
@@ -55,7 +58,7 @@ async function POSTHandler(
         });
       }
 
-      await assertLinkedWork(tx, user, { companyId: company.id });
+      await assertLinkedWork(tx, user, { companyId: company.id, leadId: lead.id });
 
       // A scanned profile identifies its selected person; a shared phone number
       // must not substitute another primary/branch contact during conversion.
@@ -154,7 +157,7 @@ async function POSTHandler(
       });
 
       return { lead: updatedLead, enquiry, company, contact };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000, maxWait: 10000 });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000, maxWait: 10000 }));
 
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
