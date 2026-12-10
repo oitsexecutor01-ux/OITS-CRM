@@ -1,4 +1,6 @@
 "use client";
+
+import { PasswordInput } from "@/components/PasswordInput";
 import { useCallback, useEffect, useState } from "react";
 import type { Department, OrgRole, UserRole } from "@prisma/client";
 import { useAuth } from "@/components/AppShell";
@@ -91,7 +93,7 @@ export default function TeamPage() {
       <label className="grid gap-1 text-sm">Department<input maxLength={100} placeholder="e.g. Production" className={field} value={form.departmentName} onChange={e => setForm({ ...form, departmentName: e.target.value })} /></label>
       {!editing?.isOwner && <><label className="grid gap-1 text-sm">Reports To<select required className={field} value={form.reportsToId} onChange={e => setForm({ ...form, reportsToId: e.target.value })}><option value="">Choose reporting person</option>{parents.map(m => <option key={m.id} value={m.id}>{m.name} · {label(m)}</option>)}</select></label><label className="flex gap-2 text-sm"><input type="checkbox" checked={form.manageTeam} onChange={e => setForm({ ...form, manageTeam: e.target.checked })} />Allow team management</label><ModulePermissions available={eligiblePermissions} selected={form.permissions} onChange={permissions => setForm(current => ({ ...current, permissions }))} /></>}
       {!editing && <label className="flex gap-2 text-sm"><input type="checkbox" checked={form.invite} onChange={e => setForm({ ...form, invite: e.target.checked })} />Invite staff to set their own password</label>}
-      {(editing || !form.invite) && <label className="grid gap-1 text-sm">{editing ? "New password (optional)" : "Password"}<input required={!editing} type="password" minLength={8} className={field} value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} /></label>}
+      {(editing || !form.invite) && <label className="grid gap-1 text-sm">{editing ? "New password (optional)" : "Password"}<PasswordInput required={!editing} autoComplete="new-password" type="password" minLength={8} className={field} value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} /></label>}
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       <button disabled={busy} className={button}>{busy ? "Saving…" : "Save account"}</button>
     </form></Modal>

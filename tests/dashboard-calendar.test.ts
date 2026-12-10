@@ -6,7 +6,7 @@ import type { OrgRole } from "@prisma/client";
 import { prisma } from "../src/lib/prisma";
 import { SESSION_COOKIE_NAME, signSessionToken } from "../src/lib/auth";
 import { GET } from "../src/app/api/dashboard/calendar/route";
-import { calendarMonthRange, eventDay, monthDays, shiftMonth } from "../src/lib/dashboard-calendar";
+import { calendarMonthRange, countCalendarDates, countCalendarStatuses, eventDay, monthDays, shiftMonth } from "../src/lib/dashboard-calendar";
 
 test("calendar months and days handle IST midnight, leap years and year changes", () => {
   const range = calendarMonthRange("2026-12");
@@ -22,6 +22,23 @@ test("calendar months and days handle IST midnight, leap years and year changes"
   assert.equal(leap.length % 7, 0);
   assert.equal(leap.indexOf("2028-02-01"), 2);
   assert.equal(monthDays("2026-02").filter(Boolean).length, 28);
+});
+
+test("calendar counts include every monthly record, grouped by its IST day", () => {
+  const dates = Array.from({ length: 40 }, () => "2026-12-10");
+  dates.push(eventDay(new Date("2026-12-10T18:30:00Z")));
+  assert.deepEqual(countCalendarDates(dates), { "2026-12-10": 40, "2026-12-11": 1 });
+  assert.deepEqual(countCalendarDates([]), {});
+});
+
+test("work calendars keep completed, ongoing, next and blocked counts separate on mixed dates", () => {
+  const rows = ["COMPLETED", "COMPLETED", "IN_PROGRESS", "TODO", "PENDING_APPROVAL", "APPROVED", "BLOCKED", "CHANGES_REQUESTED"].map(status => ({ date: "2026-12-10", status }));
+  rows.push({ date: "2026-12-11", status: "TODO" });
+  assert.deepEqual(countCalendarStatuses(rows), {
+    "2026-12-10": { completed: 2, progress: 1, next: 3, blocked: 2 },
+    "2026-12-11": { next: 1 },
+  });
+  assert.deepEqual(countCalendarStatuses([]), {});
 });
 
 type Row = Record<string, unknown>;

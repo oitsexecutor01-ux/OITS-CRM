@@ -8,6 +8,7 @@ import { AiRobotAvatar } from "./AiRobotAvatar";
 import { useLiveRefresh } from "./RealtimeProvider";
 import type { AiWorkContext } from "@/lib/ai-work-context";
 import { formatInTimezone } from "@/lib/timezone";
+import { clampAiLauncher } from "@/lib/ai-launcher-position";
 
 type Message = { role: "user" | "assistant"; content: string };
 const suggestions = ["Innaiku enna work pending?", "Which follow-ups need attention first?", "Summarize my team's tasks and daily logs"];
@@ -23,6 +24,9 @@ export function AiAssistant() {
   const [work, setWork] = useState<AiWorkContext | null>(null);
   const [workError, setWorkError] = useState("");
   const launcher = useRef<HTMLButtonElement>(null);
+  const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
+  const drag = useRef<{ pointerId: number; x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
+  const suppressClick = useRef(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const pending = useRef<AbortController | null>(null);
@@ -46,6 +50,11 @@ export function AiAssistant() {
   useLiveRefresh(["follow-ups", "tasks", "daily-logs", "team"], loadWork);
 
   useEffect(() => () => pending.current?.abort(), []);
+  useEffect(() => {
+    const resize = () => setPosition(current => current ? clampAiLauncher(current, window.innerWidth, window.innerHeight) : null);
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
   useEffect(() => {
     if (open) input.current?.focus();
   }, [open]);
@@ -84,7 +93,8 @@ export function AiAssistant() {
   }
 
   return (
-    <div className="fixed bottom-[calc(176px+env(safe-area-inset-bottom,0px))] right-4 z-40 sm:right-6 lg:bottom-16">
+    <div className="fixed bottom-[calc(104px+env(safe-area-inset-bottom,0px))] right-4 z-40 sm:right-6 lg:bottom-16"
+      style={!open && position ? { left: position.x, top: position.y, right: "auto", bottom: "auto" } : undefined}>
       {open && (
         <section id="oits-ai-chat" role="dialog" aria-modal="false" aria-labelledby="oits-ai-title"
           onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}
@@ -133,10 +143,47 @@ export function AiAssistant() {
           <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-primary"><Sparkles size={13} /> Your work update</p>
           <button type="button" onClick={() => { setOpen(true); setHint(false); }} className="text-left text-xs leading-relaxed">{workError || summary}<span className="mt-1 block text-[10px] text-muted-foreground">Your accessible team · Tap to review</span></button>
         </div>}
-        <button ref={launcher} type="button" onClick={() => { setOpen(true); setHint(false); }} aria-label="Open OITS AI assistant" aria-expanded={open} aria-controls="oits-ai-chat" title="Ask OITS AI" className="group relative flex h-16 w-16 items-center justify-center rounded-full border border-border bg-card shadow-lg transition hover:-translate-y-1 hover:shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring motion-reduce:transform-none">
+        <button ref={launcher} type="button"
+          onPointerDown={event => {
+            if (!event.isPrimary || event.button !== 0) return;
+            const rect = event.currentTarget.getBoundingClientRect();
+            suppressClick.current = false;
+            drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, left: rect.left, top: rect.top, moved: false };
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerMove={event => {
+            const current = drag.current;
+            if (!current || current.pointerId !== event.pointerId) return;
+            const dx = event.clientX - current.x, dy = event.clientY - current.y;
+            if (!current.moved && Math.hypot(dx, dy) < 6) return;
+            current.moved = true; suppressClick.current = true;
+            setHint(false);
+            setPosition(clampAiLauncher({ x: current.left + dx, y: current.top + dy }, window.innerWidth, window.innerHeight));
+          }}
+          onPointerUp={event => {
+            if (drag.current?.pointerId !== event.pointerId) return;
+            drag.current = null;
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+          }}
+          onPointerCancel={() => { drag.current = null; }}
+          onLostPointerCapture={() => { drag.current = null; }}
+          onKeyDown={event => {
+            const steps: Record<string, [number, number]> = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] };
+            const step = steps[event.key];
+            if (!step) return;
+            event.preventDefault();
+            const rect = event.currentTarget.getBoundingClientRect();
+            setHint(false);
+            setPosition(clampAiLauncher({ x: rect.left + step[0], y: rect.top + step[1] }, window.innerWidth, window.innerHeight));
+          }}
+          onClick={event => {
+            if (suppressClick.current && event.detail !== 0) { suppressClick.current = false; return; }
+            setOpen(true); setHint(false);
+          }} aria-label="Open OITS AI assistant" aria-describedby="ai-move-help" aria-expanded={open} aria-controls="oits-ai-chat" title="Drag to move · Click to chat" className="group relative flex h-16 w-16 touch-none select-none cursor-grab items-center justify-center rounded-full bg-transparent active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
           <AiRobotAvatar className="h-[60px] w-[60px]" />
           <span className="absolute bottom-0 right-0 rounded-full border-2 border-card bg-primary px-1.5 py-0.5 text-[9px] font-bold text-primary-foreground">AI</span>
         </button>
+        <span id="ai-move-help" className="sr-only">Drag to move, or use arrow keys when focused. Click or press Enter to open chat.</span>
       </>}
     </div>
   );

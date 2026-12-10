@@ -87,6 +87,32 @@ test("tasks enforce downward assignment and reporting-team reads, counts, detail
     assert.equal((await getDetail()).status, 200); assert.equal((await addLog()).status, 201);
     validAssignee = false; assert.equal((await post()).status, 403);
     assert.equal((await getDetail("missing")).status, 404);
+    assert.equal((await get("date=2026-12-10&assigneeId=staff-a")).status, 200);
+    assert.equal(listWhere.assigneeId, "staff-a");
+    assert.deepEqual(listWhere.AND, [
+      {},
+      { OR: [
+        { dueDate: "2026-12-10" },
+        { dueDate: null, createdAt: { gte: new Date("2026-12-09T18:30:00Z"), lt: new Date("2026-12-10T18:30:00Z") } },
+      ] },
+    ]);
+    assert.deepEqual(countWhere, listWhere);
+    assert.equal((await get("date=2026-02-30")).status, 400);
+    assert.equal((await get("date=invalid")).status, 400);
+    user.id = "staff-a"; user.role = "SALES_STAFF";
+    const calendarResponse = await get("calendar=true&month=2026-12&status=TODO");
+    assert.equal(calendarResponse.status, 200);
+    assert.deepEqual((await calendarResponse.json()).counts, {});
+    assert.deepEqual(listWhere.AND, [
+      { OR: [{ assigneeId: { in: ["staff-a"] } }, { createdById: "staff-a" }] },
+      { OR: [
+        { dueDate: { gte: "2026-12-01", lt: "2027-01-01" } },
+        { dueDate: null, createdAt: { gte: new Date("2026-11-30T18:30:00Z"), lt: new Date("2026-12-31T18:30:00Z") } },
+      ] },
+    ]);
+    assert.equal(listWhere.status, "TODO");
+    assert.equal((await get("calendar=true&month=2026-13")).status, 400);
+
     assert.equal((await get("page=0")).status, 400);
     user.isActive = false; assert.equal((await getDetail()).status, 401);
   } finally { restores.reverse().forEach((restore) => restore()); }

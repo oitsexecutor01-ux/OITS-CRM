@@ -1,5 +1,9 @@
 "use client";
 
+import { CollapsibleFilters } from "@/components/CollapsibleFilters";
+
+import { WorkDateCalendar } from "@/components/WorkDateCalendar";
+
 import { useLiveRefresh } from "@/components/RealtimeProvider";
 
 import { PushNotifications } from "@/components/PushNotifications";
@@ -7,7 +11,7 @@ import { PageHelp } from "@/components/PageHelp";
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BellRing,
   Volume2,
@@ -21,6 +25,7 @@ import { canEditWork } from "@/lib/work-permissions";
 import { Modal } from "@/components/Modal";
 import { playAlarmChime, showBrowserNotification } from "@/lib/alarm";
 import { formatInTimezone, toIstDateTimeInput } from "@/lib/timezone";
+import { attendanceDate } from "@/lib/attendance";
 
 interface ReminderRow {
   id: string;
@@ -37,6 +42,9 @@ interface ReminderRow {
 export default function RemindersPage() {
   const { user } = useAuth();
   const [search, setSearch] = useState("");
+  const [date, setDate] = useState(() => attendanceDate());
+  const [error, setError] = useState("");
+  const sequence = useRef(0);
   const [reminders, setReminders] = useState<ReminderRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("");
@@ -54,16 +62,20 @@ export default function RemindersPage() {
   const [newRemindAt, setNewRemindAt] = useState("");
 
   const loadReminders = useCallback(async () => {
+    const requestId = ++sequence.current;
     try {
-      const params = new URLSearchParams();
+      const params = new URLSearchParams({ date });
       if (statusFilter) params.set("status", statusFilter);
-      const res = await fetch(`/api/reminders?${params.toString()}`);
+      const res = await fetch(`/api/reminders?${params.toString()}`, { cache: "no-store" });
       const json = await res.json();
-      setReminders(json.reminders || []);
+      if (!res.ok) throw new Error(json.error || "Unable to load reminders.");
+      if (requestId === sequence.current) { setReminders(json.reminders || []); setError(""); }
+    } catch (err) {
+      if (requestId === sequence.current) setError(err instanceof Error ? err.message : "Unable to load reminders.");
     } finally {
-      setLoading(false);
+      if (requestId === sequence.current) setLoading(false);
     }
-  }, [statusFilter]);
+  }, [date, statusFilter]);
   useLiveRefresh(["reminders", "follow-ups", "team"], () => loadReminders());
 
 
@@ -124,7 +136,7 @@ export default function RemindersPage() {
     loadReminders();
   };
 
-  const visibleRows = reminders.filter(row => matchesSearch(search, row.title, row.message, row.user.name, row.status, row.targetType, row.remindAt));
+  const visibleRows = reminders.filter(row => attendanceDate(new Date(row.remindAt)) === date && matchesSearch(search, row.title, row.message, row.user.name, row.status, row.targetType, row.remindAt));
 
   return (
     <div className="space-y-6">
@@ -165,7 +177,15 @@ export default function RemindersPage() {
 
       <PushNotifications />
 
-      <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200 bg-white p-4">
+      <CollapsibleFilters date={date} activeCount={[statusFilter, search].filter(Boolean).length}>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="grid gap-1 text-xs font-semibold text-slate-600">Reminder date (IST)
+          <input type="date" required value={date} onChange={event => { if (event.target.value) setDate(event.target.value); }} className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900" />
+        </label>
+        <button type="button" onClick={() => setDate(attendanceDate())} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Today</button>
+      </div>
+
+      <div className="mt-4 flex flex-wrap gap-1.5">
         {[
           { key: "", label: "All" },
           { key: "PENDING", label: "Scheduled" },
@@ -187,7 +207,13 @@ export default function RemindersPage() {
         ))}
       </div>
 
-      <SearchBox value={search} onChange={setSearch} label="Search reminders" placeholder="Title, message, owner or status…" />
+        <div className="mt-4"><SearchBox value={search} onChange={setSearch} label="Search reminders" placeholder="Title, message, owner or status…" /></div>
+      </CollapsibleFilters>
+
+      <WorkDateCalendar resource="reminders" label="Reminders" date={date} onChange={setDate} filters={new URLSearchParams(statusFilter ? { status: statusFilter } : {}).toString()} />
+
+
+      {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}<button type="button" onClick={() => void loadReminders()} className="ml-3 underline">Retry</button></p>}
 
       {loading ? (
         <div className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white" />

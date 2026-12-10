@@ -1,5 +1,7 @@
 "use client";
 
+import { WorkListSkeleton } from "@/components/WorkListSkeleton";
+
 import { useLiveRefresh } from "@/components/RealtimeProvider";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -73,7 +75,7 @@ export function StaffTaskDetail({ id, onUpdated, onClose }: { id: string; onUpda
   return <section className="min-w-0 rounded-2xl border border-indigo-200 bg-white p-5 shadow-2xs" aria-label="Task details and work history">
     <div className="mb-4 flex justify-between gap-3"><h2 className="text-lg font-bold text-slate-900">Task & Work Updates</h2><div className="flex gap-2"><button type="button" onClick={() => void load()} disabled={loading || saving} className={button}>Refresh</button><button type="button" onClick={onClose} disabled={saving} className={button}>Close</button></div></div>
     {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
-    {loading ? <p className="py-6 text-sm text-slate-400">Loading task…</p> : data && <>
+    {loading ? <WorkListSkeleton kind="tasks" detail /> : data && <>
       <div className="space-y-3 border-b border-slate-100 pb-5">
         <div className="flex flex-wrap gap-2 text-xs font-semibold"><span className="rounded-full bg-indigo-50 px-3 py-1 text-indigo-700">{TASK_STATUSES[data.task.status]}</span><span className="rounded-full bg-slate-100 px-3 py-1 text-slate-600">{TASK_PRIORITIES[data.task.priority]} priority</span></div>
         <h3 className="break-words text-xl font-semibold text-slate-900">{data.task.title}</h3>

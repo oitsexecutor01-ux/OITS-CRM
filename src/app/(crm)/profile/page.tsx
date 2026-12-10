@@ -1,5 +1,7 @@
 "use client";
 
+import { PasswordInput } from "@/components/PasswordInput";
+
 import { useLiveRefresh } from "@/components/RealtimeProvider";
 
 import { PageHelp } from "@/components/PageHelp";
@@ -203,7 +205,7 @@ export default function ProfilePage() {
               ] as const).map(([field, label, autoComplete]) => (
                 <div key={field}>
                   <label htmlFor={field} className="mb-1.5 block text-sm font-medium text-slate-700">{label}</label>
-                  <input id={field} name={field} type="password" autoComplete={autoComplete} required
+                  <PasswordInput id={field} name={field} type="password" autoComplete={autoComplete} required
                     minLength={field === "currentPassword" ? 1 : 6} maxLength={field === "currentPassword" ? 1024 : 72}
                     aria-describedby="password-help" disabled={changingPassword} value={passwords[field]}
                     onChange={(event) => { setPasswords(previous => ({ ...previous, [field]: event.target.value })); setPasswordError(""); setPasswordNotice(""); }}

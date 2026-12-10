@@ -9,6 +9,7 @@ import { dailyLogAuthorScope } from "@/lib/org-access";
 import { dailyLogSchema, submitDailyLogSchema, logDateSchema, dailyLogInclude, canReviewDailyLog } from "@/lib/daily-logs";
 import { attendanceDate, attendanceMonthSchema } from "@/lib/attendance";
 import { dailyLogTime } from "@/lib/daily-log-time";
+import { countCalendarDates, countCalendarStatuses } from "@/lib/dashboard-calendar";
 
 export async function GET(request: Request) {
   try {
@@ -29,6 +30,10 @@ export async function GET(request: Request) {
       ...(authorId ? { authorId } : {}), ...(status ? { status } : {}),
       ...(search ? { OR: ["title", "project", "details", "pendingWork", "blockers", "nextPlan"].map((key) => ({ [key]: { contains: search, mode: "insensitive" } })) } : {}),
     };
+    if (params.get("calendar") === "true") {
+      const logs = await prisma.dailyLog.findMany({ where, select: { workDate: true, status: true } });
+      return NextResponse.json({ counts: countCalendarDates(logs.map(log => log.workDate)), statusCounts: countCalendarStatuses(logs.map(log => ({ date: log.workDate, status: log.status }))) }, { headers: { "Cache-Control": "private, no-store" } });
+    }
     const [logs, total, members] = await Promise.all([
       prisma.dailyLog.findMany({ where, orderBy: [{ workDate: "desc" }, { createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * 25, take: 25, include: dailyLogInclude }),
       prisma.dailyLog.count({ where }),

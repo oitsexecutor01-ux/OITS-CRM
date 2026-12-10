@@ -37,3 +37,22 @@ export function shiftMonth(month: string, offset: number) {
   return new Date(Date.UTC(year, number - 1 + offset, 1)).toISOString().slice(0, 7);
 }
 export function eventDay(value: Date) { return getIstDateKey(value); }
+
+export function countCalendarDates(dates: string[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const date of dates) counts[date] = (counts[date] ?? 0) + 1;
+  return counts;
+}
+
+export type WorkCalendarStatus = "completed" | "progress" | "next" | "blocked";
+export type WorkCalendarCounts = Record<string, Partial<Record<WorkCalendarStatus, number>>>;
+
+export function countCalendarStatuses(rows: { date: string; status: string }[]): WorkCalendarCounts {
+  const counts: WorkCalendarCounts = {};
+  for (const row of rows) {
+    const status: WorkCalendarStatus = row.status === "COMPLETED" ? "completed" : row.status === "IN_PROGRESS" ? "progress" : ["BLOCKED", "CHANGES_REQUESTED"].includes(row.status) ? "blocked" : "next";
+    const day = counts[row.date] ??= {};
+    day[status] = (day[status] ?? 0) + 1;
+  }
+  return counts;
+}

@@ -1,5 +1,11 @@
 "use client";
 
+import { CollapsibleFilters } from "@/components/CollapsibleFilters";
+
+import { WorkListSkeleton } from "@/components/WorkListSkeleton";
+
+import { WorkDateCalendar } from "@/components/WorkDateCalendar";
+
 import { useLiveRefresh } from "@/components/RealtimeProvider";
 
 import { PageHelp } from "@/components/PageHelp";
@@ -30,6 +36,7 @@ export default function TasksPage() {
   const [results, setResults] = useState<Results | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [date, setDate] = useState(() => attendanceDate());
   const [status, setStatus] = useState("");
   const [member, setMember] = useState("");
   const [view, setView] = useState("");
@@ -49,7 +56,7 @@ export default function TasksPage() {
     const current = ++sequence.current;
     if (!background) setLoading(true);
     try {
-      const params = new URLSearchParams({ page: String(page) });
+      const params = new URLSearchParams({ date, page: String(page) });
       if (status) params.set("status", status);
       if (view) params.set("view", view);
       if (member) params.set("assigneeId", member);
@@ -60,7 +67,7 @@ export default function TasksPage() {
       if (current === sequence.current) { setResults(json); setError(""); }
     } catch (err) { if (current === sequence.current) { if (!background) setResults(null); setError(err instanceof Error ? err.message : "Unable to load tasks."); } }
     finally { if (current === sequence.current) setLoading(false); }
-  }, [page, status, member, search, view]);
+  }, [date, page, status, member, search, view]);
   useLiveRefresh(["tasks", "team"], () => load(true));
 
   useEffect(() => {
@@ -100,17 +107,19 @@ export default function TasksPage() {
     <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><ClipboardList className="h-6 w-6 text-indigo-600" />Staff Tasks<PageHelp page="tasks" /></h1><p className="mt-1 text-sm text-slate-500">View your work and track progress in your reporting team.</p></div>
       {canAssign && <DartAssignButton type="button" disabled={loading || !!error || saving} onClick={() => { setForm(emptyForm); setFormError(""); setAssignedTaskId(null); setOpen(true); }} />}
     </div>
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs"><div className="flex flex-wrap items-end gap-3">
+    <CollapsibleFilters date={date} activeCount={[member, status, search, view].filter(Boolean).length}><div className="flex flex-wrap items-end gap-3">
+      <div className="flex items-end gap-2"><label className="grid gap-1 text-xs font-semibold text-slate-600">Task date<input type="date" required value={date} onChange={e => { if (e.target.value) { setDate(e.target.value); setPage(1); setSelected(null); } }} className={control} /></label><button type="button" className={button} onClick={() => { setDate(attendanceDate()); setPage(1); setSelected(null); }}>Today</button></div>
       <label className="grid min-w-40 gap-1 text-xs font-semibold text-slate-600">View<select value={view} onChange={e => { setView(e.target.value); setPage(1); }} className={control}><option value="">All visible tasks</option><option value="mine">My Tasks</option><option value="assigned">Assigned by Me</option></select></label>
       <label className="grid min-w-40 gap-1 text-xs font-semibold text-slate-600">Status<select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} className={control}><option value="">All statuses</option>{Object.entries(TASK_STATUSES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
       {canAssign && <label className="grid min-w-40 gap-1 text-xs font-semibold text-slate-600">Assigned staff<select value={member} onChange={(e) => { setMember(e.target.value); setPage(1); }} className={control}><option value="">All staff</option>{results?.members.map((person) => <option key={person.id} value={person.id}>{person.name} · {roleDisplayName(person)}</option>)}</select></label>}
       <form className="flex min-w-52 flex-1 gap-2" onSubmit={(e) => { e.preventDefault(); setSearch(query.trim()); setPage(1); }}><input type="search" aria-label="Search tasks" placeholder="Search tasks or project…" value={query} maxLength={200} onChange={(e) => { setQuery(e.target.value); if (!e.target.value) { setSearch(""); setPage(1); } }} className={control} /><button type="submit" aria-label="Search" className={button}><Search className="h-4 w-4" /></button></form>
       <button type="button" disabled={loading} className={button} onClick={() => void load()}>Refresh</button>
-    </div></div>
+    </div></CollapsibleFilters>
+    <WorkDateCalendar resource="tasks" label="Tasks" date={date} onChange={value => { setDate(value); setPage(1); setSelected(null); }} filters={new URLSearchParams({ ...(member ? { assigneeId: member } : {}), ...(status ? { status } : {}), ...(search ? { search } : {}), ...(view ? { view } : {}) }).toString()} />
     {error && <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{error}<button type="button" onClick={() => void load()} className="ml-3 underline">Retry</button></p>}
     <div className={`grid items-start gap-5 ${selected ? "xl:grid-cols-2" : ""}`}>
       <section className="min-w-0 space-y-3" aria-label="Assigned tasks">
-        {loading ? <p className="py-10 text-center text-sm text-slate-400">Loading tasks…</p> : results?.tasks.length ? results.tasks.map((task) => <button type="button" key={task.id} onClick={() => setSelected(task.id)} className={`block w-full rounded-2xl border bg-white p-5 text-left shadow-2xs transition hover:border-indigo-300 ${selected === task.id ? "border-indigo-500 ring-1 ring-indigo-500" : "border-slate-200"}`}>
+        {loading ? <WorkListSkeleton kind="tasks" /> : results?.tasks.length ? results.tasks.map((task) => <button type="button" key={task.id} onClick={() => setSelected(task.id)} className={`block w-full rounded-2xl border bg-white p-5 text-left shadow-2xs transition hover:border-indigo-300 ${selected === task.id ? "border-indigo-500 ring-1 ring-indigo-500" : "border-slate-200"}`}>
           <div className="flex flex-wrap justify-between gap-2 text-xs font-semibold"><span className={`rounded-full px-2.5 py-1 ${task.status === "COMPLETED" ? "bg-emerald-50 text-emerald-700" : task.status === "BLOCKED" ? "bg-amber-50 text-amber-800" : "bg-indigo-50 text-indigo-700"}`}>{TASK_STATUSES[task.status]}</span><span className="py-1 text-slate-500">{TASK_PRIORITIES[task.priority]} priority</span></div>
           <h2 className="mt-3 break-words font-semibold text-slate-900">{task.title}</h2>{task.project && <p className="mt-1 break-words text-sm text-slate-500">{task.project}</p>}
           <div className="mt-3 flex flex-wrap justify-between gap-2 text-xs text-slate-500"><span>{task.assignee.name}</span><span className={task.dueDate && task.dueDate < attendanceDate() && task.status !== "COMPLETED" ? "font-semibold text-rose-600" : ""}>Due: {task.dueDate || "Not set"}</span></div><p className="mt-2 text-xs text-slate-500">Assigned by {task.createdBy.name} · {roleDisplayName(task.createdBy)}</p><p className="mt-3 text-xs font-medium text-indigo-600">{task._count.updates} work updates · Open task →</p>

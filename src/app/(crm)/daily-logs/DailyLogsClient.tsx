@@ -1,5 +1,11 @@
 "use client";
 
+import { CollapsibleFilters } from "@/components/CollapsibleFilters";
+
+import { WorkListSkeleton } from "@/components/WorkListSkeleton";
+
+import { WorkDateCalendar } from "@/components/WorkDateCalendar";
+
 import { useLiveRefresh } from "@/components/RealtimeProvider";
 
 import { PageHelp } from "@/components/PageHelp";
@@ -40,8 +46,7 @@ const statusStyles: Record<Status, string> = { PENDING_APPROVAL: "bg-amber-50 te
 export default function DailyLogsPage() {
   const { user } = useAuth();
   const userId = user?.id;
-  const [month, setMonth] = useState(() => attendanceDate().slice(0, 7));
-  const [date, setDate] = useState("");
+  const [date, setDate] = useState(() => attendanceDate());
   const [member, setMember] = useState("");
   const [status, setStatus] = useState("");
   const [searchInput, setSearchInput] = useState("");
@@ -67,8 +72,7 @@ export default function DailyLogsPage() {
     const requestId = ++sequence.current;
     if (!background) setLoading(true);
     try {
-      const params = new URLSearchParams({ month, page: String(page) });
-      if (date) params.set("date", date);
+      const params = new URLSearchParams({ month: date.slice(0, 7), date, page: String(page) });
       if (member) params.set("userId", member);
       if (status) params.set("status", status);
       if (search) params.set("search", search);
@@ -79,7 +83,7 @@ export default function DailyLogsPage() {
     } catch (err) {
       if (requestId === sequence.current) { if (!background) setResults(null); setError(err instanceof Error ? err.message : "Unable to load daily logs."); }
     } finally { if (requestId === sequence.current) setLoading(false); }
-  }, [month, date, member, status, search, page]);
+  }, [date, member, status, search, page]);
   useLiveRefresh(["daily-logs", "team"], () => load(true));
 
 
@@ -110,8 +114,8 @@ export default function DailyLogsPage() {
       if (!res.ok) throw new Error(json.error || "Unable to save daily log.");
       setOpen(false); setNotice(beforeStart ? "Submitted for approval. Work can start once approved." : "Daily log updated.");
       // Show the saved record regardless of the previously selected filters.
-      const filtersChanged = month !== form.workDate.slice(0, 7) || date !== form.workDate || member || status || search || page !== 1;
-      setMonth(form.workDate.slice(0, 7)); setDate(form.workDate); setMember(""); setStatus(""); setSearch(""); setSearchInput(""); setPage(1);
+      const filtersChanged = date !== form.workDate || member || status || search || page !== 1;
+      setDate(form.workDate); setMember(""); setStatus(""); setSearch(""); setSearchInput(""); setPage(1);
       if (!filtersChanged) await load();
     } catch (err) { setFormError(err instanceof Error ? err.message : "Unable to save daily log. Refresh the list before retrying."); }
     finally { submitting.current = false; setSaving(false); }
@@ -139,10 +143,9 @@ export default function DailyLogsPage() {
       <button type="button" onClick={() => start()} disabled={!user} className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-40"><Plus className="h-4 w-4" />Add Daily Log</button>
     </div>
     {notice && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+    <CollapsibleFilters date={date} activeCount={[member, status, search].filter(Boolean).length}>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <label className="grid gap-1 text-xs font-semibold text-slate-600">Month<input type="month" value={month} onChange={(e) => { if (e.target.value) { setMonth(e.target.value); setDate(""); setPage(1); } }} className={inputClass} /></label>
-        <label className="grid gap-1 text-xs font-semibold text-slate-600">Specific day (optional)<input type="date" min={`${month}-01`} max={`${month}-${new Date(Number(month.slice(0, 4)), Number(month.slice(5)), 0).getDate()}`} value={date} onChange={(e) => { setDate(e.target.value); setPage(1); }} className={inputClass} /></label>
+        <div className="flex items-end gap-2"><label className="grid flex-1 gap-1 text-xs font-semibold text-slate-600">Work date<input type="date" required value={date} onChange={(e) => { if (e.target.value) { setDate(e.target.value); setPage(1); } }} className={inputClass} /></label><button type="button" onClick={() => { setDate(attendanceDate()); setPage(1); }} className={buttonClass}>Today</button></div>
         {(results?.members.length ?? 0) > 1 && <label className="grid gap-1 text-xs font-semibold text-slate-600">Member<select value={member} onChange={(e) => { setMember(e.target.value); setPage(1); }} className={inputClass}><option value="">All visible members</option>{results?.members.map((person) => <option value={person.id} key={person.id}>{person.name}{person.isActive ? "" : " (inactive)"}</option>)}</select></label>}
         <label className="grid gap-1 text-xs font-semibold text-slate-600">Status<select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} className={inputClass}><option value="">All statuses</option>{Object.entries(DAILY_LOG_STATUSES).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
       </div>
@@ -151,9 +154,10 @@ export default function DailyLogsPage() {
         <button type="submit" className={`${buttonClass} inline-flex items-center gap-2`}><Search className="h-4 w-4" />Search</button>
         <button type="button" onClick={() => void load()} disabled={loading} className={buttonClass}>Refresh</button>
       </form>
-    </section>
+    </CollapsibleFilters>
+    <WorkDateCalendar resource="daily-logs" label="Logs" date={date} onChange={value => { setDate(value); setPage(1); }} filters={new URLSearchParams({ ...(member ? { userId: member } : {}), ...(status ? { status } : {}), ...(search ? { search } : {}) }).toString()} />
     {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{error}<button type="button" onClick={() => void load()} className="ml-3 underline">Retry</button></div>}
-    {loading ? <div className="py-12 text-center text-sm text-slate-400">Loading daily logs…</div> : results?.logs.length ? <div className="space-y-4">{results.logs.map((log) => <article key={log.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+    {loading ? <WorkListSkeleton kind="logs" /> : results?.logs.length ? <div className="space-y-4">{results.logs.map((log) => <article key={log.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><div className="flex flex-wrap items-center gap-2"><span className="text-xs font-medium text-slate-500">{log.workDate}</span><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[log.status]}`}>{DAILY_LOG_STATUSES[log.status]}</span><span className="text-xs text-slate-500">Total time spent: {formatDailyLogTime(log.totalSpentSeconds ?? dailyLogTime(log).totalSpentSeconds)}</span></div><h2 className="mt-2 break-words text-lg font-semibold text-slate-900">{log.title}</h2><p className="mt-1 text-sm text-slate-600">{log.author.name} · {roleDisplayName(log.author)}</p></div>
         <div className="flex flex-wrap gap-2">

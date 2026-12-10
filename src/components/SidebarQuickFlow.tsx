@@ -321,7 +321,7 @@ export function MobileStickyQuickActions() {
         />
       )}
 
-      <div className="fixed bottom-[calc(104px+env(safe-area-inset-bottom,0px))] right-4 z-40 flex flex-col items-end gap-2">
+      <div className="fixed bottom-[calc(100px+env(safe-area-inset-bottom,0px))] left-4 z-40 flex flex-col items-start gap-2 sm:left-6">
         {open && (
           <div className="quick-flow-panel w-64 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xl">
             <div className="mb-2 flex items-center justify-between px-1.5">
@@ -392,7 +392,7 @@ export function MobileStickyQuickActions() {
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          className="flex items-center gap-2 rounded-full bg-indigo-600 px-4 py-3 text-xs font-bold text-white shadow-lg shadow-indigo-600/35 hover:bg-indigo-700 active:scale-95 transition"
+          className="flex h-12 min-w-12 items-center justify-center gap-2 rounded-full bg-indigo-600 px-4 text-xs font-bold text-white shadow-lg shadow-indigo-600/35 hover:bg-indigo-700 active:scale-95 transition"
           aria-label="Quick Actions"
         >
           {open ? <X className="h-4 w-4" /> : <Zap className="h-4 w-4" />}

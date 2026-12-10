@@ -8,21 +8,33 @@ import { reminderSchema } from "@/lib/validators";
 import { handleApiError } from "@/lib/api-helpers";
 import { parseIstDateTime } from "@/lib/timezone";
 import { processDueReminders } from "@/lib/reminder-worker";
+import { logDateSchema } from "@/lib/daily-logs";
+import { attendanceMonthSchema } from "@/lib/attendance";
+import { calendarMonthRange, countCalendarDates, eventDay } from "@/lib/dashboard-calendar";
 
 export async function GET(request: Request) {
   const { user, errorResponse } = await requireAuth("reminders:read");
   if (errorResponse) return errorResponse;
 
   try {
+    const { searchParams } = new URL(request.url);
+    const day = searchParams.get("date") ? logDateSchema.parse(searchParams.get("date")) : undefined;
+    const calendar = searchParams.get("calendar") === "true";
+    const month = calendar ? calendarMonthRange(attendanceMonthSchema.parse(searchParams.get("month"))) : undefined;
     // Also process any due reminders on fetch so status stays fresh
     await processDueReminders(user.organizationId || "legacy-sivan-films");
 
-    const { searchParams } = new URL(request.url);
     const status = searchParams.get("status")?.trim() || "";
     const dueOnly = searchParams.get("dueOnly") === "true";
 
     const scope = await crmReadScopes(user);
     const where: Prisma.ReminderWhereInput = { AND: [scope.reminder] };
+    if (month) {
+      where.remindAt = { gte: month.start, lt: month.end };
+    } else if (day) {
+      const start = parseIstDateTime(`${day}T00:00`);
+      where.remindAt = { gte: start, lt: new Date(start.getTime() + 86400000) };
+    }
     if (status) {
       where.status = status as Prisma.EnumReminderStatusFilter;
     }
@@ -31,6 +43,10 @@ export async function GET(request: Request) {
       where.userId = user.id;
     }
 
+    if (calendar) {
+      const reminders = await prisma.reminder.findMany({ where, select: { remindAt: true } });
+      return NextResponse.json({ counts: countCalendarDates(reminders.map(reminder => eventDay(reminder.remindAt))) }, { headers: { "Cache-Control": "private, no-store" } });
+    }
     const reminders = await prisma.reminder.findMany({
       where,
       orderBy: [{ remindAt: "asc" }],
