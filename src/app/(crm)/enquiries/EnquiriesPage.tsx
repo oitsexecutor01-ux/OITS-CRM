@@ -11,7 +11,7 @@ import { WorkflowActions } from "@/components/WorkflowActions";
 
 import type { EnquiryStage } from "@prisma/client";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -61,6 +61,14 @@ interface EnquiryRow {
 }
 
 export default function EnquiriesPage() {
+  return (
+    <Suspense fallback={<div className="h-72 animate-pulse rounded-2xl border border-slate-200 bg-white" />}>
+      <EnquiriesPageContent />
+    </Suspense>
+  );
+}
+
+function EnquiriesPageContent() {
   const searchParams = useSearchParams();
   const initialStage = searchParams.get("stage") || "";
   const { user } = useAuth();
@@ -111,9 +119,10 @@ export default function EnquiriesPage() {
       if (stageFilter) params.set("stage", stageFilter);
       if (ownerFilter) params.set("ownerId", ownerFilter);
       const res = await fetch(`/api/enquiries?${params.toString()}`, { signal, cache: "no-store" });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (signal?.aborted || sequence !== searchSequence.current) return;
       if (!res.ok) throw new Error(json.error || "Unable to load enquiries.");
+      if (!background) setActionError("");
       if (deferWhileInteracting && interactionPending.current) return;
       const next: EnquiryRow[] = json.enquiries || [];
       setEnquiries(current => background && JSON.stringify(current) === JSON.stringify(next) ? current : next);
@@ -217,7 +226,7 @@ export default function EnquiriesPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ stage: newStage }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to update stage.");
       await loadEnquiries(true);
     } catch (error) {
@@ -237,7 +246,7 @@ export default function EnquiriesPage() {
     setConvertingId(id); setActionError("");
     try {
       const res = await fetch(`/api/enquiries/${id}/convert-client`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to move enquiry to Clients.");
       setEnquiries(current => current.filter(enquiry => enquiry.id !== id));
       router.push(`/clients/${json.client.id}`);

@@ -42,3 +42,15 @@ export function assistantReply(payload: unknown): string | null {
   if (!parsed.success) return null;
   return parsed.data.candidates?.[0]?.content?.parts.filter(part => !part.thought).map(part => part.text ?? "").join("").trim() || null;
 }
+
+export function openRouterAssistantReply(payload: unknown): string | null {
+  const parsed = z.object({
+    choices: z.array(z.object({
+      message: z.object({
+        content: z.string().nullable().optional(),
+      }).optional(),
+    })).optional(),
+  }).safeParse(payload);
+  if (!parsed.success) return null;
+  return parsed.data.choices?.[0]?.message?.content?.trim() || null;
+}

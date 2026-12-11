@@ -36,6 +36,7 @@ export default function ContactsPage() {
   const [contacts, setContacts] = useState<ContactRow[]>([]);
   const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [channelFilter, setChannelFilter] = useState("");
   const [consentFilter, setConsentFilter] = useState("");
@@ -65,10 +66,15 @@ export default function ContactsPage() {
       if (search.trim()) params.set("search", search.trim());
       if (channelFilter) params.set("preferredChannel", channelFilter);
       if (consentFilter) params.set("consentStatus", consentFilter);
-      const res = await fetch(`/api/contacts?${params.toString()}`);
-      const json = await res.json();
+      const res = await fetch(`/api/contacts?${params.toString()}`, { cache: "no-store" });
+      const json = await res.json().catch(() => ({}));
       if (sequence !== searchSequence.current) return;
+      if (!res.ok) throw new Error(json.error || "Failed to load contacts.");
       setContacts(json.contacts || []);
+      setError(null);
+    } catch (err) {
+      if (sequence !== searchSequence.current) return;
+      setError(err instanceof Error ? err.message : "Failed to load contacts.");
     } finally {
       if (sequence === searchSequence.current) setLoading(false);
     }
@@ -163,8 +169,18 @@ export default function ContactsPage() {
 
   const handleDelete = async (id: string) => {
     if (!confirm("Delete this contact?")) return;
-    const res = await fetch(`/api/contacts/${id}`, { method: "DELETE" });
-    if (res.ok) loadContacts();
+    setError(null);
+    try {
+      const res = await fetch(`/api/contacts/${id}`, { method: "DELETE" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(json.error || "Failed to delete contact.");
+        return;
+      }
+      void loadContacts();
+    } catch {
+      setError("Network error while deleting contact.");
+    }
   };
 
   return (
@@ -223,6 +239,15 @@ export default function ContactsPage() {
           <option value="OPTED_OUT">Opted Out</option>
         </select>
       </div>
+
+      {error && (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {error}
+          <button type="button" onClick={() => void loadContacts()} className="ml-3 font-semibold underline">
+            Retry
+          </button>
+        </div>
+      )}
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
         <div className="overflow-x-auto">

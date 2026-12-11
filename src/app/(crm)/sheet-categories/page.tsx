@@ -22,7 +22,7 @@ const inputClass = "rounded-lg border border-slate-300 bg-white px-3 py-2 text-s
 const buttonClass = "rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
 
 async function readResponse(response: Response) {
-  const data = await response.json();
+  const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || "Request failed. Please try again.");
   return data;
 }
@@ -108,7 +108,8 @@ export default function SheetCategoriesPage() {
 
   async function saveSheet(remove: boolean) {
     const connection = remove ? deleting : editing;
-    if (!connection || busy) return;
+    if (!connection || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true); setDialogError(""); setError(""); setNotice("");
     try {
       await fetch(`/api/sheets/${connection.id}`, {
@@ -118,10 +119,10 @@ export default function SheetCategoriesPage() {
       setEditing(null); setDeleting(null);
       setSelected(""); setRecords(null); setPage(1);
       setNotice(remove ? "Sheet connection deleted. Synced CRM records were kept." : "Sheet link saved. Use Connect and Sync now to load a changed spreadsheet.");
-      await loadStatus().catch(error => setError(error.message));
+      await loadStatus().catch(error => setError(error instanceof Error ? error.message : "Unable to refresh sheet status."));
       setRevision(value => value + 1);
     } catch (error) { setDialogError(error instanceof Error ? error.message : "Unable to update this sheet."); }
-    finally { setBusy(false); }
+    finally { busyRef.current = false; setBusy(false); }
   }
   return <div className="space-y-6">
     <div className="flex items-start gap-3"><FileSpreadsheet className="mt-1 h-7 w-7 text-emerald-600" /><div>

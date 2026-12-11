@@ -15,7 +15,7 @@ import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
 import { normalizePhone } from "@/lib/validators";
 
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -76,6 +76,14 @@ const VIEWS = [
 ] as const;
 
 export default function FollowUpsPage() {
+  return (
+    <Suspense fallback={<div className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white" />}>
+      <FollowUpsPageContent />
+    </Suspense>
+  );
+}
+
+function FollowUpsPageContent() {
   const searchParams = useSearchParams();
   const focusedFollowUpId = searchParams.get("followUpId");
   const [stepFilter, setStepFilter] = useState(searchParams.get("step") || "");
@@ -125,8 +133,8 @@ export default function FollowUpsPage() {
       if (stepFilter) params.set("step", stepFilter);
       params.set("view", view);
       if (assignedToId) params.set("assignedToId", assignedToId);
-      const res = await fetch(`/api/follow-ups?${params.toString()}`);
-      const json = await res.json();
+      const res = await fetch(`/api/follow-ups?${params.toString()}`, { cache: "no-store" });
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to load follow-ups.");
       setLoadError("");
       setFollowUps(json.followUps || []);
@@ -198,7 +206,7 @@ export default function FollowUpsPage() {
           assignedToId: assigneeId || null,
         }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFormError(json.error || "Failed to create follow-up.");
         return;
@@ -217,7 +225,7 @@ export default function FollowUpsPage() {
     setActionError("");
     try {
       const res = await fetch(`/api/follow-ups/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to update follow-up.");
       window.dispatchEvent(new Event(WORKFLOW_CHANGED));
       await loadFollowUps();
@@ -478,7 +486,7 @@ export default function FollowUpsPage() {
       {/* Create Follow-up Modal */}
       <Modal
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => { if (!submitting) setCreateOpen(false); }}
         title="Schedule Follow-up (IST)"
         subtitle="Creates a server-side reminder automatically."
         maxWidth="2xl"

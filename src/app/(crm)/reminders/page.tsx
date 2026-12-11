@@ -56,10 +56,13 @@ export default function RemindersPage() {
   const [title, setTitle] = useState("");
   const [message, setMessage] = useState("");
   const [remindAt, setRemindAt] = useState("");
+  const [createError, setCreateError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   // Reschedule modal
   const [rescheduleTarget, setRescheduleTarget] = useState<ReminderRow | null>(null);
   const [newRemindAt, setNewRemindAt] = useState("");
+  const [rescheduleError, setRescheduleError] = useState("");
 
   const loadReminders = useCallback(async () => {
     const requestId = ++sequence.current;
@@ -67,7 +70,7 @@ export default function RemindersPage() {
       const params = new URLSearchParams({ date });
       if (statusFilter) params.set("status", statusFilter);
       const res = await fetch(`/api/reminders?${params.toString()}`, { cache: "no-store" });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to load reminders.");
       if (requestId === sequence.current) { setReminders(json.reminders || []); setError(""); }
     } catch (err) {
@@ -84,15 +87,20 @@ export default function RemindersPage() {
   }, [loadReminders]);
 
   const handleTestAlarm = async () => {
+    setError("");
     playAlarmChime();
     await showBrowserNotification(
       "Test Alarm — OITS CRM",
       "Reminder audio and notification delivery verified."
     );
-    const res = await fetch("/api/reminders/test-alarm", { method: "POST" });
-    if (res.ok) {
+    try {
+      const res = await fetch("/api/reminders/test-alarm", { method: "POST" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Failed to log test alarm.");
       setAlarmMessage("Test alarm triggered, logged on server, and chime played.");
-      loadReminders();
+      void loadReminders();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to trigger test alarm.");
     }
   };
 
@@ -101,39 +109,71 @@ export default function RemindersPage() {
     action: "COMPLETE" | "SNOOZE",
     snoozeMinutes = 10
   ) => {
-    await fetch(`/api/reminders/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, snoozeMinutes }),
-    });
-    loadReminders();
+    setError("");
+    try {
+      const res = await fetch(`/api/reminders/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, snoozeMinutes }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Unable to update reminder.");
+      void loadReminders();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update reminder.");
+    }
   };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await fetch("/api/reminders", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, message: message || null, remindAt, minutesBefore: 5 }),
-    });
-    if (res.ok) {
+    if (submitting) return;
+    setSubmitting(true);
+    setCreateError("");
+    try {
+      const res = await fetch("/api/reminders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, message: message || null, remindAt, minutesBefore: 5 }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCreateError(json.error || "Unable to schedule reminder.");
+        return;
+      }
       setCreateOpen(false);
       setTitle("");
       setMessage("");
-      loadReminders();
+      void loadReminders();
+    } catch {
+      setCreateError("Network error while scheduling reminder.");
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleReschedule = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!rescheduleTarget) return;
-    await fetch(`/api/reminders/${rescheduleTarget.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "RESCHEDULE", newRemindAt }),
-    });
-    setRescheduleTarget(null);
-    loadReminders();
+    if (!rescheduleTarget || submitting) return;
+    setSubmitting(true);
+    setRescheduleError("");
+    try {
+      const res = await fetch(`/api/reminders/${rescheduleTarget.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "RESCHEDULE", newRemindAt }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setRescheduleError(json.error || "Unable to reschedule reminder.");
+        return;
+      }
+      setRescheduleTarget(null);
+      void loadReminders();
+    } catch {
+      setRescheduleError("Network error while rescheduling reminder.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const visibleRows = reminders.filter(row => attendanceDate(new Date(row.remindAt)) === date && matchesSearch(search, row.title, row.message, row.user.name, row.status, row.targetType, row.remindAt));
@@ -159,6 +199,7 @@ export default function RemindersPage() {
           <button
             type="button"
             onClick={() => {
+              setCreateError("");
               setRemindAt(toIstDateTimeInput(new Date(Date.now() + 15 * 60 * 1000)));
               setCreateOpen(true);
             }}
@@ -283,6 +324,7 @@ export default function RemindersPage() {
                     <button
                       type="button"
                       onClick={() => {
+                        setRescheduleError("");
                         setRescheduleTarget(r);
                         setNewRemindAt(toIstDateTimeInput(r.remindAt));
                       }}
@@ -298,7 +340,7 @@ export default function RemindersPage() {
         </div>
       )}
 
-      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="New Custom Reminder (IST)">
+      <Modal open={createOpen} onClose={() => { if (!submitting) setCreateOpen(false); }} title="New Custom Reminder (IST)">
         <form onSubmit={handleCreate} className="space-y-4">
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">Title *</label>
@@ -331,19 +373,22 @@ export default function RemindersPage() {
               required
             />
           </div>
+          {createError && <p role="alert" className="text-xs font-medium text-rose-600">{createError}</p>}
           <div className="flex justify-end gap-2">
             <button
               type="button"
+              disabled={submitting}
               onClick={() => setCreateOpen(false)}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700"
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+              disabled={submitting}
+              className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
             >
-              Schedule
+              {submitting ? "Scheduling…" : "Schedule"}
             </button>
           </div>
         </form>
@@ -351,7 +396,7 @@ export default function RemindersPage() {
 
       <Modal
         open={Boolean(rescheduleTarget)}
-        onClose={() => setRescheduleTarget(null)}
+        onClose={() => { if (!submitting) setRescheduleTarget(null); }}
         title="Reschedule Reminder (IST)"
       >
         <form onSubmit={handleReschedule} className="space-y-4">
@@ -367,19 +412,22 @@ export default function RemindersPage() {
               required
             />
           </div>
+          {rescheduleError && <p role="alert" className="text-xs font-medium text-rose-600">{rescheduleError}</p>}
           <div className="flex justify-end gap-2">
             <button
               type="button"
+              disabled={submitting}
               onClick={() => setRescheduleTarget(null)}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700"
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+              disabled={submitting}
+              className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
             >
-              Save Time
+              {submitting ? "Saving…" : "Save Time"}
             </button>
           </div>
         </form>

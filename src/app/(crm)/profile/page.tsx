@@ -47,7 +47,7 @@ export default function ProfilePage() {
     setError("");
     try {
       const response = await fetch("/api/profile", { cache: "no-store", signal });
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Unable to load your profile.");
       if (signal?.aborted) return;
       setProfile(data.profile);
@@ -81,7 +81,7 @@ export default function ProfilePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: name.trim() }),
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Unable to save your profile.");
       setProfile(data.profile);
       setName(data.profile.name);
@@ -110,7 +110,7 @@ export default function ProfilePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(passwords),
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Unable to change your password.");
       setPasswords({ currentPassword: "", newPassword: "", confirmPassword: "" });
       setPasswordNotice("Password changed successfully. Use your new password next time you sign in.");

@@ -78,8 +78,8 @@ export default function CompaniesPage() {
       if (staffFilter) params.set("assignedStaffId", staffFilter);
       if (clientFilter) params.set("clientOnly", clientFilter);
 
-      const res = await fetch(`/api/companies?${params.toString()}`);
-      const json = await res.json();
+      const res = await fetch(`/api/companies?${params.toString()}`, { cache: "no-store" });
+      const json = await res.json().catch(() => ({}));
       if (sequence !== searchSequence.current) return;
       if (!res.ok) throw new Error(json.error || "Failed to load companies.");
       setCompanies(json.companies);

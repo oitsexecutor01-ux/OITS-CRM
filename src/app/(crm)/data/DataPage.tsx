@@ -64,8 +64,8 @@ function DataPageContent() {
     if (signal?.aborted) return;
     if (!background) { setLoading(true); setRecords([]); }
     try {
-      const res = await fetch(`/api/data?${new URLSearchParams({ search, ...(folderId ? { folderId } : {}) })}`, { signal });
-      const json = await res.json();
+      const res = await fetch(`/api/data?${new URLSearchParams({ search, ...(folderId ? { folderId } : {}) })}`, { signal, cache: "no-store" });
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to load data.");
       if (!signal?.aborted) { setRecords(json.records); setLoadedFilter(JSON.stringify([search, folderId])); setError(""); }
     } catch (error) {
@@ -80,7 +80,7 @@ function DataPageContent() {
     setDeleting(true); setError(""); setNotice("");
     try {
       const res = await fetch("/api/data", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: true }) });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to delete Data records.");
       setNotice(`${json.deletedRecords} Data records deleted.`); setFolderRefresh(current => current + 1);
       await load();

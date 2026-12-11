@@ -76,6 +76,8 @@ export default function EnquiryDetailPage() {
   const [lostReason, setLostReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [assignError, setAssignError] = useState<string | null>(null);
 
   // Convert to Client modal
   const [convertOpen, setConvertOpen] = useState(false);
@@ -101,7 +103,7 @@ export default function EnquiryDetailPage() {
     const sequence = ++loadSequence.current;
     try {
       const res = await fetch(`/api/enquiries/${params.id}`, { signal, cache: "no-store" });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (signal?.aborted || sequence !== loadSequence.current) return;
       if (!res.ok) throw new Error(json.error || "Enquiry not found.");
       if (!background) setError(null);
@@ -142,6 +144,7 @@ export default function EnquiryDetailPage() {
     if (!enquiry) return;
     setSaving(true);
     setSaveMessage(null);
+    setSaveError(null);
     try {
       const res = await fetch(`/api/enquiries/${enquiry.id}`, {
         method: "PATCH",
@@ -154,12 +157,12 @@ export default function EnquiryDetailPage() {
           lostReason: stage === "LOST" ? lostReason || null : null,
         }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to save enquiry.");
       setSaveMessage(stage === "REPEAT" ? "Repeat sent to Leads. Changes saved." : "Changes saved.");
       await loadEnquiry();
     } catch (error) {
-      setSaveMessage(error instanceof Error ? error.message : "Unable to save enquiry.");
+      setSaveError(error instanceof Error ? error.message : "Unable to save enquiry.");
     } finally {
       setSaving(false);
     }
@@ -176,20 +179,25 @@ export default function EnquiryDetailPage() {
     setDeliveryOwnerId(firstDelivery?.id || "");
     setKickoffDate(profile?.kickoffDate || "");
     setTargetDeliveryDate(profile?.targetDeliveryDate || "");
-    const res = await fetch("/api/clients");
-    if (res.ok) {
-      const json = await res.json();
-      setExistingClients(json.clients || []);
-      if (json.clients?.length > 0) {
-        setExistingClientId(json.clients[0].id);
+    try {
+      const res = await fetch("/api/clients", { cache: "no-store" });
+      if (res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setExistingClients(json.clients || []);
+        if (json.clients?.length > 0) {
+          setExistingClientId(json.clients[0].id);
+        }
       }
+    } catch {
+      // Allow modal to open with NEW_OR_PROMOTE even if existing clients fail to load.
     }
     setConvertOpen(true);
   };
 
   const handleConvertClient = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!enquiry) return;
+    if (!enquiry || conversionPending.current) return;
+    conversionPending.current = true;
     setConverting(true);
     setConvertError(null);
     try {
@@ -208,7 +216,7 @@ export default function EnquiryDetailPage() {
           handoffNotes: additionalNotes || null,
         }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setConvertError(json.error || "Conversion failed.");
         return;
@@ -284,16 +292,23 @@ export default function EnquiryDetailPage() {
                   value={enquiry.owner?.id || ""}
                   onChange={async (e) => {
                     if (!e.target.value) return;
-                    await fetch("/api/assignments", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        targetType: "ENQUIRY",
-                        targetId: enquiry.id,
-                        assignedToId: e.target.value,
-                      }),
-                    });
-                    loadEnquiry();
+                    setAssignError(null);
+                    try {
+                      const res = await fetch("/api/assignments", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          targetType: "ENQUIRY",
+                          targetId: enquiry.id,
+                          assignedToId: e.target.value,
+                        }),
+                      });
+                      const json = await res.json().catch(() => ({}));
+                      if (!res.ok) throw new Error(json.error || "Failed to update owner.");
+                      void loadEnquiry();
+                    } catch (err) {
+                      setAssignError(err instanceof Error ? err.message : "Failed to update owner.");
+                    }
                   }}
                   className="ml-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-xs font-medium text-slate-700"
                 >
@@ -341,6 +356,12 @@ export default function EnquiryDetailPage() {
           )}
         </div>
       </div>
+
+      {assignError && (
+        <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {assignError}
+        </p>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-5">
         {/* Left: Quotation & Stage Form */}
@@ -450,6 +471,9 @@ export default function EnquiryDetailPage() {
                 />
               </div>
 
+              {saveError && (
+                <p role="alert" className="text-xs font-semibold text-rose-600">{saveError}</p>
+              )}
               {saveMessage && (
                 <p className="text-xs font-semibold text-emerald-600">{saveMessage}</p>
               )}
@@ -485,7 +509,7 @@ export default function EnquiryDetailPage() {
       {/* Convert to Client Modal */}
       <Modal
         open={convertOpen}
-        onClose={() => setConvertOpen(false)}
+        onClose={() => { if (!converting) setConvertOpen(false); }}
         title="Convert Won Enquiry to Client"
         subtitle="Preserves original notes, quotation details, and full activity history without duplicating companies."
       >

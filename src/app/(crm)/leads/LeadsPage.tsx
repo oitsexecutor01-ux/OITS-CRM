@@ -125,7 +125,7 @@ export default function LeadsPage() {
     if (search.trim()) params.set("search", search.trim());
     if (statusFilter) params.set("status", statusFilter);
     if (sourceFilter) params.set("source", sourceFilter);
-    const res = await fetch(`/api/leads?${params.toString()}`);
+    const res = await fetch(`/api/leads?${params.toString()}`, { cache: "no-store" });
     if (!res.headers.get("content-type")?.includes("application/json")) {
       throw new Error("The server returned an unexpected response while loading leads.");
     }
@@ -138,7 +138,14 @@ export default function LeadsPage() {
     }
     return json.leads;
   }, [search, statusFilter, sourceFilter]);
-  useLiveRefresh(["leads", "data", "enquiries", "companies", "contacts", "imports", "sheets", "team"], async signal => { const rows = await loadLeads(); if (!signal.aborted) setLeads(rows); });
+  useLiveRefresh(["leads", "data", "enquiries", "companies", "contacts", "imports", "sheets", "team"], async signal => {
+    try {
+      const rows = await loadLeads();
+      if (!signal.aborted) { setLeads(rows); setLoadError(null); }
+    } catch {
+      // Keep current list on background refresh failure.
+    }
+  });
 
 
   useEffect(() => {
@@ -235,17 +242,26 @@ export default function LeadsPage() {
 
   const openOutreach = async (lead: LeadRow) => {
     setOutreachLead(lead);
-    const res = await fetch(`/api/activities?leadId=${lead.id}`);
-    const json = await res.json();
-    setLeadActivities(json.activities || []);
+    setLeadActivities([]);
+    try {
+      const res = await fetch(`/api/activities?leadId=${lead.id}`, { cache: "no-store" });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) setLeadActivities(json.activities || []);
+    } catch {
+      // ActivityTimeline will show empty state if activities fail to load.
+    }
   };
 
   const refreshOutreach = async () => {
     if (!outreachLead) return;
-    const res = await fetch(`/api/activities?leadId=${outreachLead.id}`);
-    const json = await res.json();
-    setLeadActivities(json.activities || []);
-    setLeads(await loadLeads());
+    try {
+      const res = await fetch(`/api/activities?leadId=${outreachLead.id}`, { cache: "no-store" });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) setLeadActivities(json.activities || []);
+      setLeads(await loadLeads());
+    } catch {
+      // Ignore transient refresh failure.
+    }
   };
 
   const openConvert = (lead: LeadRow) => {
@@ -476,16 +492,23 @@ export default function LeadsPage() {
                           value={lead.assignedStaffId || ""}
                           onChange={async (e) => {
                             if (!e.target.value) return;
-                            await fetch("/api/assignments", {
-                              method: "POST",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({
-                                targetType: "LEAD",
-                                targetId: lead.id,
-                                assignedToId: e.target.value,
-                              }),
-                            });
-                            setLeads(await loadLeads());
+                            setLoadError(null);
+                            try {
+                              const res = await fetch("/api/assignments", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                  targetType: "LEAD",
+                                  targetId: lead.id,
+                                  assignedToId: e.target.value,
+                                }),
+                              });
+                              const json = await res.json().catch(() => ({}));
+                              if (!res.ok) throw new Error(json.error || "Failed to reassign lead.");
+                              setLeads(await loadLeads());
+                            } catch (err) {
+                              setLoadError(err instanceof Error ? err.message : "Failed to reassign lead.");
+                            }
                           }}
                           className="mt-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700"
                         >
@@ -576,7 +599,7 @@ export default function LeadsPage() {
       {/* Add/Edit Lead Modal */}
       <Modal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => { if (!submitting) setModalOpen(false); }}
         title={editing ? "Edit Lead" : "New Prospect Lead"}
       >
         <form onSubmit={handleSaveLead} className="space-y-4">
@@ -774,7 +797,7 @@ export default function LeadsPage() {
       {/* Convert Lead to Enquiry Modal */}
       <Modal
         open={Boolean(convertLead)}
-        onClose={() => setConvertLead(null)}
+        onClose={() => { if (!converting) setConvertLead(null); }}
         title="Convert Lead to Enquiry"
         subtitle={
           convertLead

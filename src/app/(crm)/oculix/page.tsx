@@ -49,6 +49,7 @@ export default function OculixPendingPage() {
   const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
   const [statusFilter, setStatusFilter] = useState("PENDING");
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   // Review / Enter to CRM modal
   const [selected, setSelected] = useState<PendingRecord | null>(null);
@@ -64,11 +65,13 @@ export default function OculixPendingPage() {
 
   const loadRecords = useCallback(async () => {
     try {
-      const res = await fetch(`/api/oculix-pending?status=${statusFilter}`);
-      if (res.ok) {
-        const json = await res.json();
-        setRecords(json.records || []);
-      }
+      const res = await fetch(`/api/oculix-pending?status=${statusFilter}`, { cache: "no-store" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Unable to load AI records.");
+      setRecords(json.records || []);
+      setError("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load AI records.");
     } finally {
       setLoading(false);
     }
@@ -93,23 +96,37 @@ export default function OculixPendingPage() {
   }
 
   const simulateIncoming = async (channel: "WHATSAPP" | "PHONE") => {
-    await fetch("/api/oculix-pending", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ channel }),
-    });
-    setStatusFilter("PENDING");
-    loadRecords();
+    setError("");
+    try {
+      const res = await fetch("/api/oculix-pending", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ channel }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Unable to simulate incoming record.");
+      setStatusFilter("PENDING");
+      void loadRecords();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to simulate incoming record.");
+    }
   };
 
   const handleReject = async (id: string) => {
     if (!confirm("Reject this pending AI conversation record?")) return;
-    await fetch(`/api/oculix-pending/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "REJECT" }),
-    });
-    loadRecords();
+    setError("");
+    try {
+      const res = await fetch(`/api/oculix-pending/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "REJECT" }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Unable to reject record.");
+      void loadRecords();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to reject record.");
+    }
   };
 
   const openEnterModal = (rec: PendingRecord) => {
@@ -214,6 +231,14 @@ export default function OculixPendingPage() {
       </div>
 
       <SearchBox value={search} onChange={setSearch} label="Search oculix" placeholder="Name, company, phone, email or summary…" />
+      {error && (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {error}
+          <button type="button" onClick={() => void loadRecords()} className="ml-3 font-semibold underline">
+            Retry
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <div className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white" />
@@ -305,7 +330,7 @@ export default function OculixPendingPage() {
 
       <Modal
         open={Boolean(selected)}
-        onClose={() => setSelected(null)}
+        onClose={() => { if (!submitting) setSelected(null); }}
         title="Enter AI Record to CRM"
         subtitle="Choose destination, match existing company or create new, and confirm before saving."
       >

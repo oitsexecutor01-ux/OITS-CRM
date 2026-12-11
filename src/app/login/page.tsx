@@ -28,9 +28,9 @@ export default function LoginPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error || "Invalid credentials.");
+        setError(data.error || "Unable to sign in.");
         setLoading(false);
         return;
       }

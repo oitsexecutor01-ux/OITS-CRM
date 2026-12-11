@@ -77,7 +77,7 @@ export default function DailyLogsPage() {
       if (status) params.set("status", status);
       if (search) params.set("search", search);
       const res = await fetch(`/api/daily-logs?${params}`, { cache: "no-store" });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to load daily logs.");
       if (requestId === sequence.current) { setResults(json); setError(""); }
     } catch (err) {
@@ -110,7 +110,7 @@ export default function DailyLogsPage() {
         method: editing ? "PATCH" : "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(editing ? { ...form, version: editing.version } : submission),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to save daily log.");
       setOpen(false); setNotice(beforeStart ? "Submitted for approval. Work can start once approved." : "Daily log updated.");
       // Show the saved record regardless of the previously selected filters.
@@ -125,7 +125,7 @@ export default function DailyLogsPage() {
     submitting.current = true; setSaving(true); setReviewError(""); setError("");
     try {
       const res = await fetch(`/api/daily-logs/${log.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, version: log.version, remark: action === "START" ? "" : remark }) });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to update daily log.");
       setReviewing(null);
       setNotice(action === "APPROVE" ? "Work approved. The staff member can now start." : action === "RETURN" ? "Returned to the staff member with your remark." : "Work started.");

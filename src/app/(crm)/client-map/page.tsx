@@ -46,7 +46,7 @@ export default function ClientMapPage() {
     setError("");
     try {
       const response = await fetch("/api/client-map", { cache: "no-store", signal });
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Unable to load client locations.");
       setLocations(data.locations);
     } catch (error) {
@@ -86,7 +86,7 @@ export default function ClientMapPage() {
     event.preventDefault(); setSearchingPlaces(true); setPlaceError(""); setPlaceResults([]);
     try {
       const response = await fetch(`/api/client-map/places?q=${encodeURIComponent(placeQuery.trim())}`);
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Unable to find this place.");
       setPlaceResults(data.places);
       if (!data.places.length) setPlaceError("No places found. Try city and state, or click a point on the map.");
@@ -106,7 +106,7 @@ export default function ClientMapPage() {
     setSaving(true); setSaveError("");
     try {
       const response = await fetch(`/api/companies/${editing.id}/location`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(parsed.data) });
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Failed to save location.");
       setSelectedId(editing.id); setEditing(null); await load();
     } catch (error) { setSaveError(error instanceof Error ? error.message : "Unable to save location."); }

@@ -66,6 +66,7 @@ export default function ReportsPage() {
   });
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
   const [receiptModal, setReceiptModal] = useState(false);
@@ -79,11 +80,13 @@ export default function ReportsPage() {
 
   const loadReport = useCallback(async () => {
     try {
-      const res = await fetch(`/api/reports?month=${month}`);
-      if (res.ok) {
-        const json = await res.json();
-        setData(json);
-      }
+      const res = await fetch(`/api/reports?month=${month}`, { cache: "no-store" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Unable to load reports.");
+      setData(json);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load reports.");
     } finally {
       setLoading(false);
     }
@@ -122,7 +125,7 @@ export default function ReportsPage() {
           notes: notes || null,
         }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFormError(json.error || "Failed to record receipt.");
         return;
@@ -172,9 +175,18 @@ export default function ReportsPage() {
         </div>
       </div>
 
-      {loading || !data ? (
+      {error && (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {error}
+          <button type="button" onClick={() => void loadReport()} className="ml-3 font-semibold underline">
+            Retry
+          </button>
+        </div>
+      )}
+
+      {loading ? (
         <div className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-white" />
-      ) : (
+      ) : !data ? null : (
         <>
           {/* Monthly Sales KPIs */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -347,7 +359,7 @@ export default function ReportsPage() {
         </>
       )}
 
-      <Modal open={receiptModal} onClose={() => setReceiptModal(false)} title="Record Payment Receipt">
+      <Modal open={receiptModal} onClose={() => { if (!submitting) setReceiptModal(false); }} title="Record Payment Receipt">
         <form onSubmit={handleCreateReceipt} className="space-y-4">
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">Company *</label>

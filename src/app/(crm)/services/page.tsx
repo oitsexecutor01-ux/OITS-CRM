@@ -22,7 +22,7 @@ export default function ServicesPage() {
   const load = useCallback(async () => {
     setLoading(true); setError("");
     try {
-      const res = await fetch("/api/service-catalog", { cache: "no-store" }); const json = await res.json();
+      const res = await fetch("/api/service-catalog", { cache: "no-store" }); const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to load catalogue");
       setCategories(json.categories); setVersion(json.version); setDirty(false);
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to load catalogue"); }
@@ -44,7 +44,7 @@ export default function ServicesPage() {
     setSaving(true); setError(""); setNotice("");
     try {
       const res = await fetch("/api/service-catalog", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version, categories: parsed.data }) });
-      const json = await res.json(); if (!res.ok) throw new Error(json.error || "Unable to save catalogue");
+      const json = await res.json().catch(() => ({})); if (!res.ok) throw new Error(json.error || "Unable to save catalogue");
       setCategories(json.categories); setVersion(json.version); setDirty(false); setNotice("Categories and services saved. They are now available in the forms.");
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to save catalogue"); }
     finally { setSaving(false); }

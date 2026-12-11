@@ -33,7 +33,8 @@ function BulkDataImportPageContent() {
   const params = useSearchParams();
   const campaignId = params.get("campaignId") || "";
   const [targetCampaign, setTargetCampaign] = useState<{ id: string; name: string } | null>(null);
-  const [campaignError, setCampaignError] = useState("");
+  const [campaignErrorState, setCampaignErrorState] = useState<{ id: string; message: string } | null>(null);
+  const campaignError = campaignId && campaignErrorState?.id === campaignId ? campaignErrorState.message : "";
   const campaignReady = !campaignId || targetCampaign?.id === campaignId;
   useEffect(() => {
     if (!campaignId) return;
@@ -42,8 +43,8 @@ function BulkDataImportPageContent() {
       .then(async response => {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Unable to load campaign.");
-        if (!controller.signal.aborted) { setTargetCampaign(data.campaign); setCampaignError(""); }
-      }).catch(error => { if (!controller.signal.aborted) setCampaignError(error.message); });
+        if (!controller.signal.aborted) { setTargetCampaign(data.campaign); setCampaignErrorState(null); }
+      }).catch(error => { if (!controller.signal.aborted) setCampaignErrorState({ id: campaignId, message: error.message }); });
     return () => controller.abort();
   }, [campaignId]);
   const [selectedFolder, setFolderId] = useState<string | null>(null);
@@ -195,7 +196,7 @@ function BulkDataImportPageContent() {
         <button type="submit" className={secondaryClass} disabled={busy}>Read this header row</button>
         <p className="w-full text-xs text-slate-500">If your file starts with a title or merged cells, select the row containing Company, Phone, Email and other headings.</p>
       </form>
-      {!!parsed.warnings?.length && <div role="status" className="space-y-1 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{parsed.warnings.map(warning => <p key={warning}>{warning}</p>)}</div>}
+      {!!parsed.warnings?.length && <div role="status" className="space-y-1 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{parsed.warnings.map((warning, index) => <p key={index}>{warning}</p>)}</div>}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{BULK_FIELDS.map(field => <label key={field.key} className="block text-xs font-semibold text-slate-700">
         {field.label}{field.key === "companyName" ? " *" : ""}
         <select aria-label={`Map ${field.label}`} className={`${inputClass} mt-1`} disabled={busy} value={mapping[field.key] || ""} onChange={event => setMapping(current => ({ ...current, [field.key]: event.target.value }))}>

@@ -126,13 +126,15 @@ export default function ClientDetailPage() {
   const [targetDeliveryDate, setTargetDeliveryDate] = useState("");
   const [handoffNotes, setHandoffNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [handoffError, setHandoffError] = useState("");
 
   const loadClient = useCallback(async () => {
     try {
-      const res = await fetch(`/api/clients/${params.id}`);
-      const json = await res.json();
+      const res = await fetch(`/api/clients/${params.id}`, { cache: "no-store" });
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Client not found.");
       setClient(json.client);
+      setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load client.");
     } finally {
@@ -161,6 +163,7 @@ export default function ClientDetailPage() {
       client.targetDeliveryDate ? client.targetDeliveryDate.slice(0, 10) : ""
     );
     setHandoffNotes("");
+    setHandoffError("");
     setHandoffModal(true);
   };
 
@@ -168,6 +171,7 @@ export default function ClientDetailPage() {
     e.preventDefault();
     if (!client) return;
     setSubmitting(true);
+    setHandoffError("");
     try {
       const res = await fetch("/api/handoffs", {
         method: "POST",
@@ -182,10 +186,15 @@ export default function ClientDetailPage() {
           handoffNotes: handoffNotes || null,
         }),
       });
-      if (res.ok) {
-        setHandoffModal(false);
-        loadClient();
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setHandoffError(json.error || "Failed to create delivery handoff.");
+        return;
       }
+      setHandoffModal(false);
+      void loadClient();
+    } catch {
+      setHandoffError("Network error while creating delivery handoff.");
     } finally {
       setSubmitting(false);
     }
@@ -451,12 +460,12 @@ export default function ClientDetailPage() {
         </div>
       </div>
 
-      <Modal open={editingLocation} onClose={() => setEditingLocation(false)} title="Client Location" subtitle="Save the full address and client GPS coordinates.">
+      <Modal open={editingLocation} onClose={() => { if (!savingLocation) setEditingLocation(false); }} title="Client Location" subtitle="Save the full address and client GPS coordinates.">
         <form className="space-y-4" onSubmit={saveLocation}><LocationFields value={location} onChange={setLocation} />{locationError && <p role="alert" className="text-sm text-rose-600">{locationError}</p>}<button type="submit" disabled={savingLocation} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{savingLocation ? "Saving…" : "Save Location"}</button></form>
       </Modal>
       <Modal
         open={handoffModal}
-        onClose={() => setHandoffModal(false)}
+        onClose={() => { if (!submitting) setHandoffModal(false); }}
         title="Create Delivery Handoff"
         subtitle={`Hand off ${client.company.name} (${client.clientCode}) to Delivery`}
       >
@@ -538,6 +547,7 @@ export default function ClientDetailPage() {
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
             />
           </div>
+          {handoffError && <p role="alert" className="text-xs font-medium text-rose-600">{handoffError}</p>}
           <div className="flex justify-end gap-2">
             <button
               type="button"

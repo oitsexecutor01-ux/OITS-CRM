@@ -12,7 +12,7 @@ export function AccountLink({ invite = false }: { invite?: boolean }) {
     try {
       const token = new URLSearchParams(window.location.search).get("token");
       const r = await fetch(invite ? "/api/auth/accept-invite" : "/api/auth/verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, ...(invite ? { password } : {}) }) });
-      const d = await r.json(); if (!r.ok) throw new Error(d.error); setMessage(d.message);
+      const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "Unable to use this link."); setMessage(d.message);
       window.history.replaceState({}, "", window.location.pathname);
       setPassword("");
       if (d.signedIn) { router.replace("/"); router.refresh(); }

@@ -28,11 +28,11 @@ export default function CampaignsClient() {
   useLiveRefresh(["campaigns", "data", "imports", "team"], () => setRetry(value => value + 1));
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/campaigns", { signal: controller.signal }).then(async res => {
-      const json = await res.json();
+    fetch("/api/campaigns", { signal: controller.signal, cache: "no-store" }).then(async res => {
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to load campaigns.");
       setCampaigns(json.campaigns); setError("");
-    }).catch(error => { if (!controller.signal.aborted) setError(error.message); })
+    }).catch(error => { if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "Unable to load campaigns."); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [retry]);
@@ -41,7 +41,7 @@ export default function CampaignsClient() {
     {creating && <CampaignForm onClose={() => setCreating(false)} />}
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold text-slate-900">Campaigns<PageHelp page="campaigns" /></h1><p className="text-sm text-slate-500">Plan outreach using the Data records saved to each campaign.</p></div>{user && hasUserPermission(user, "leads:write") && <button type="button" onClick={() => setCreating(true)} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">Create campaign</button>}</div>
     <input type="search" aria-label="Search campaigns" placeholder="Search campaign, date, channel, status or owner…" value={search} onChange={event => setSearch(event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm" />
-    {error ? <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{error} <button type="button" onClick={() => setRetry(value => value + 1)} className="font-semibold underline">Retry</button></p> : loading ? <p className="text-sm text-slate-500">Loading campaigns…</p> : <>
+    {error ? <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{error} <button type="button" onClick={() => { setLoading(true); setRetry(value => value + 1); }} className="font-semibold underline">Retry</button></p> : loading ? <p className="text-sm text-slate-500">Loading campaigns…</p> : <>
       <p className="text-sm text-slate-500">{filtered.length} campaigns</p>
       {!filtered.length && <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-slate-500">{search ? "No matching campaigns." : "No campaigns yet. Choose Create campaign, then bulk import records or add records from Data."}</p>}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{filtered.map(campaign => <article key={campaign.id} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 hover:border-indigo-300">

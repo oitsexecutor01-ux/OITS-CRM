@@ -10,7 +10,7 @@ import { formatDate } from "@/lib/utils";
 import styles from "./notes.module.css";
 
 async function readResponse(response: Response) {
-  const json = await response.json();
+  const json = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(json.error || "Unable to save your note. Please try again.");
   return json;
 }

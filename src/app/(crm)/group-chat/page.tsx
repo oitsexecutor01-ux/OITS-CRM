@@ -4,7 +4,7 @@ import { useLiveRefresh, useRealtimeConnected } from "@/components/RealtimeProvi
 
 import { chatMessagePreview } from "@/lib/follow-up-chat-event";
 import { PageHelp } from "@/components/PageHelp";
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, MessageCircle, MessagesSquare, Search, Users, X } from "lucide-react";
 import { useAuth } from "@/components/AppShell";
@@ -15,6 +15,14 @@ import { roleDisplayName } from "@/lib/organization";
 import type { ChatDirectory } from "@/lib/chat-types";
 
 export default function GroupChatPage() {
+  return (
+    <Suspense fallback={<div className="h-[calc(100dvh-14rem)] min-h-[480px] animate-pulse rounded-2xl border border-slate-200 bg-white" />}>
+      <GroupChatPageContent />
+    </Suspense>
+  );
+}
+
+function GroupChatPageContent() {
   const params = useSearchParams();
   const requestedChannel = params.get("channel") || "";
   const { user } = useAuth();
@@ -29,7 +37,7 @@ export default function GroupChatPage() {
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
       const response = await fetch("/api/chat", { cache: "no-store", signal });
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Unable to load chats.");
       if (!signal?.aborted) { setDirectory(data); setError(""); }
     } catch (error) { if (!signal?.aborted) setError(error instanceof Error ? error.message : "Unable to load chats."); }

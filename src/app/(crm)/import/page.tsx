@@ -91,10 +91,14 @@ export default function ImportPage() {
   const [error, setError] = useState<string | null>(null);
 
   const loadHistory = useCallback(async () => {
-    const res = await fetch("/api/imports");
-    if (res.ok) {
-      const json = await res.json();
-      setHistory(json.batches || []);
+    try {
+      const res = await fetch("/api/imports", { cache: "no-store" });
+      if (res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setHistory(json.batches || []);
+      }
+    } catch {
+      // Ignore transient history refresh failures.
     }
   }, []);
   useLiveRefresh(["imports", "data", "companies"], () => loadHistory());
@@ -106,6 +110,7 @@ export default function ImportPage() {
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
     setLoading(true);
     setError(null);
@@ -116,7 +121,7 @@ export default function ImportPage() {
         method: "POST",
         body: formData,
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(json.error || "Failed to parse file.");
         return;
@@ -159,7 +164,7 @@ export default function ImportPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ rows: payloadRows }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(json.error || "Duplicate check failed.");
         return;
@@ -191,7 +196,7 @@ export default function ImportPage() {
           rows: previewRows,
         }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(json.error || "Import failed.");
         return;

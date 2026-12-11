@@ -82,6 +82,7 @@ export default function CompanyDetailPage() {
   const canWriteActivity = !!user && hasUserPermission(user, "activities:write") && canEditWork(user, company?.assignedStaff?.id);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const [contactModal, setContactModal] = useState(false);
   const [editingContact, setEditingContact] = useState<ContactItem | null>(null);
@@ -101,10 +102,11 @@ export default function CompanyDetailPage() {
 
   const loadCompany = useCallback(async () => {
     try {
-      const res = await fetch(`/api/companies/${params.id}`);
-      const json = await res.json();
+      const res = await fetch(`/api/companies/${params.id}`, { cache: "no-store" });
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Company not found.");
       setCompany(json.company);
+      setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load company.");
     } finally {
@@ -190,14 +192,34 @@ export default function CompanyDetailPage() {
 
   const handleDeleteContact = async (contactId: string) => {
     if (!confirm("Delete this contact?")) return;
-    const res = await fetch(`/api/contacts/${contactId}`, { method: "DELETE" });
-    if (res.ok) loadCompany();
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/contacts/${contactId}`, { method: "DELETE" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(json.error || "Failed to delete contact.");
+        return;
+      }
+      void loadCompany();
+    } catch {
+      setActionError("Network error while deleting contact.");
+    }
   };
 
   const handleDeleteCompany = async () => {
     if (!company || !confirm(`Delete "${company.name}" and its related records?`)) return;
-    const res = await fetch(`/api/companies/${company.id}`, { method: "DELETE" });
-    if (res.ok) router.push("/companies");
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/companies/${company.id}`, { method: "DELETE" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(json.error || "Failed to delete company.");
+        return;
+      }
+      router.push("/companies");
+    } catch {
+      setActionError("Network error while deleting company.");
+    }
   };
 
   if (loading) {
@@ -286,6 +308,12 @@ export default function CompanyDetailPage() {
           </button>
         )}
       </div>
+
+      {actionError && (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {actionError}
+        </div>
+      )}
 
       <CompanyLocationCard company={company} onSaved={loadCompany} />
 

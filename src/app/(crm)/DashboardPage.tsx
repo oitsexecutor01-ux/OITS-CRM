@@ -75,7 +75,7 @@ export default function DashboardPage() {
   useLiveRefresh(["tasks", "daily-logs", "follow-ups", "reminders", "data", "leads", "enquiries", "clients", "companies", "contacts", "campaigns", "activities", "receipts", "team"], () => setLiveRevision(value => value + 1));
   useEffect(() => {
     let active = true;
-    fetch("/api/dashboard")
+    fetch("/api/dashboard", { cache: "no-store" })
       .then(async (res) => {
         const json = await res.json().catch(() => {
           throw new Error("Unable to load dashboard. Please try again shortly.");
@@ -84,7 +84,10 @@ export default function DashboardPage() {
         return json;
       })
       .then((json) => {
-        if (active) setData(json);
+        if (active) {
+          setData(json);
+          setError(null);
+        }
       })
       .catch((err) => {
         if (active) setError(err.message);
@@ -434,7 +437,9 @@ export default function DashboardPage() {
                 <SearchBox value={search} onChange={setSearch} label="Search recent dashboard activity" placeholder="Activity, company, enquiry or staff…" className="mt-3" />
                 {visibleActivities.length === 0 ? (
                   <p className="mt-6 text-center text-sm text-slate-500">
-                    No activity logged yet.
+                    {data.recentActivities.length > 0 && search.trim()
+                      ? "No matching activity."
+                      : "No activity logged yet."}
                   </p>
                 ) : (
                   <div className="mt-4 space-y-3">

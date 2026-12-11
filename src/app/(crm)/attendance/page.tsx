@@ -76,6 +76,7 @@ export default function AttendancePage() {
   const [message, setMessage] = useState("");
   const sequence = useRef(0);
   const inFlight = useRef(false);
+  const lastRolloverDate = useRef("");
 
   const load = useCallback(async () => {
     const requestId = ++sequence.current;
@@ -97,13 +98,20 @@ export default function AttendancePage() {
   useLiveRefresh(["attendance", "team"], () => load());
 
 
-  useEffect(() => { if (user) void load(); }, [user, load]);
+  useEffect(() => {
+    if (!user) return;
+    void Promise.resolve().then(() => load());
+  }, [user, load]);
 
   useEffect(() => {
     if (!user) return;
     const refresh = () => { if (!inFlight.current) void load(); };
     const timer = window.setInterval(() => {
-      if (!loading && data && attendanceDate() !== data.today) refresh();
+      const clientDate = attendanceDate();
+      if (!loading && data && clientDate !== data.today && lastRolloverDate.current !== clientDate) {
+        lastRolloverDate.current = clientDate;
+        refresh();
+      }
     }, 1000);
     window.addEventListener("focus", refresh);
     return () => {
@@ -116,9 +124,11 @@ export default function AttendancePage() {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true); setError(""); setMessage("Finding your current location…");
+    let requestSent = false;
     try {
       const position = await captureLocation();
       setMessage("Saving attendance…");
+      requestSent = true;
       const res = await fetch("/api/attendance", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action, latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy }),
@@ -128,9 +138,10 @@ export default function AttendancePage() {
       setMessage(`${action === "CHECK_IN" ? "Checked in" : "Checked out"} successfully with your location.`);
       await load();
     } catch (err) {
-      setMessage(""); setError(err instanceof Error ? err.message : "Unable to save attendance. Refresh to check your status before retrying.");
+      const errMsg = err instanceof Error ? err.message : "Unable to save attendance. Refresh to check your status before retrying.";
+      setMessage(""); setError(errMsg);
       // A network failure can happen after a successful write. Refresh state before another attempt.
-      void load().then(() => setError(err instanceof Error ? err.message : "Check your attendance status before retrying."));
+      if (requestSent) void load().then(() => setError(errMsg));
     } finally { setBusy(false); inFlight.current = false; }
   };
 

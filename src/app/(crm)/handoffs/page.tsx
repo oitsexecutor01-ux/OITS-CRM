@@ -74,6 +74,7 @@ export default function HandoffsPage() {
   const [handoffs, setHandoffs] = useState<HandoffRow[]>([]);
   const [staff, setStaff] = useState<{ id: string; name: string; role: string }[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
 
@@ -93,10 +94,15 @@ export default function HandoffsPage() {
       const params = new URLSearchParams();
       if (search.trim()) params.set("search", search.trim());
       if (statusFilter) params.set("status", statusFilter);
-      const res = await fetch(`/api/handoffs?${params.toString()}`);
-      const json = await res.json();
+      const res = await fetch(`/api/handoffs?${params.toString()}`, { cache: "no-store" });
+      const json = await res.json().catch(() => ({}));
       if (sequence !== searchSequence.current) return;
+      if (!res.ok) throw new Error(json.error || "Failed to load delivery handoffs.");
       setHandoffs(json.handoffs || []);
+      setError(null);
+    } catch (err) {
+      if (sequence !== searchSequence.current) return;
+      setError(err instanceof Error ? err.message : "Failed to load delivery handoffs.");
     } finally {
       if (sequence === searchSequence.current) setLoading(false);
     }
@@ -140,7 +146,7 @@ export default function HandoffsPage() {
           historyNote,
         }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFormError(json.error || "Failed to update handoff.");
         return;
@@ -187,6 +193,15 @@ export default function HandoffsPage() {
           <option value="COMPLETED">Completed</option>
         </select>
       </div>
+
+      {error && (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {error}
+          <button type="button" onClick={() => void loadHandoffs()} className="ml-3 font-semibold underline">
+            Retry
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <div className="h-48 animate-pulse rounded-2xl border border-slate-200 bg-white" />
@@ -305,7 +320,7 @@ export default function HandoffsPage() {
 
       <Modal
         open={Boolean(selected)}
-        onClose={() => setSelected(null)}
+        onClose={() => { if (!submitting) setSelected(null); }}
         title={selected ? `Handoff: ${selected.company.name} (${selected.client.clientCode})` : ""}
         maxWidth="xl"
       >

@@ -73,7 +73,7 @@ export default function TasksPage() {
       if (member) params.set("assigneeId", member);
       if (search) params.set("search", search);
       const response = await fetch(`/api/tasks?${params}`, { cache: "no-store" });
-      const json = await response.json();
+      const json = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(json.error || "Unable to load tasks.");
       if (current === sequence.current) { setResults(json); setError(""); }
     } catch (err) { if (current === sequence.current) { if (!background) setResults(null); setError(err instanceof Error ? err.message : "Unable to load tasks."); } }
@@ -105,7 +105,7 @@ export default function TasksPage() {
     let assigned = false;
     try {
       const response = await fetch("/api/tasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...form, dueDate: form.dueDate || null }) });
-      const json = await response.json();
+      const json = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(json.error || "Unable to assign task.");
       assigned = true;
       setAssignedTaskId(json.task.id);

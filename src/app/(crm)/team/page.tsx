@@ -24,18 +24,18 @@ export default function TeamPage() {
   const [members, setMembers] = useState<Member[]>([]);
   const [search, setSearch] = useState(""); const [tree, setTree] = useState(false);
   const [open, setOpen] = useState(false); const [editing, setEditing] = useState<Member | null>(null);
-  const [form, setForm] = useState(empty); const [error, setError] = useState("");
+  const [form, setForm] = useState(empty); const [error, setError] = useState(""); const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false); const [inviteUrl, setInviteUrl] = useState("");
   const [deleting, setDeleting] = useState<Member | null>(null);
-  const load = useCallback(async () => { const r = await fetch("/api/users", { cache: "no-store" }); const d = await r.json(); if (!r.ok) throw new Error(d.error); setMembers(d.users); }, []);
-  useEffect(() => { void Promise.resolve().then(() => load()).catch(e => setError(e.message)); }, [load]);
-  useLiveRefresh(["team"], load);
+  const load = useCallback(async () => { const r = await fetch("/api/users", { cache: "no-store" }); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "Unable to load team members."); setMembers(d.users); setError(""); }, []);
+  useEffect(() => { void Promise.resolve().then(() => load()).catch(e => setError(e instanceof Error ? e.message : "Unable to load team members.")); }, [load]);
+  useLiveRefresh(["team"], () => load().catch(() => {}));
   const canManage = !!user && (isLeadership(user) || !!user.manageTeam || (!user.roleTitle && creatableRoles(user).length > 0));
   const eligiblePermissions = user?.isOwner || !user?.roleTitle ? PERMISSION_KEYS : PERMISSION_KEYS.filter(p => user.permissions?.includes(p));
   const descendants = editing ? reportingBranchIds(editing.id, members) : [];
   const parents = members.filter(m => m.isActive && !descendants.includes(m.id));
   const start = useCallback((member?: Member) => {
-    setEditing(member || null); setError(""); setInviteUrl("");
+    setEditing(member || null); setFormError(""); setInviteUrl("");
     setForm(member ? { ...empty, name: member.name, email: member.email, roleTitle: label(member), departmentName: department(member), reportsToId: member.reportsToId || "", manageTeam: !!member.manageTeam, permissions: member.roleTitle ? member.permissions || [] : permissionsForRole(member.role), invite: false } : { ...empty, reportsToId: user?.id || "" });
     setOpen(true);
   }, [user?.id]);
@@ -52,27 +52,27 @@ export default function TeamPage() {
     return () => { cancelled = true; };
   }, [canManage, start]);
   async function invite(id: string) {
-    const r = await fetch(`/api/users/${id}/invite`, { method: "POST" }); const d = await r.json();
-    if (!r.ok) throw new Error(d.error); setInviteUrl(d.inviteUrl);
+    const r = await fetch(`/api/users/${id}/invite`, { method: "POST" }); const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "Unable to generate invitation."); setInviteUrl(d.inviteUrl);
   }
   async function save(e: React.FormEvent) {
-    e.preventDefault(); setBusy(true); setError("");
+    e.preventDefault(); setBusy(true); setFormError("");
     try {
       const payload = { name: form.name, email: form.email, roleTitle: form.roleTitle, departmentName: form.departmentName,
         ...(!editing?.isOwner ? { reportsToId: form.reportsToId, manageTeam: form.manageTeam, permissions: form.permissions } : {}),
         ...(!editing ? { invite: form.invite } : {}), password: form.password || (!editing ? crypto.randomUUID() : undefined) };
       const r = await fetch(editing ? `/api/users/${editing.id}` : "/api/users", { method: editing ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-      const d = await r.json(); if (!r.ok) throw new Error(d.error);
+      const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "Unable to save account.");
       await load(); setOpen(false);
       if (!editing && form.invite) {
         try { await invite(d.user.id); }
         catch (err) { setError(`Account created. ${err instanceof Error ? err.message : "Unable to generate invitation."} Use Invitation link beside the member to retry.`); }
       }
-    } catch (e) { setError(e instanceof Error ? e.message : "Unable to save account."); } finally { setBusy(false); }
+    } catch (e) { setFormError(e instanceof Error ? e.message : "Unable to save account."); } finally { setBusy(false); }
   }
   async function remove() {
     if (!deleting) return; setBusy(true);
-    try { const r = await fetch(`/api/users/${deleting.id}`, { method: "DELETE" }); const d = await r.json(); if (!r.ok) throw new Error(d.error); setDeleting(null); await load(); }
+    try { const r = await fetch(`/api/users/${deleting.id}`, { method: "DELETE" }); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "Unable to remove account."); setDeleting(null); await load(); }
     catch (e) { setError(e instanceof Error ? e.message : "Unable to remove account."); } finally { setBusy(false); }
   }
   const actions = (m: Member) => canManage && (!m.isOwner || m.id === user?.id) ? <span className="inline-flex flex-wrap gap-3 text-xs">
@@ -86,7 +86,7 @@ export default function TeamPage() {
     {inviteUrl && <div className="space-y-2 rounded-xl border border-border bg-card p-4"><p className="text-sm">Share this password setup link privately with your staff member. Valid for 7 days.</p><input readOnly aria-label="Staff invitation link" className={field} value={inviteUrl} /><button className={button} onClick={() => void navigator.clipboard.writeText(inviteUrl).catch(() => setError("Select and copy the invitation link."))}>Copy invitation</button></div>}
     <div className="flex gap-3"><div className="flex-1"><SearchBox value={search} onChange={setSearch} label="Search team" placeholder="Name, role or department…" /></div><button className={field + " w-auto"} onClick={() => setTree(!tree)}>{tree ? "List view" : "Tree view"}</button></div>
     {tree ? <TeamOrganizationChart members={members} search={search} currentUserId={user?.id} renderActions={actions} /> : <div className="overflow-x-auto rounded-xl border border-border bg-card"><table className="w-full text-left text-sm"><thead><tr>{["Name", "Role", "Department", "Reports To", "Status", "Actions"].map(t => <th className="p-3" key={t}>{t}</th>)}</tr></thead><tbody>{members.filter(m => matchesSearch(search, m.name, m.email, label(m), department(m))).map(m => <tr className="border-t border-border" key={m.id}><td className="p-3">{m.name}<p className="text-xs text-muted-foreground">{m.email}</p></td><td className="p-3">{label(m)}{m.isOwner && <p className="text-xs text-muted-foreground">Company owner</p>}</td><td className="p-3">{department(m) || "—"}</td><td className="p-3">{m.reportsTo?.name || "—"}</td><td className="p-3">{m.isActive ? "Active" : "Inactive / invited"}</td><td className="p-3">{actions(m)}</td></tr>)}</tbody></table></div>}
-    <Modal open={open} onClose={() => setOpen(false)} title={editing ? "Edit team member" : "Add team member"}><form className="space-y-4" onSubmit={save}>
+    <Modal open={open} onClose={() => { if (!busy) setOpen(false); }} title={editing ? "Edit team member" : "Add team member"}><form className="space-y-4" onSubmit={save}>
       <label className="grid gap-1 text-sm">Name<input required maxLength={100} className={field} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
       <label className="grid gap-1 text-sm">Email<input required type="email" className={field} value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} /></label>
       <label className="grid gap-1 text-sm">Role<input required maxLength={100} placeholder="e.g. Creative Head" className={field} value={form.roleTitle} onChange={e => setForm({ ...form, roleTitle: e.target.value })} /></label>
@@ -94,9 +94,9 @@ export default function TeamPage() {
       {!editing?.isOwner && <><label className="grid gap-1 text-sm">Reports To<select required className={field} value={form.reportsToId} onChange={e => setForm({ ...form, reportsToId: e.target.value })}><option value="">Choose reporting person</option>{parents.map(m => <option key={m.id} value={m.id}>{m.name} · {label(m)}</option>)}</select></label><label className="flex gap-2 text-sm"><input type="checkbox" checked={form.manageTeam} onChange={e => setForm({ ...form, manageTeam: e.target.checked })} />Allow team management</label><ModulePermissions available={eligiblePermissions} selected={form.permissions} onChange={permissions => setForm(current => ({ ...current, permissions }))} /></>}
       {!editing && <label className="flex gap-2 text-sm"><input type="checkbox" checked={form.invite} onChange={e => setForm({ ...form, invite: e.target.checked })} />Invite staff to set their own password</label>}
       {(editing || !form.invite) && <label className="grid gap-1 text-sm">{editing ? "New password (optional)" : "Password"}<PasswordInput required={!editing} autoComplete="new-password" type="password" minLength={8} className={field} value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} /></label>}
-      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      {formError && <p role="alert" className="text-sm text-red-600">{formError}</p>}
       <button disabled={busy} className={button}>{busy ? "Saving…" : "Save account"}</button>
     </form></Modal>
-    <Modal open={!!deleting} onClose={() => setDeleting(null)} title="Remove team member"><p className="text-sm">Remove {deleting?.name}? Linked CRM records will be preserved. The account will be archived if it has linked records.</p><div className="mt-4 flex gap-3"><button className={button} disabled={busy} onClick={() => void remove()}>Remove account</button><button onClick={() => setDeleting(null)}>Cancel</button></div></Modal>
+    <Modal open={!!deleting} onClose={() => { if (!busy) setDeleting(null); }} title="Remove team member"><p className="text-sm">Remove {deleting?.name}? Linked CRM records will be preserved. The account will be archived if it has linked records.</p><div className="mt-4 flex gap-3"><button type="button" className={button} disabled={busy} onClick={() => void remove()}>Remove account</button><button type="button" disabled={busy} onClick={() => setDeleting(null)}>Cancel</button></div></Modal>
   </div>;
 }

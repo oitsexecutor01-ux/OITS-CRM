@@ -64,8 +64,8 @@ export default function IntegrationsPage() {
 
   const loadStatus = useCallback(async (signal?: AbortSignal) => {
     try {
-      const res = await fetch(`/api/integrations/status?${new URLSearchParams({ search })}`, { signal });
-      const json = await res.json();
+      const res = await fetch(`/api/integrations/status?${new URLSearchParams({ search })}`, { cache: "no-store", signal });
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to load integration logs.");
       if (!signal?.aborted) { setData(json); setError(""); }
     } catch (error) {

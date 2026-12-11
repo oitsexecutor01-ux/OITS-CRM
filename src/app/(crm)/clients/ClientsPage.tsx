@@ -69,8 +69,8 @@ export default function ClientsPage() {
         params.set("longitude", String(center.longitude));
         params.set("radiusKm", radius);
       }
-      const res = await fetch(`/api/clients?${params.toString()}`, { signal });
-      const json = await res.json();
+      const res = await fetch(`/api/clients?${params.toString()}`, { cache: "no-store", signal });
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Failed to load clients.");
       setClients(json.clients || []);
       setFilterError("");

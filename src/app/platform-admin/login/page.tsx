@@ -15,7 +15,7 @@ export default function PlatformLogin() {
     event.preventDefault(); setBusy(true); setError("");
     try {
       const response = await fetch("/api/platform-admin/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
-      const result = await response.json();
+      const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || "Unable to sign in.");
       router.replace("/platform-admin"); router.refresh();
     } catch (error) { setError(error instanceof Error ? error.message : "Unable to sign in."); setBusy(false); }
