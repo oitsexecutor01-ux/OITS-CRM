@@ -43,6 +43,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     } else {
       tags.forEach(tag => { tag.content = hex; });
     }
+    try { localStorage.setItem("oits-crm-theme-color", hex); } catch { /* Storage may be disabled. */ }
   }, [theme, colorTheme]);
 
   const applyColorTheme = useCallback((next: ColorTheme) => {
