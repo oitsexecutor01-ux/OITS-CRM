@@ -35,12 +35,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     context.fillRect(0, 0, 1, 1);
     const pixels = context.getImageData(0, 0, 1, 1).data;
     const hex = `#${[pixels[0], pixels[1], pixels[2]].map(channel => channel.toString(16).padStart(2, "0")).join("")}`;
-    // Replace meta[name="theme-color"] so mobile browsers repaint both top and bottom chrome.
-    document.querySelectorAll('meta[name="theme-color"]').forEach(tag => tag.remove());
-    const tag = document.createElement("meta");
-    tag.name = "theme-color";
-    tag.content = hex;
-    document.head.appendChild(tag);
+    const tags = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+    if (!tags.length) {
+      const tag = document.createElement("meta");
+      tag.name = "theme-color"; tag.content = hex;
+      document.head.appendChild(tag);
+    } else {
+      tags.forEach(tag => { tag.content = hex; });
+    }
   }, [theme, colorTheme]);
 
   const applyColorTheme = useCallback((next: ColorTheme) => {
