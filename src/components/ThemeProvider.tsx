@@ -12,6 +12,7 @@ const ThemeContext = createContext<{
   setPreferenceUser: (userId: string | null) => void;
 }>({ theme: "light", setTheme: () => {}, colorTheme: "honey-glow", setColorTheme: () => {}, setPreferenceUser: () => {} });
 const STORAGE_KEY = "oits-crm-theme";
+const PALETTE_STORAGE_KEY = "oits-crm-palette";
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, updateTheme] = useState<Theme>("light");
@@ -34,14 +35,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     context.fillRect(0, 0, 1, 1);
     const pixels = context.getImageData(0, 0, 1, 1).data;
     const hex = `#${[pixels[0], pixels[1], pixels[2]].map(channel => channel.toString(16).padStart(2, "0")).join("")}`;
-    const tags = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
-    if (!tags.length) {
-      const tag = document.createElement("meta");
-      tag.name = "theme-color"; tag.content = hex;
-      document.head.appendChild(tag);
-    } else {
-      tags.forEach(tag => { tag.content = hex; });
-    }
+    // Replace meta[name="theme-color"] so mobile browsers repaint both top and bottom chrome.
+    document.querySelectorAll('meta[name="theme-color"]').forEach(tag => tag.remove());
+    const tag = document.createElement("meta");
+    tag.name = "theme-color";
+    tag.content = hex;
+    document.head.appendChild(tag);
   }, [theme, colorTheme]);
 
   const applyColorTheme = useCallback((next: ColorTheme) => {
@@ -51,24 +50,34 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const setPreferenceUser = useCallback((userId: string | null) => {
     preferenceUser.current = userId;
+    if (!userId) return;
     let saved: string | null = null;
-    try { if (userId) saved = localStorage.getItem(colorThemeStorageKey(userId)); } catch { /* Storage may be disabled. */ }
-    applyColorTheme(parseColorTheme(saved));
+    try { saved = localStorage.getItem(colorThemeStorageKey(userId)); } catch { /* Storage may be disabled. */ }
+    const next = parseColorTheme(saved);
+    applyColorTheme(next);
+    try { localStorage.setItem(PALETTE_STORAGE_KEY, next); } catch { /* Storage may be disabled. */ }
   }, [applyColorTheme]);
 
   const setColorTheme = (next: ColorTheme) => {
     const valid = parseColorTheme(next);
     applyColorTheme(valid);
     try {
+      localStorage.setItem(PALETTE_STORAGE_KEY, valid);
       if (preferenceUser.current) localStorage.setItem(colorThemeStorageKey(preferenceUser.current), valid);
     } catch { /* Keep working when storage is unavailable. */ }
   };
 
   useEffect(() => {
-    const sync = () => updateTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+    const sync = () => {
+      updateTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+      try {
+        const savedPalette = document.documentElement.dataset.palette || localStorage.getItem(PALETTE_STORAGE_KEY);
+        if (savedPalette) applyColorTheme(parseColorTheme(savedPalette));
+      } catch { /* Storage may be disabled. */ }
+    };
     sync();
     const onStorage = (event: StorageEvent) => {
-      if (event.key === null || (preferenceUser.current && event.key === colorThemeStorageKey(preferenceUser.current))) {
+      if (event.key === PALETTE_STORAGE_KEY || event.key === null || (preferenceUser.current && event.key === colorThemeStorageKey(preferenceUser.current))) {
         applyColorTheme(parseColorTheme(event.newValue));
       }
       if (event.key !== STORAGE_KEY) return;

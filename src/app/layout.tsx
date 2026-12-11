@@ -40,7 +40,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: `try{document.documentElement.dataset.theme=localStorage.getItem("oits-crm-theme")==="dark"?"dark":"light"}catch{document.documentElement.dataset.theme="light"}` }} />
+        <script dangerouslySetInnerHTML={{ __html: `try{var d=document.documentElement;d.dataset.theme=localStorage.getItem("oits-crm-theme")==="dark"?"dark":"light";var p=localStorage.getItem("oits-crm-palette");if(p)d.dataset.palette=p}catch{document.documentElement.dataset.theme="light"}` }} />
       </head>
       <body className="min-h-full bg-background text-foreground font-sans">
         <RegisterServiceWorker />
