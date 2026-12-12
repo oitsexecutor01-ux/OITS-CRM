@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useSyncExternalStore } from "react";
+import React from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { Check, ChevronRight, RotateCcw, Zap } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { ChevronRight, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import "./QuickFlow.css";
 
@@ -14,49 +14,6 @@ export const FLOW_STEPS = [
   { step: 4, label: "Enquiry", shortLabel: "Enquiry", hint: "Negotiate, win or repeat", href: "/enquiries" },
   { step: 5, label: "Clients", shortLabel: "Clients", hint: "Convert & onboard", href: "/clients" },
 ];
-
-const STORAGE_KEY = "oits_crm_sales_flow_v3_done";
-
-const EMPTY_STEPS: number[] = [];
-const CHANGE_EVENT = "oits-quick-flow-change";
-
-function subscribeToSteps(onChange: () => void) {
-  window.addEventListener("storage", onChange);
-  window.addEventListener(CHANGE_EVENT, onChange);
-  return () => {
-    window.removeEventListener("storage", onChange);
-    window.removeEventListener(CHANGE_EVENT, onChange);
-  };
-}
-
-function readStepsSnapshot() {
-  try {
-    return localStorage.getItem(STORAGE_KEY) || "[]";
-  } catch {
-    return "[]";
-  }
-}
-
-function useCompletedSteps(): [number[], (steps: number[]) => void] {
-  const snapshot = useSyncExternalStore(subscribeToSteps, readStepsSnapshot, () => "[]");
-  let completed = EMPTY_STEPS;
-  try {
-    const parsed: unknown = JSON.parse(snapshot);
-    if (Array.isArray(parsed)) {
-      completed = FLOW_STEPS.map((item) => item.step).filter((step) => parsed.includes(step));
-    }
-  } catch {
-    // Ignore invalid saved progress.
-  }
-  return [completed, (steps) => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(steps));
-      window.dispatchEvent(new Event(CHANGE_EVENT));
-    } catch {
-      // Storage may be unavailable in private browsing.
-    }
-  }];
-}
 
 function matchesStep(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -97,32 +54,11 @@ export function SidebarQuickActionLink({ onNavigate }: { onNavigate?: () => void
 
 export function MainQuickFlowPipeline() {
   const pathname = usePathname();
-  const router = useRouter();
-  const [completed, persistCompleted] = useCompletedSteps();
 
   const activeIdx = FLOW_STEPS.findIndex((s) => matchesStep(pathname, s.href));
   if (activeIdx === -1) {
     return null;
   }
-
-  const currentStep = FLOW_STEPS[activeIdx];
-  const nextStep = FLOW_STEPS[activeIdx + 1];
-
-  const handleCompleteAndNext = () => {
-    const updated = completed.includes(currentStep.step)
-      ? completed
-      : [...completed, currentStep.step];
-    persistCompleted(updated);
-
-    if (nextStep) {
-      router.push(nextStep.href);
-    }
-  };
-
-  const handleReset = () => {
-    persistCompleted([]);
-    router.push(FLOW_STEPS[0].href);
-  };
 
   return (
     <div className="quick-flow-pipeline shrink-0 border-b border-slate-200/80 bg-slate-50/95 backdrop-blur-xs z-20">
@@ -133,36 +69,6 @@ export function MainQuickFlowPipeline() {
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
               Quick Actions Pipeline
             </span>
-            <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-600">
-              {completed.length}/{FLOW_STEPS.length} Done
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {completed.length > 0 && (
-              <button
-                type="button"
-                onClick={handleReset}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-500 hover:bg-slate-200/70 hover:text-slate-700 transition"
-              >
-                <RotateCcw className="h-3 w-3" />
-                Reset
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleCompleteAndNext}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1 text-[11px] font-semibold text-white shadow-xs hover:bg-indigo-700 transition"
-            >
-              {nextStep ? (
-                <span>Done Step {currentStep.step} → Step {nextStep.step}</span>
-              ) : (
-                <>
-                  <Check className="h-3 w-3" />
-                  <span>Complete Step 5</span>
-                </>
-              )}
-            </button>
           </div>
         </div>
 
@@ -171,7 +77,6 @@ export function MainQuickFlowPipeline() {
           <div className="hidden min-w-max items-center gap-2 sm:flex lg:min-w-0">
             {FLOW_STEPS.map((item, idx) => {
               const isActive = idx === activeIdx;
-              const isDone = completed.includes(item.step);
 
               return (
                 <React.Fragment key={item.href}>
@@ -191,14 +96,12 @@ export function MainQuickFlowPipeline() {
                       <span
                         className={cn(
                           "quick-flow-number flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold transition-colors",
-                          isDone && !isActive
-                            ? "border border-emerald-200 bg-emerald-50 text-emerald-600"
-                            : isActive
+                          isActive
                             ? "bg-indigo-600 text-white shadow-sm shadow-indigo-600/30"
                             : "border border-slate-200 bg-slate-100 text-slate-400"
                         )}
                       >
-                        {isDone && !isActive ? <Check className="h-3.5 w-3.5" /> : `0${item.step}`}
+                        {`0${item.step}`}
                       </span>
                       <div className="min-w-0">
                         <div
@@ -230,13 +133,12 @@ export function MainQuickFlowPipeline() {
             })}
           </div>
 
-          {/* Mobile: Five equal steps with compact Done/Next control */}
+          {/* Mobile: Five equal navigation steps */}
           <div className="flex items-center justify-between gap-2 sm:hidden">
             <div className="grid min-w-0 flex-1 grid-cols-5 gap-1">
               {FLOW_STEPS.map((item, idx) => {
                 const isActive = idx === activeIdx;
-                const isDone = completed.includes(item.step);
-
+  
                 return (
                   <Link
                     key={item.href}
@@ -254,14 +156,12 @@ export function MainQuickFlowPipeline() {
                     <span
                       className={cn(
                         "quick-flow-number flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold",
-                        isDone && !isActive
-                          ? "bg-emerald-100 text-emerald-700"
-                          : isActive
+                        isActive
                           ? "bg-indigo-600 text-white"
                           : "border border-slate-200 bg-slate-100 text-slate-400"
                       )}
                     >
-                      {isDone && !isActive ? <Check className="h-3 w-3" /> : item.step}
+                      {item.step}
                     </span>
                     <span
                       className={cn(
@@ -276,13 +176,6 @@ export function MainQuickFlowPipeline() {
               })}
             </div>
 
-            <button
-              type="button"
-              onClick={handleCompleteAndNext}
-              className="shrink-0 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-700 transition"
-            >
-              {nextStep ? `Next →` : `Done ✓`}
-            </button>
           </div>
         </div>
       </div>
@@ -292,40 +185,20 @@ export function MainQuickFlowPipeline() {
 
 export function MobileQuickActions({ onClose }: { onClose: () => void }) {
   const pathname = usePathname();
-  const router = useRouter();
-  const [completed, setCompleted] = useCompletedSteps();
 
   const activeIdx = FLOW_STEPS.findIndex((s) => matchesStep(pathname, s.href));
-  const currentStep = activeIdx !== -1 ? FLOW_STEPS[activeIdx] : null;
-  const nextStep = activeIdx !== -1 ? FLOW_STEPS[activeIdx + 1] : null;
-
-  const handleCompleteAndNext = () => {
-    if (!currentStep) return;
-    const updated = completed.includes(currentStep.step)
-      ? completed
-      : [...completed, currentStep.step];
-    setCompleted(updated);
-    onClose();
-    if (nextStep) {
-      router.push(nextStep.href);
-    }
-  };
-
   return (
     <div className="quick-flow-panel w-full rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xl">
       <div className="mb-2 flex items-center justify-between px-1.5">
         <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-          Progress
+          Quick Actions
         </span>
-        <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-600">
-          {completed.length}/{FLOW_STEPS.length}
-        </span>
+
       </div>
 
       <div className="space-y-1">
         {FLOW_STEPS.map((item, idx) => {
           const isActive = idx === activeIdx;
-          const isDone = completed.includes(item.step);
           return (
             <Link
               key={item.href}
@@ -345,14 +218,12 @@ export function MobileQuickActions({ onClose }: { onClose: () => void }) {
                 <span
                   className={cn(
                     "quick-flow-number flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold",
-                    isDone && !isActive
-                      ? "bg-emerald-100 text-emerald-700"
-                      : isActive
+                    isActive
                       ? "bg-indigo-600 text-white"
                       : "bg-slate-100 text-slate-500"
                   )}
                 >
-                  {isDone && !isActive ? <Check className="h-3 w-3" /> : item.step}
+                  {item.step}
                 </span>
                 <span className="quick-flow-title">
                   Step {item.step}: {item.label}
@@ -364,17 +235,6 @@ export function MobileQuickActions({ onClose }: { onClose: () => void }) {
         })}
       </div>
 
-      {currentStep && (
-        <button
-          type="button"
-          onClick={handleCompleteAndNext}
-          className="mt-2 flex w-full items-center justify-center gap-1 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 transition"
-        >
-          {nextStep
-            ? `Done Step ${currentStep.step} → Step ${nextStep.step}`
-            : "Complete Step 5 ✓"}
-        </button>
-      )}
     </div>
   );
 }
