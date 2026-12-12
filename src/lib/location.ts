@@ -6,8 +6,8 @@ export const locationSchema = z.object({
   state: z.string().trim().max(100).default(""),
   postalCode: z.string().trim().max(20).default(""),
   country: z.string().trim().min(1, "Country is required").max(100),
-  latitude: z.number().finite().min(-90).max(90),
-  longitude: z.number().finite().min(-180).max(180),
+  latitude: z.number().finite().min(-90).max(90).nullable().default(null),
+  longitude: z.number().finite().min(-180).max(180).nullable().default(null),
 });
 export type ClientLocation = z.infer<typeof locationSchema>;
 export type Coordinates = { latitude: number; longitude: number };

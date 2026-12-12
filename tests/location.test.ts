@@ -6,14 +6,24 @@ import { distanceKm, hasCoordinates, locationSchema } from "../src/lib/location"
 import { createClientSchema } from "../src/lib/validators";
 
 const location = { address: "12 Test Road", city: "Chennai", state: "Tamil Nadu", postalCode: "600001", country: "India", latitude: 13.08, longitude: 80.27 };
-test("GPS validation rejects missing, nonfinite and out-of-range coordinates and incomplete addresses", () => {
+test("GPS validation rejects nonfinite and out-of-range coordinates and incomplete addresses", () => {
   assert(locationSchema.safeParse(location).success);
-  for (const invalid of [{ latitude: 91 }, { longitude: -181 }, { latitude: NaN }, { latitude: null }, { longitude: undefined }, { address: "" }, { city: "" }]) {
+  for (const invalid of [{ latitude: 91 }, { longitude: -181 }, { latitude: NaN }, { longitude: Infinity }, { address: "" }, { city: "" }]) {
     assert.equal(locationSchema.safeParse({ ...location, ...invalid }).success, false);
   }
   assert(hasCoordinates({ latitude: 0, longitude: 0 }));
   assert.equal(hasCoordinates({ latitude: null, longitude: 0 }), false);
   assert.equal(createClientSchema.safeParse({ service: "Website", location: { ...location, latitude: 91 } }).success, false);
+});
+test("addresses can be saved without GPS without inventing map coordinates", () => {
+  for (const coordinates of [{ latitude: undefined, longitude: undefined }, { latitude: null, longitude: null }]) {
+    const addressOnly = { ...location, ...coordinates };
+    const parsed = locationSchema.parse(addressOnly);
+    assert.equal(parsed.latitude, null);
+    assert.equal(parsed.longitude, null);
+    assert.equal(hasCoordinates(parsed), false);
+    assert(createClientSchema.safeParse({ service: "Website", location: addressOnly }).success);
+  }
 });
 test("distance handles zero, 5 km boundaries and the antimeridian", () => {
   const origin = { latitude: 0, longitude: 0 };
@@ -64,5 +74,12 @@ test("authenticated client routes persist location and filter/sort nearby result
     assert.equal(writes, 2);
     const invalid = await call(() => detail.PATCH(new Request("http://localhost/api/clients/client", { method: "PATCH", body: JSON.stringify({ location: { ...location, latitude: 91 } }) }), params));
     assert.equal(invalid.status, 400); assert.equal(writes, 2);
+    const addressOnly = { ...location, latitude: undefined, longitude: undefined };
+    const withoutGps = await call(() => list.POST(new Request("http://localhost/api/clients", { method: "POST", body: JSON.stringify({ companyId: "company", service: "Website", location: addressOnly }) })));
+    assert.equal(withoutGps.status, 201);
+    assert.deepEqual(locationSchema.parse(saved), { ...location, latitude: null, longitude: null });
+    const clearedGps = await call(() => detail.PATCH(new Request("http://localhost/api/clients/client", { method: "PATCH", body: JSON.stringify({ location: addressOnly }) }), params));
+    assert.equal(clearedGps.status, 200);
+    assert.deepEqual(locationSchema.parse(saved), { ...location, latitude: null, longitude: null });
   } finally { restores.reverse().forEach((restore) => restore()); }
 });

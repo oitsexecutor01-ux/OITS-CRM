@@ -95,7 +95,7 @@ export async function commitBulkData(user: OrgAccount, fileName: string, rows: B
         id: dataRecordId, ownerId: user.id, companyId, folderId: destinationFolderId,
         payload: {
           ...bulkProfile(row), companyId, source: "Bulk Data Import", importFileName: fileName,
-          // Address-only imports do not invent GPS coordinates required by locationSchema.
+          // Address-only imports do not invent GPS coordinates.
           importedAddress: { address: row.address, city: row.city, state: row.state, postalCode: row.postalCode, country: row.country },
         } as Prisma.InputJsonObject,
       })) });
