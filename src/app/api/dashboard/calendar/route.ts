@@ -7,7 +7,9 @@ import { followUpReassignmentMembers } from "@/lib/follow-up-assignment";
 import { canManageScheduledWork } from "@/lib/workflow-work";
 import { hasUserPermission } from "@/lib/rbac";
 import { WORKFLOW_STEPS } from "@/lib/workflow-calendar";
-import { crmReadScopes } from "@/lib/org-access";
+import { dailyLogTime, formatDailyLogTime } from "@/lib/daily-log-time";
+import { logDateSchema } from "@/lib/daily-logs";
+import { crmReadScopes, dailyLogAuthorScope } from "@/lib/org-access";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { campaignModel } from "@/lib/campaign-access";
 import type { Prisma } from "@prisma/client";
@@ -46,7 +48,19 @@ export async function GET(request: Request) {
         { workflowOriginStep: "LEADS", workflowOriginRecordId: { in: leadIds } },
       ] };
     }
-    const [followUps, tasks] = await Promise.all([
+    const logDay = !step && !campaignId && new URL(request.url).searchParams.get("logDay");
+    const workDate = logDay ? logDateSchema.parse(logDay) : null;
+    if (workDate && !workDate.startsWith(month + "-")) throw new ApiError("Choose a date in this month.");
+    const [logs, followUps, tasks] = await Promise.all([
+      workDate ? prisma.dailyLog.findMany({
+        where: { workDate, author: await dailyLogAuthorScope(user) },
+        select: {
+          id: true, title: true, workDate: true, project: true, details: true, status: true,
+          startedAt: true, updatedAt: true, minutes: true, author: { select: person },
+          history: { where: { toStatus: "COMPLETED", fromStatus: { not: "COMPLETED" } },
+            orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true, fromStatus: true, toStatus: true } },
+        },
+      }) : Promise.resolve([]),
       prisma.followUp.findMany({
         where: { AND: [scope.followUp, ...(campaignFilter ? [campaignFilter] : step ? [{ workflowStep: step }] : []), { dueAt: { gte: range.start, lt: range.end } }] },
         select: { expectedClosingDate: true, type: true, purpose: true, purposeOther: true, location: true, endsAt: true, workflowStep: true, workflowRecordId: true, workflowOriginStep: true, updatedAt: true, contact: { select: { name: true } }, assignedToId: true, id: true, title: true, dueAt: true, status: true, notes: true, company: { select: { name: true } }, assignedTo: { select: person }, createdBy: { select: person } },
@@ -68,6 +82,16 @@ export async function GET(request: Request) {
         reassignMembers: canManage ? followUpReassignmentMembers(actor, owner, members).map(member => ({ id: member.id, name: member.name })) : [] };
     }
     const events: CalendarEvent[] = [
+      ...logs.map(row => {
+        const { completedAt, totalSpentSeconds } = dailyLogTime(row);
+        const startsAt = row.startedAt && eventDay(row.startedAt) === row.workDate ? row.startedAt.toISOString() : null;
+        return {
+          id: row.id, kind: "log" as const, title: row.title, date: row.workDate, startsAt,
+          endsAt: startsAt && completedAt && eventDay(new Date(completedAt)) === row.workDate ? completedAt : undefined,
+          status: row.status, description: row.details, assignedTo: row.author, createdBy: row.author,
+          context: [row.project, totalSpentSeconds ? "Time spent " + formatDailyLogTime(totalSpentSeconds) : ""].filter(Boolean).join(" · "),
+        };
+      }),
       ...followUps.map(row => ({ ...metadata(row, row.assignedToId), id: row.id, kind: "followUp" as const, expectedClosingDate: row.expectedClosingDate, followUpType: row.type, purpose: row.purpose, purposeOther: row.purposeOther, location: row.location, endsAt: row.endsAt?.toISOString(), title: row.title, date: eventDay(row.dueAt), startsAt: row.dueAt.toISOString(), status: row.status, description: row.notes, context: row.company.name, assignedTo: row.assignedTo, createdBy: row.createdBy })),
       ...tasks.map(row => ({ id: row.id, kind: "task" as const, title: row.title, date: row.dueDate ?? eventDay(row.createdAt), startsAt: null, status: row.status, description: row.description, context: row.project, assignedTo: row.assignee, createdBy: row.createdBy, hasDueDate: !!row.dueDate })),
     ];

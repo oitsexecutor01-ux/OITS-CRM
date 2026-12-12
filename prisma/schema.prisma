@@ -213,6 +213,7 @@ model User {
   chatMessages ChatMessage[]
   chatReads ChatRead[]
   personalNotes PersonalNote[]
+  calendarEntries CalendarEntry[]
   dataFolders DataFolder[]
   campaigns Campaign[]
   id           String   @id @default(cuid())
@@ -1107,4 +1108,17 @@ model AccountToken {
   expiresAt DateTime
   createdAt DateTime @default(now())
   @@index([organizationId])
+}
+
+model CalendarEntry {
+  id             String @id @default(cuid())
+  organizationId String
+  ownerId        String
+  owner          User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title          String
+  description    String?
+  startsAt       DateTime
+  endsAt         DateTime
+
+  @@index([organizationId, ownerId, startsAt])
 }

@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState, useSyncExternalStore } from "react";
+import React, { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Check, ChevronRight, RotateCcw, X, Zap } from "lucide-react";
+import { Check, ChevronRight, RotateCcw, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import "./QuickFlow.css";
 
@@ -290,10 +290,9 @@ export function MainQuickFlowPipeline() {
   );
 }
 
-export function MobileStickyQuickActions() {
+export function MobileQuickActions({ onClose }: { onClose: () => void }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [open, setOpen] = useState(false);
   const [completed, setCompleted] = useCompletedSteps();
 
   const activeIdx = FLOW_STEPS.findIndex((s) => matchesStep(pathname, s.href));
@@ -306,99 +305,76 @@ export function MobileStickyQuickActions() {
       ? completed
       : [...completed, currentStep.step];
     setCompleted(updated);
-    setOpen(false);
+    onClose();
     if (nextStep) {
       router.push(nextStep.href);
     }
   };
 
   return (
-    <div className="lg:hidden">
-      {open && (
-        <div
-          className="fixed inset-0 z-30 bg-slate-900/30 backdrop-blur-[1px]"
-          onClick={() => setOpen(false)}
-        />
-      )}
+    <div className="quick-flow-panel w-full rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xl">
+      <div className="mb-2 flex items-center justify-between px-1.5">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+          Progress
+        </span>
+        <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-600">
+          {completed.length}/{FLOW_STEPS.length}
+        </span>
+      </div>
 
-      <div className="fixed bottom-[calc(100px+env(safe-area-inset-bottom,0px))] left-4 z-40 flex flex-col items-start gap-2 sm:left-6">
-        {open && (
-          <div className="quick-flow-panel w-64 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xl">
-            <div className="mb-2 flex items-center justify-between px-1.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Quick Actions · 5 Steps
-              </span>
-              <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-600">
-                {completed.length}/{FLOW_STEPS.length}
-              </span>
-            </div>
+      <div className="space-y-1">
+        {FLOW_STEPS.map((item, idx) => {
+          const isActive = idx === activeIdx;
+          const isDone = completed.includes(item.step);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-current={isActive ? "step" : undefined}
+              data-active={isActive}
+              data-flow-step={item.step}
+              onClick={() => onClose()}
+              className={cn(
+                "quick-flow-step flex min-h-12 items-center justify-between rounded-xl px-2.5 py-2 text-xs font-semibold transition",
+                isActive
+                  ? "bg-indigo-50 text-indigo-700"
+                  : "text-slate-700 hover:bg-slate-50"
+              )}
+            >
+              <div className="flex items-center gap-2">
+                <span
+                  className={cn(
+                    "quick-flow-number flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold",
+                    isDone && !isActive
+                      ? "bg-emerald-100 text-emerald-700"
+                      : isActive
+                      ? "bg-indigo-600 text-white"
+                      : "bg-slate-100 text-slate-500"
+                  )}
+                >
+                  {isDone && !isActive ? <Check className="h-3 w-3" /> : item.step}
+                </span>
+                <span className="quick-flow-title">
+                  Step {item.step}: {item.label}
+                </span>
+              </div>
+              <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+            </Link>
+          );
+        })}
+      </div>
 
-            <div className="space-y-1">
-              {FLOW_STEPS.map((item, idx) => {
-                const isActive = idx === activeIdx;
-                const isDone = completed.includes(item.step);
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    aria-current={isActive ? "step" : undefined}
-                    data-active={isActive}
-                    data-flow-step={item.step}
-                    onClick={() => setOpen(false)}
-                    className={cn(
-                      "quick-flow-step flex items-center justify-between rounded-xl px-2.5 py-2 text-xs font-semibold transition",
-                      isActive
-                        ? "bg-indigo-50 text-indigo-700"
-                        : "text-slate-700 hover:bg-slate-50"
-                    )}
-                  >
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={cn(
-                          "quick-flow-number flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold",
-                          isDone && !isActive
-                            ? "bg-emerald-100 text-emerald-700"
-                            : isActive
-                            ? "bg-indigo-600 text-white"
-                            : "bg-slate-100 text-slate-500"
-                        )}
-                      >
-                        {isDone && !isActive ? <Check className="h-3 w-3" /> : item.step}
-                      </span>
-                      <span className="quick-flow-title">
-                        Step {item.step}: {item.label}
-                      </span>
-                    </div>
-                    <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
-                  </Link>
-                );
-              })}
-            </div>
-
-            {currentStep && (
-              <button
-                type="button"
-                onClick={handleCompleteAndNext}
-                className="mt-2 flex w-full items-center justify-center gap-1 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 transition"
-              >
-                {nextStep
-                  ? `Done Step ${currentStep.step} → Step ${nextStep.step}`
-                  : "Complete Step 5 ✓"}
-              </button>
-            )}
-          </div>
-        )}
-
+      {currentStep && (
         <button
           type="button"
-          onClick={() => setOpen((v) => !v)}
-          className="flex h-12 min-w-12 items-center justify-center gap-2 rounded-full bg-indigo-600 px-4 text-xs font-bold text-white shadow-lg shadow-indigo-600/35 hover:bg-indigo-700 active:scale-95 transition"
-          aria-label="Quick Actions"
+          onClick={handleCompleteAndNext}
+          className="mt-2 flex w-full items-center justify-center gap-1 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 transition"
         >
-          {open ? <X className="h-4 w-4" /> : <Zap className="h-4 w-4" />}
-          <span className="hidden sm:inline">Quick Actions</span>
+          {nextStep
+            ? `Done Step ${currentStep.step} → Step ${nextStep.step}`
+            : "Complete Step 5 ✓"}
         </button>
-      </div>
+      )}
     </div>
   );
 }

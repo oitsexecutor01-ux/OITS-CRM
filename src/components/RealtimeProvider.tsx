@@ -96,7 +96,7 @@ export function RealtimeProvider({ userId, children }: { userId?: string; childr
 export function useRealtimeConnected() { return useContext(LiveContext); }
 
 // Re-read data in place; never reload the browser, remount a page or reset forms.
-export function useLiveRefresh(topics: readonly RealtimeTopic[], refresh: (signal: AbortSignal) => unknown, enabled = true) {
+export function useLiveRefresh(topics: readonly RealtimeTopic[], refresh: (signal: AbortSignal) => unknown, enabled: boolean | "changes-only" = true) {
   const latest = useRef({ topics, refresh, enabled });
   useEffect(() => { latest.current = { topics, refresh, enabled }; });
   useEffect(() => {
@@ -104,9 +104,15 @@ export function useLiveRefresh(topics: readonly RealtimeTopic[], refresh: (signa
     let timer: ReturnType<typeof setTimeout> | undefined;
     let running = false;
     let pending = false;
+    let deferred = false;
     const flush = async () => {
       timer = undefined;
-      if (!latest.current.enabled || controller.signal.aborted || document.hidden) return;
+      if (!latest.current.enabled || controller.signal.aborted) return;
+      if (document.hidden) {
+        deferred = latest.current.enabled === "changes-only";
+        return;
+      }
+      deferred = false;
       if (running) { pending = true; return; }
       running = true;
       try { await latest.current.refresh(controller.signal); } catch { /* Page owns its error UI. */ }
@@ -117,11 +123,21 @@ export function useLiveRefresh(topics: readonly RealtimeTopic[], refresh: (signa
     };
     const changed = (event: Event) => {
       const incoming = (event as CustomEvent<RealtimeChange>).detail?.topics;
+      if (!incoming?.length && latest.current.enabled === "changes-only") return;
       if (incoming?.length && !incoming.some(topic => latest.current.topics.includes(topic))) return;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => void flush(), 200);
     };
+    const resume = () => {
+      if (deferred && !document.hidden && !timer) void flush();
+    };
+    document.addEventListener("visibilitychange", resume);
     window.addEventListener(LIVE_CHANGE, changed);
-    return () => { controller.abort(); if (timer) clearTimeout(timer); window.removeEventListener(LIVE_CHANGE, changed); };
+    return () => {
+      controller.abort();
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener(LIVE_CHANGE, changed);
+    };
   }, []);
 }

@@ -2,7 +2,7 @@
 
 import { useLiveRefresh } from "@/components/RealtimeProvider";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { LocateFixed, MapPinned, RefreshCw } from "lucide-react";
 import { AdminLocationMap } from "@/components/AdminLocationMap";
@@ -30,18 +30,25 @@ export function DashboardLocationMap() {
     catch (error) { setLocationError(error instanceof Error ? error.message : "Unable to get your current location."); }
     finally { setLocating(false); }
   };
+  const requestId = useRef(0);
   const load = useCallback(async (signal?: AbortSignal) => {
-    setLoading(true); setError("");
+    if (signal?.aborted) return;
+    const id = ++requestId.current;
+    const current = () => !signal?.aborted && id === requestId.current;
     try {
       const response = await fetch("/api/dashboard/map", { cache: "no-store", signal });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to load locations.");
-      if (!signal?.aborted) { setLocations(data.locations); setMissing(data.missing); }
+      if (current()) {
+        setError("");
+        setLocations(previous => JSON.stringify(previous) === JSON.stringify(data.locations) ? previous : data.locations);
+        setMissing(data.missing);
+      }
     } catch (error) {
-      if (!signal?.aborted) { setLocations([]); setError(error instanceof Error ? error.message : "Unable to load locations."); }
-    } finally { if (!signal?.aborted) setLoading(false); }
+      if (current()) { setError(error instanceof Error ? error.message : "Unable to load locations."); }
+    } finally { if (current()) setLoading(false); }
   }, []);
-  useLiveRefresh(["data", "leads", "enquiries", "clients", "companies", "team"], signal => load(signal));
+  useLiveRefresh(["data", "leads", "enquiries", "clients", "companies", "team"], load, "changes-only");
 
   useEffect(() => {
     const controller = new AbortController();

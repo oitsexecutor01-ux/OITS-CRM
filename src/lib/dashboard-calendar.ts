@@ -5,7 +5,7 @@ export type CalendarPerson = { name: string; role: UserRole; orgRole: OrgRole | 
 export type CalendarEvent = {
   expectedClosingDate?: string | null;
   followUpType?: string; purpose?: string; purposeOther?: string | null;
-  id: string; kind: "followUp" | "task"; title: string;
+  id: string; kind: "followUp" | "task" | "personal" | "log"; title: string;
   date: string; startsAt: string | null; endsAt?: string; status: string;
   description: string | null; context: string | null; location?: string | null;
   workflowStep?: string | null; workflowRecordId?: string | null; workflowOriginStep?: string | null;
@@ -14,6 +14,8 @@ export type CalendarEvent = {
   assignedTo: CalendarPerson; createdBy: CalendarPerson; hasDueDate?: boolean;
 };
 export const CALENDAR_TYPES = {
+  log: { label: "Daily logs", singular: "Daily log", style: "border-violet-200 bg-violet-50 text-violet-800", dot: "bg-violet-500" },
+  personal: { label: "Team events", singular: "Calendar event", style: "border-emerald-200 bg-emerald-50 text-emerald-800", dot: "bg-emerald-500" },
   followUp: { label: "Follow-ups", singular: "Follow-up", style: "border-blue-200 bg-blue-50 text-blue-800", dot: "bg-blue-500" },
   task: { label: "Staff tasks", singular: "Staff task", style: "border-red-200 bg-red-50 text-red-800", dot: "bg-red-500" },
 } as const;

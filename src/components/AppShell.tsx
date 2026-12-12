@@ -20,6 +20,8 @@ import { useState, createContext, useContext, useEffect, useCallback } from "rea
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  CalendarDays,
+  ChevronDown,
   StickyNote,
   MessagesSquare,
   Megaphone,
@@ -53,7 +55,6 @@ import { cn } from "@/lib/utils";
 import {
   SidebarQuickActionLink,
   MainQuickFlowPipeline,
-  MobileStickyQuickActions,
 } from "@/components/SidebarQuickFlow";
 
 import { CompanyWorkspace } from "@/components/CompanyWorkspace";
@@ -105,6 +106,21 @@ const NAV_ITEMS = [
   { href: "/handoffs", label: "Delivery Handoffs", icon: ClipboardCheck },
   { href: "/integrations", label: "Integrations", icon: PlugZap },
   { href: "/profile", label: "My Profile", icon: UserRound },
+];
+
+const SIDEBAR_GROUPS = [
+  { title: "My Workspace", icon: UserRound, routes: [
+    "/attendance", "/tasks", "/daily-logs", "/group-chat", "/notes", "/handoffs", "/profile",
+  ] },
+  { title: "Sales Management", icon: BriefcaseBusiness, routes: [
+    "/data", "/companies", "/leads", "/enquiries", "/clients",
+  ] },
+  { title: "Activities", icon: CalendarDays, routes: [
+    "/follow-ups", "/campaigns", "/reminders", "/today-calendar",
+  ] },
+  { title: "Control Center", icon: Settings, routes: [
+    "/oculix", "/reports", "/team", "/services", "/integrations", "/subscription", "/settings",
+  ] },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -169,11 +185,43 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ...(user && hasUserPermission(user, "clients:read") ? [{ href: "/client-map", label: "Client Map", icon: MapPinned }] : []),
     ...(user?.role === "FOUNDER_ADMIN"
       ? [
-          { href: "/oculix", label: "Oculix AI Pending", icon: Bot },
+          { href: "/oculix", label: "Oculix AI", icon: Bot },
         ]
       : []),
     { href: "/settings", label: "Settings", icon: Settings },
   ];
+
+  const sidebarItems = new Map(navItems.map(item => [item.href, item]));
+  sidebarItems.set("/today-calendar", { href: "/today-calendar", label: "Calendar", icon: CalendarDays });
+  const groups = SIDEBAR_GROUPS.map(group => ({
+    ...group,
+    items: group.routes.flatMap(route => {
+      const item = sidebarItems.get(route);
+      return item ? [item] : [];
+    }),
+  }));
+  const isActive = (href: string) => pathname === href || (href !== "/" && pathname.startsWith(href + "/"));
+  const renderLink = (item: typeof navItems[number]) => {
+    const Icon = item.icon;
+    const active = isActive(item.href);
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        aria-current={active ? "page" : undefined}
+        onClick={() => setMobileOpen(false)}
+        className={cn(
+          "flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition",
+          active
+            ? "bg-indigo-600 text-white shadow-sm"
+            : "text-slate-300 hover:bg-slate-800 hover:text-white"
+        )}
+      >
+        <Icon className="h-4 w-4 shrink-0" />
+        <span>{item.label}</span>
+      </Link>
+    );
+  };
 
   const SidebarContent = (
     <div className="crm-sidebar flex h-full flex-col bg-slate-900 text-slate-100">
@@ -198,27 +246,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <CompanyWorkspace compact />
       <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain p-3">
         <SidebarQuickActionLink onNavigate={() => setMobileOpen(false)} />
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active =
-            item.href === "/"
-              ? pathname === "/"
-              : pathname === item.href || pathname.startsWith(`${item.href}/`);
+        {renderLink(NAV_ITEMS[0])}
+        {groups.map(({ title, icon: Icon, items }) => {
+          if (!items.length) return null;
+          const active = items.some(item => isActive(item.href));
           return (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={() => setMobileOpen(false)}
-              className={cn(
-                "flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition",
-                active
-                  ? "bg-indigo-600 text-white shadow-sm"
-                  : "text-slate-300 hover:bg-slate-800 hover:text-white"
-              )}
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span>{item.label}</span>
-            </Link>
+            <details key={title + pathname} open={active} className="group">
+              <summary className={cn(
+                "flex cursor-pointer list-none items-center gap-3 rounded-xl px-3.5 py-3 text-sm font-semibold hover:bg-slate-800 [&::-webkit-details-marker]:hidden",
+                active ? "bg-slate-800 text-white" : "text-slate-300"
+              )}>
+                <Icon size={16} />
+                {title}
+                <ChevronDown size={15} className="ml-auto transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="my-1 ml-5 space-y-1 border-l border-slate-700 pl-1">
+                {items.map(renderLink)}
+              </div>
+            </details>
           );
         })}
       </nav>
@@ -239,7 +284,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition"
             >
               <LogOut className="h-3.5 w-3.5" />
-              Sign Out
+              Logout
             </button>
           </div>
         ) : (
@@ -324,8 +369,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <DataStatusProvider key={user?.id || "anonymous"}>{children}</DataStatusProvider>
           </SpotlightContainers>
 
-          <MobileStickyQuickActions />
-          <MobileBottomNav items={navItems} />
+          <MobileBottomNav groups={groups} onLogout={handleLogout} />
           {user && <AiAssistant key={user.id} />}
         </div>
       </div>

@@ -10,14 +10,14 @@
   pointer-events: none;
 }
 .mobile-bottom-nav__bar {
-  --tab-width: 76px;
+  --tab-width: 20%;
   position: relative;
   width: 100%;
   max-width: 440px;
   height: 68px;
   margin-inline: auto;
-  padding-inline: 10px;
-  overflow-x: auto;
+  padding-inline: 4px;
+  overflow-x: hidden;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
@@ -32,7 +32,7 @@
 .mobile-bottom-nav__items {
   position: relative;
   display: flex;
-  width: max-content;
+  width: 100%;
   min-width: 100%;
   height: 100%;
 }
@@ -93,3 +93,37 @@ html[data-theme="dark"] .mobile-bottom-nav__bar { border-color: var(--border); b
   .mobile-bottom-nav__wave { animation: none; }
 }
 @media (min-width: 1024px) { .mobile-bottom-nav { display: none; } }
+
+.mobile-bottom-nav__tab:nth-child(4) { gap: 1px; }
+.mobile-bottom-nav__tab:nth-child(4) .mobile-bottom-nav__icon {
+  width: 38px;
+  height: 38px;
+  padding: 8px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: 0 3px 8px color-mix(in srgb, var(--primary) 32%, transparent);
+}
+@media (max-width: 360px) {
+  .mobile-bottom-nav__tab { font-size: 9px; }
+}
+html:has(.crm-mobile-sheet[open]) { overflow: hidden; }
+.crm-mobile-sheet {
+  position: fixed;
+  inset: auto 0 0;
+  margin: 0 auto;
+  width: min(100%, 480px);
+  max-width: 100%;
+  max-height: 82dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 0 env(safe-area-inset-bottom, 0px);
+  border-radius: 24px 24px 0 0;
+  background: var(--card);
+  color: var(--foreground);
+}
+.crm-mobile-sheet::backdrop { background: rgb(10 15 25 / 45%); }
+@media (prefers-reduced-motion: no-preference) {
+  .crm-mobile-sheet[open] { animation: mobile-sheet-in 220ms ease-out; }
+}
+@keyframes mobile-sheet-in { from { transform: translateY(100%); } }

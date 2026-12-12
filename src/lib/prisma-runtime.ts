@@ -4,7 +4,8 @@ import { resolve } from "node:path";
 type Runtime = typeof generated;
 function supportsCompanyAccounts(runtime: Runtime) {
   const models = runtime.Prisma.dmmf.datamodel.models;
-  return models.some(model => model.name === "Organization" && model.fields.some(field => field.name === "isSuspended")) &&
+  return models.some(model => model.name === "CalendarEntry") &&
+    models.some(model => model.name === "Organization" && model.fields.some(field => field.name === "isSuspended")) &&
     models.some(model => model.name === "User" && model.fields.some(field => field.name === "organizationId"));
 }
 
