@@ -1,3 +1,4 @@
+import { deleteCompanies } from "@/lib/delete-companies";
 import { withRealtime } from "@/lib/realtime/publish";
 import { crmReadScopes } from "@/lib/org-access";
 import { assertLinkedWork, assertScopedAssignment } from "@/lib/work-access";
@@ -131,8 +132,7 @@ async function DELETEHandler(
   try {
     const { id } = await context.params;
     await assertLinkedWork(prisma, user, { companyId: id });
-    await prisma.company.delete({ where: { id, AND: [(await crmReadScopes(user)).company] } });
-    return NextResponse.json({ success: true });
+    return await deleteCompanies(user, [id]);
   } catch (error) {
     return handleApiError(error);
   }

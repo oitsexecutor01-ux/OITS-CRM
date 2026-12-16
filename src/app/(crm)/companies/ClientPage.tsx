@@ -12,6 +12,7 @@ import {
   Globe,
   MapPin,
   Pencil,
+  Trash2,
   Users,
   BriefcaseBusiness,
   Tag,
@@ -36,6 +37,7 @@ interface CompanyRow {
   website?: string | null;
   source?: string | null;
   tags: string[];
+  sheetOwnerId?: string | null;
   assignedStaffId?: string | null;
   assignedStaff?: { id: string; name: string } | null;
   client?: { id: string; clientCode: string; status: string } | null;
@@ -47,6 +49,11 @@ export default function CompaniesPage() {
   const canWrite = user ? hasUserPermission(user, "companies:write") : false;
 
   const [companies, setCompanies] = useState<CompanyRow[]>([]);
+  const canDelete = user && hasUserPermission(user, "companies:delete");
+  const eligible = (row: CompanyRow) => canDelete && canEditWork(user, row.assignedStaffId ?? row.sheetOwnerId);
+  const targets = companies.filter(eligible);
+  const [deleting, setDeleting] = useState(false);
+  const [notice, setNotice] = useState("");
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -173,6 +180,31 @@ export default function CompaniesPage() {
     }
   };
 
+  async function removeCompanies(row?: CompanyRow) {
+    const ids = row ? [row.id] : targets.map(company => company.id);
+    if (deleting || !ids.length) return;
+    const label = row ? row.name : `all ${ids.length} companies you can manage in these results`;
+    const warning = `Permanently delete ${label}? Contacts and branches will also be deleted. Companies linked to Data, leads, clients or other work will be skipped.`;
+    if (row ? !window.confirm(warning) : window.prompt(warning + "\nType DELETE to confirm.") !== "DELETE") return;
+    setDeleting(true);
+    setNotice("");
+    try {
+      const response = await fetch(row ? `/api/companies/${row.id}` : "/api/companies", {
+        method: "DELETE",
+        ...(row ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not delete companies.");
+      const skipped = ids.length - result.count;
+      setNotice(`Deleted ${result.count}.` + (skipped ? ` Skipped ${skipped} with linked records or changed access.` : ""));
+      await loadCompanies();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Could not delete companies.");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -182,34 +214,44 @@ export default function CompaniesPage() {
             Manage prospect and client organizations with duplicate prevention.
           </p>
         </div>
-        {canWrite && (
-          <button
-            type="button"
-            onClick={openCreate}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 transition"
-          >
-            <Plus className="h-4 w-4" />
-            Add Company
-          </button>
-        )}
-      </div>
+        <div className="flex flex-wrap gap-2">
+          {canDelete && (
+            <button type="button" disabled={loading || deleting || !targets.length || !!error}
+              onClick={() => removeCompanies()}
+              className="inline-flex items-center gap-2 rounded-xl border border-red-300 px-4 py-2.5 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50">
+              <Trash2 className="h-4 w-4" /> Delete All
+            </button>
+          )}
+          {canWrite && (
+            <button
+              type="button"
+              onClick={openCreate}
+              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 transition"
+            >
+              <Plus className="h-4 w-4" />
+              Add Company
+            </button>
+          )}
+        </div>
 
+      </div>
+      {notice && <p role="status" className="text-sm font-medium">{notice}</p>}
       {/* Filters */}
-      <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-4">
+      <fieldset disabled={deleting} className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="relative">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <input
             type="search"
             aria-label="Search companies"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setLoading(true); setSearch(e.target.value); }}
             placeholder="Search name, city, industry, tag..."
             className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-indigo-500 focus:outline-none"
           />
         </div>
         <select
           value={sourceFilter}
-          onChange={(e) => setSourceFilter(e.target.value)}
+          onChange={(e) => { setLoading(true); setSourceFilter(e.target.value); }}
           className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
         >
           <option value="">All Sources</option>
@@ -221,7 +263,7 @@ export default function CompaniesPage() {
         </select>
         <select
           value={staffFilter}
-          onChange={(e) => setStaffFilter(e.target.value)}
+          onChange={(e) => { setLoading(true); setStaffFilter(e.target.value); }}
           className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
         >
           <option value="">All Assigned Staff</option>
@@ -233,14 +275,14 @@ export default function CompaniesPage() {
         </select>
         <select
           value={clientFilter}
-          onChange={(e) => setClientFilter(e.target.value)}
+          onChange={(e) => { setLoading(true); setClientFilter(e.target.value); }}
           className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none"
         >
           <option value="">All Accounts</option>
           <option value="true">Clients Only</option>
           <option value="false">Prospects Only</option>
         </select>
-      </div>
+      </fieldset>
 
       {error && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
@@ -277,16 +319,25 @@ export default function CompaniesPage() {
                   >
                     {company.name}
                   </Link>
-                  {canWrite && canEditWork(user, company.assignedStaffId) && (
-                    <button
-                      type="button"
-                      onClick={() => openEdit(company)}
-                      className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                      aria-label={`Edit ${company.name}`}
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </button>
-                  )}
+                  <div className="flex shrink-0">
+                    {canWrite && canEditWork(user, company.assignedStaffId) && (
+                      <button
+                        type="button"
+                        onClick={() => openEdit(company)}
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        aria-label={`Edit ${company.name}`}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                    )}
+                    {eligible(company) && (
+                      <button type="button" disabled={deleting} aria-label={`Delete ${company.name}`}
+                        onClick={() => removeCompanies(company)}
+                        className="rounded-lg p-1.5 text-red-500 hover:bg-red-50 disabled:opacity-50">
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">

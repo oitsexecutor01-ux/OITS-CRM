@@ -1,3 +1,4 @@
+import { deleteCompanies } from "@/lib/delete-companies";
 import { withRealtime } from "@/lib/realtime/publish";
 import { crmReadScopes } from "@/lib/org-access";
 import { assertScopedAssignment } from "@/lib/work-access";
@@ -115,3 +116,21 @@ async function POSTHandler(request: Request) {
 }
 
 export const POST = withRealtime("companies", POSTHandler);
+
+
+async function DELETEHandler(request: Request) {
+  const { user, errorResponse } = await requireAuth("companies:delete");
+  if (errorResponse) return errorResponse;
+
+  try {
+    const ids = (await request.json().catch(() => null))?.ids;
+    if (!Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== "string" || !id.trim())) {
+      return NextResponse.json({ error: "Select companies to delete." }, { status: 400 });
+    }
+    return await deleteCompanies(user, [...new Set<string>(ids)]);
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export const DELETE = withRealtime("companies", DELETEHandler);

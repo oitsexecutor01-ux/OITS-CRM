@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PERMISSION_KEYS } from "../src/lib/rbac";
+import { hasUserPermission, PERMISSION_KEYS } from "../src/lib/rbac";
 import { createUserSchema, updateUserSchema } from "../src/lib/validators";
 
 test("staff creation and editing accept the complete permission list shown in the form", () => {
@@ -11,4 +11,13 @@ test("staff creation and editing accept the complete permission list shown in th
   assert.equal(createUserSchema.safeParse({ ...input, permissions: ["unknown:permission"] }).success, false);
   assert.equal(updateUserSchema.safeParse({ permissions: ["unknown:permission"] }).success, false);
   assert.deepEqual(updateUserSchema.parse({ permissions: ["clients:read", "clients:read"] }).permissions, ["clients:read"]);
+});
+
+test("custom staff need explicit Companies delete access even with team management", () => {
+  const staff = { role: "SALES_MANAGER" as const, roleTitle: "Manager", manageTeam: true,
+    permissions: ["companies:read", "companies:write"] };
+  assert(PERMISSION_KEYS.includes("companies:delete"));
+  assert.equal(hasUserPermission(staff, "companies:delete"), false);
+  staff.permissions.push("companies:delete");
+  assert.equal(hasUserPermission(staff, "companies:delete"), true);
 });
