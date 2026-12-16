@@ -1,3 +1,4 @@
+import { canDeleteAllClients, forbiddenResponse } from "@/lib/rbac";
 import { withRealtime } from "@/lib/realtime/publish";
 import { saveProfileContacts } from "@/lib/profile-contact";
 import { crmReadScopes } from "@/lib/org-access";
@@ -219,3 +220,22 @@ async function POSTHandler(request: Request) {
 }
 
 export const POST = withRealtime("clients", POSTHandler);
+
+export const DELETE = withRealtime("clients", async (request: Request) => {
+  const { user, errorResponse } = await requireAuth("clients:delete");
+  if (errorResponse) return errorResponse;
+  if (!canDeleteAllClients(user) || !user.organizationId) return forbiddenResponse();
+
+  try {
+    const body = await request.json().catch(() => null);
+    if (body?.confirmation !== "DELETE ALL") {
+      return NextResponse.json({ error: "Confirmation required." }, { status: 400 });
+    }
+    const { count } = await prisma.client.deleteMany({
+      where: { organizationId: user.organizationId },
+    });
+    return NextResponse.json({ count });
+  } catch (error) {
+    return handleApiError(error);
+  }
+});

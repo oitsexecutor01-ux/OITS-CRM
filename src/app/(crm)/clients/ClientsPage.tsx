@@ -13,7 +13,7 @@ import { BriefcaseBusiness, Search, Building2, MapPin, Calendar, Trash2 } from "
 import { LocationMap } from "@/components/ClientLocation";
 import { getCurrentCoordinates, hasCoordinates, type Coordinates, type LocationCompany } from "@/lib/location";
 import { useAuth } from "@/components/AppShell";
-import { hasUserPermission } from "@/lib/rbac";
+import { canDeleteAllClients, hasUserPermission } from "@/lib/rbac";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
 interface ClientRow {
@@ -60,6 +60,33 @@ export default function ClientsPage() {
   const [filterError, setFilterError] = useState("");
   const [locating, setLocating] = useState(false);
   const [selectedMapId, setSelectedMapId] = useState("");
+
+  const [deletingAll, setDeletingAll] = useState(false);
+
+  async function deleteAllClients() {
+    if (deletingAll || deletingId) return;
+    const confirmation = window.prompt(
+      "Permanently delete ALL clients in this organization, including those hidden by filters? Linked activities and delivery handoffs will also be deleted. Companies and enquiries will remain. Type DELETE ALL to confirm."
+    );
+    if (confirmation !== "DELETE ALL") return;
+    setDeletingAll(true);
+    try {
+      const response = await fetch("/api/clients", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmation }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to delete clients.");
+      setClients([]);
+      setSelectedMapId("");
+      window.alert(`Deleted ${data.count} client profiles.`);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Unable to delete clients.");
+    } finally {
+      setDeletingAll(false);
+    }
+  }
 
   async function deleteClient(client: ClientRow) {
     if (deletingId || !window.confirm(
@@ -141,6 +168,16 @@ export default function ClientsPage() {
             Delivery Handoffs
           </Link>
           {canCreate && <ClientProfileForm />}
+          {user && canDelete && canDeleteAllClients(user) && (
+            <button
+              type="button"
+              disabled={loading || deletingAll || deletingId !== null || !clients.length}
+              onClick={() => void deleteAllClients()}
+              className="inline-flex items-center gap-2 rounded-xl border border-rose-200 px-4 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+            >
+              <Trash2 size={16} /> {deletingAll ? "Deleting..." : "Delete All"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -258,7 +295,7 @@ export default function ClientsPage() {
                   <button
                     type="button"
                     aria-label={`Delete client ${client.company.name}`}
-                    disabled={deletingId !== null}
+                    disabled={deletingAll || deletingId !== null}
                     onClick={() => void deleteClient(client)}
                     className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
                   >

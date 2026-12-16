@@ -235,3 +235,7 @@ export function hasUserPermission(user: { role: UserRole; roleTitle?: string | n
   if (user.roleTitle) return (permission.startsWith("users:") && !!user.manageTeam) || !!user.permissions?.includes(permission);
   return hasPermission(user.role, permission);
 }
+
+export function canDeleteAllClients(user: { role: UserRole; orgRole?: string | null }) {
+  return user.role === "FOUNDER_ADMIN" && (user.orgRole == null || user.orgRole === "FOUNDER");
+}
