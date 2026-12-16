@@ -125,3 +125,23 @@ async function PATCHHandler(
 }
 
 export const PATCH = withRealtime("clients", PATCHHandler);
+
+export const DELETE = withRealtime("clients", async (
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) => {
+  const { user, errorResponse } = await requireAuth("clients:delete");
+  if (errorResponse) return errorResponse;
+
+  try {
+    const { id } = await context.params;
+    const scope = await crmReadScopes(user);
+    await prisma.$transaction(async (tx) => {
+      await assertLinkedWork(tx, user, { clientId: id });
+      await tx.client.delete({ where: { id, AND: [scope.client] } });
+    });
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    return handleApiError(error);
+  }
+});

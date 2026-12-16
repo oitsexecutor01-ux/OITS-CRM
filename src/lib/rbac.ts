@@ -44,6 +44,7 @@ export type Permission =
   | "enquiries:convert_client"
   | "clients:read"
   | "clients:write"
+  | "clients:delete"
   | "activities:read"
   | "activities:write"
   | "followups:read"
@@ -90,6 +91,7 @@ const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<Permission>> = {
     "enquiries:convert_client",
     "clients:read",
     "clients:write",
+    "clients:delete",
     "activities:read",
     "activities:write",
     "followups:read",
@@ -133,6 +135,7 @@ const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<Permission>> = {
     "enquiries:convert_client",
     "clients:read",
     "clients:write",
+    "clients:delete",
     "activities:read",
     "activities:write",
     "followups:read",

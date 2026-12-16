@@ -9,7 +9,7 @@ import { WorkflowActions } from "@/components/WorkflowActions";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ClientProfileForm } from "@/components/ClientProfileForm";
-import { BriefcaseBusiness, Search, Building2, MapPin, Calendar } from "lucide-react";
+import { BriefcaseBusiness, Search, Building2, MapPin, Calendar, Trash2 } from "lucide-react";
 import { LocationMap } from "@/components/ClientLocation";
 import { getCurrentCoordinates, hasCoordinates, type Coordinates, type LocationCompany } from "@/lib/location";
 import { useAuth } from "@/components/AppShell";
@@ -46,6 +46,8 @@ export default function ClientsPage() {
   const { user } = useAuth();
   const canCreate = user ? hasUserPermission(user, "clients:write") : false;
 
+  const canDelete = user && hasUserPermission(user, "clients:delete");
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [clients, setClients] = useState<ClientRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -58,6 +60,28 @@ export default function ClientsPage() {
   const [filterError, setFilterError] = useState("");
   const [locating, setLocating] = useState(false);
   const [selectedMapId, setSelectedMapId] = useState("");
+
+  async function deleteClient(client: ClientRow) {
+    if (deletingId || !window.confirm(
+      `Delete the client profile for ${client.company.name}? This permanently removes its linked activities and delivery handoffs. The company and enquiries will remain.`
+    )) return;
+
+    setDeletingId(client.id);
+    try {
+      const response = await fetch(`/api/clients/${client.id}`, { method: "DELETE" });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || "Unable to delete client.");
+      }
+      setClients(rows => rows.filter(row => row.id !== client.id));
+      setSelectedMapId(id => id === client.id ? "" : id);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Unable to delete client.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   const loadClients = useCallback(async (signal?: AbortSignal) => {
     try {
       const params = new URLSearchParams();
@@ -228,7 +252,21 @@ export default function ClientsPage() {
                   <span>{client._count.activities} activities</span>
                 </div>
               </Link>
-              <div className="px-5 pb-4"><WorkflowActions step="CLIENTS" recordId={client.id} /></div>
+              <div className="flex flex-wrap items-center gap-2 px-5 pb-4">
+                <WorkflowActions step="CLIENTS" recordId={client.id} />
+                {canDelete && (
+                  <button
+                    type="button"
+                    aria-label={`Delete client ${client.company.name}`}
+                    disabled={deletingId !== null}
+                    onClick={() => void deleteClient(client)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                  >
+                    <Trash2 size={14} />
+                    {deletingId === client.id ? "Deleting..." : "Delete"}
+                  </button>
+                )}
+              </div>
               </div>
             );
           })}
