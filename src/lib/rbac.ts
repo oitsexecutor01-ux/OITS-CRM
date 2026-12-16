@@ -242,8 +242,7 @@ export function canDeleteAllClients(user: { role: UserRole; orgRole?: string | n
 
 export function canRemovePipelineRecord(user: { role: UserRole; orgRole?: string | null; roleTitle?: string | null }) {
   if (user.role !== "FOUNDER_ADMIN") return false;
+  if (user.orgRole != null) return user.orgRole === "FOUNDER";
   const title = user.roleTitle?.trim().toLowerCase();
-  // Signup stores the company admin under FOUNDER even with an Admin title.
-  if (user.orgRole != null && user.orgRole !== "FOUNDER") return false;
-  return (!user.orgRole && !title) || title === "admin" || title === "administrator";
+  return !title || title === "founder" || title === "admin" || title === "administrator";
 }
