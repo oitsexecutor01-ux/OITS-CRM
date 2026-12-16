@@ -5,8 +5,9 @@ import { canManageAllWork, type WorkUser } from "./work-permissions";
 
 export async function deleteCompanies(user: WorkUser, ids: string[]) {
   const scope = await crmReadScopes(user);
-  // Apply ownership and dependency guards at deletion time, even for stale lists.
-  const { count } = await prisma.company.deleteMany({
+  // Other modules depend on the company foreign key and cascading deletes would erase their records.
+  const { count } = await prisma.company.updateMany({
+    data: { directoryRemovedAt: new Date() },
     where: {
       id: { in: ids },
       AND: [scope.company],
@@ -16,20 +17,11 @@ export async function deleteCompanies(user: WorkUser, ids: string[]) {
           { assignedStaffId: null, sheetOwnerId: user.id },
         ],
       }),
-      dataRecords: { none: {} },
-      leads: { none: {} },
-      client: null,
-      enquiries: { none: {} },
-      activities: { none: {} },
-      followUps: { none: {} },
-      appointments: { none: {} },
-      quotations: { none: {} },
-      receipts: { none: {} },
-      handoffs: { none: {} },
+      directoryRemovedAt: null,
     },
   });
   if (!count) return NextResponse.json({
-    error: "No companies deleted. Check linked Data, leads, clients, other work or your access.",
+    error: "No companies removed. They may already be removed or your access has changed.",
   }, { status: 409 });
   return NextResponse.json({ success: true, count });
 }

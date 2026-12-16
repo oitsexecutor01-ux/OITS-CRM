@@ -27,7 +27,7 @@ export async function GET() {
       todaysFollowUpsCount,
       winsThisMonthCount,
     ] = await Promise.all([
-      prisma.company.count({ where: scope.company }),
+      prisma.company.count({ where: { AND: [scope.company], directoryRemovedAt: null } }),
       prisma.contact.count({ where: { company: scope.company } }),
       prisma.lead.count({ where: { status: { not: "CONVERTED" }, ...scope.lead } }),
       prisma.client.count({ where: scope.client }),

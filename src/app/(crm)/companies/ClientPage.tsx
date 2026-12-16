@@ -79,7 +79,7 @@ export default function CompaniesPage() {
   const loadCompanies = useCallback(async () => {
     const sequence = ++searchSequence.current;
     try {
-      const params = new URLSearchParams();
+      const params = new URLSearchParams({ directory: "true" });
       if (search.trim()) params.set("search", search.trim());
       if (sourceFilter) params.set("source", sourceFilter);
       if (staffFilter) params.set("assignedStaffId", staffFilter);
@@ -184,8 +184,7 @@ export default function CompaniesPage() {
     const ids = row ? [row.id] : targets.map(company => company.id);
     if (deleting || !ids.length) return;
     const label = row ? row.name : `all ${ids.length} companies you can manage in these results`;
-    const warning = `Permanently delete ${label}? Contacts and branches will also be deleted. Companies linked to Data, leads, clients or other work will be skipped.`;
-    if (row ? !window.confirm(warning) : window.prompt(warning + "\nType DELETE to confirm.") !== "DELETE") return;
+    if (!window.confirm(`Remove ${label} from Companies? All linked records will be kept.`)) return;
     setDeleting(true);
     setNotice("");
     try {
@@ -196,7 +195,7 @@ export default function CompaniesPage() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not delete companies.");
       const skipped = ids.length - result.count;
-      setNotice(`Deleted ${result.count}.` + (skipped ? ` Skipped ${skipped} with linked records or changed access.` : ""));
+      setNotice(`Removed ${result.count} from Companies.` + (skipped ? ` Skipped ${skipped} already removed or no longer accessible.` : ""));
       await loadCompanies();
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Could not delete companies.");

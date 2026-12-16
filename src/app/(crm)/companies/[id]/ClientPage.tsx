@@ -47,6 +47,8 @@ interface ContactItem {
 }
 
 interface CompanyDetail extends LocationCompany {
+  directoryRemovedAt?: string | null;
+  sheetOwnerId?: string | null;
   id: string;
   name: string;
   industry?: string | null;
@@ -207,7 +209,7 @@ export default function CompanyDetailPage() {
   };
 
   const handleDeleteCompany = async () => {
-    if (!company || !confirm(`Delete "${company.name}" and its related records?`)) return;
+    if (!company || !confirm(`Remove "${company.name}" from Companies? All linked records will be kept.`)) return;
     setActionError(null);
     try {
       const res = await fetch(`/api/companies/${company.id}`, { method: "DELETE" });
@@ -297,7 +299,7 @@ export default function CompanyDetailPage() {
           </div>
         </div>
 
-        {canDeleteCompany && (
+        {canDeleteCompany && !company.directoryRemovedAt && canEditWork(user, company.assignedStaff?.id ?? company.sheetOwnerId) && (
           <button
             type="button"
             onClick={handleDeleteCompany}

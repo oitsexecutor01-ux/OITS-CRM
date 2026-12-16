@@ -407,6 +407,7 @@ model Attendance {
 }
 
 model Company {
+  directoryRemovedAt DateTime?
   organizationId String @default("legacy-sivan-films")
   @@index([organizationId])
   id              String   @id @default(cuid())

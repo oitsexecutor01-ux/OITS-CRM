@@ -24,6 +24,9 @@ export async function GET(request: Request) {
     const scope = await crmReadScopes(user);
     const where: Prisma.CompanyWhereInput = { AND: [scope.company] };
 
+    // Keep linked companies available to contacts, follow-ups and other module pickers.
+    if (searchParams.get("directory") === "true") where.directoryRemovedAt = null;
+
     if (search) {
       where.OR = [
         { name: { contains: search, mode: "insensitive" } },
