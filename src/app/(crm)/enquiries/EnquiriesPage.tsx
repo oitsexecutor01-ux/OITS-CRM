@@ -7,6 +7,7 @@ import { RecordDataStatus } from "@/components/RecordDataStatus";
 import { PageHelp } from "@/components/PageHelp";
 import { ServicePicker } from "@/components/ServicePicker";
 import { DashboardCalendar } from "@/components/DashboardCalendar";
+import { PipelineRemoveButton } from "@/components/PipelineRemoveButton";
 import { WorkflowActions } from "@/components/WorkflowActions";
 
 import type { EnquiryStage } from "@prisma/client";
@@ -445,7 +446,10 @@ function EnquiriesPageContent() {
                           )}
                         </div>
 
-                        {!enq.client && enq.stage !== "REPEAT" && <div className="mt-2"><WorkflowActions step="ENQUIRY" recordId={enq.id} /></div>}
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          {!enq.client && enq.stage !== "REPEAT" && <WorkflowActions step="ENQUIRY" recordId={enq.id} />}
+                          <PipelineRemoveButton resource="enquiries" id={enq.id} name={enq.title} onRemoved={() => setEnquiries(rows => rows.filter(row => row.id !== enq.id))} />
+                        </div>
                         {enq.stage === "REPEAT" && <Link href="/leads" className="mt-2 block text-xs font-semibold text-indigo-600">Repeat sent to Leads →</Link>}
                         {enq.stage === "WON" && (
                           <div className="mt-2">
@@ -502,7 +506,10 @@ function EnquiriesPageContent() {
                           {enq.title}
                         </Link>
                         <div className="text-xs text-slate-500">{enq.service}</div>
-                        {!enq.client && enq.stage !== "REPEAT" && <WorkflowActions step="ENQUIRY" recordId={enq.id} />}
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          {!enq.client && enq.stage !== "REPEAT" && <WorkflowActions step="ENQUIRY" recordId={enq.id} />}
+                          <PipelineRemoveButton resource="enquiries" id={enq.id} name={enq.title} onRemoved={() => setEnquiries(rows => rows.filter(row => row.id !== enq.id))} />
+                        </div>
                         {enq.stage === "REPEAT" && <Link href="/leads" className="mt-2 block text-xs font-semibold text-indigo-600">Repeat sent to Leads →</Link>}
                         {enq.stage === "WON" && (enq.client ? (
                           <Link href={`/clients/${enq.client.id}`} className="mt-2 block text-xs font-semibold text-emerald-700">Client {enq.client.clientCode} →</Link>

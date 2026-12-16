@@ -1,3 +1,4 @@
+import { canRemovePipelineRecord, forbiddenResponse } from "@/lib/rbac";
 import { retryTransactionConflict } from "@/lib/retry-transaction-conflict";
 import { withRealtime } from "@/lib/realtime/publish";
 import { Prisma } from "@prisma/client";
@@ -166,10 +167,11 @@ async function DELETEHandler(
 ) {
   const { user, errorResponse } = await requireAuth("enquiries:delete");
   if (errorResponse) return errorResponse;
+  if (!canRemovePipelineRecord(user) || !user.organizationId) return forbiddenResponse();
 
   try {
     const { id } = await context.params;
-    await prisma.enquiry.delete({ where: { id, AND: [(await crmReadScopes(user)).enquiry] } });
+    await prisma.enquiry.delete({ where: { id, organizationId: user.organizationId, AND: [(await crmReadScopes(user)).enquiry] } });
     return NextResponse.json({ success: true });
   } catch (error) {
     return handleApiError(error);

@@ -239,3 +239,9 @@ export function hasUserPermission(user: { role: UserRole; roleTitle?: string | n
 export function canDeleteAllClients(user: { role: UserRole; orgRole?: string | null }) {
   return user.role === "FOUNDER_ADMIN" && (user.orgRole == null || user.orgRole === "FOUNDER");
 }
+
+export function canRemovePipelineRecord(user: { role: UserRole; orgRole?: string | null; roleTitle?: string | null }) {
+  if (user.role !== "FOUNDER_ADMIN" || user.orgRole != null) return false;
+  const title = user.roleTitle?.trim().toLowerCase();
+  return !title || title === "admin" || title === "administrator";
+}

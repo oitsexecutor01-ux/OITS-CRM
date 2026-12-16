@@ -7,6 +7,7 @@ import { RecordDataStatus } from "@/components/RecordDataStatus";
 import { PageHelp } from "@/components/PageHelp";
 import { ServicePicker } from "@/components/ServicePicker";
 import { DashboardCalendar } from "@/components/DashboardCalendar";
+import { PipelineRemoveButton } from "@/components/PipelineRemoveButton";
 import { WorkflowActions } from "@/components/WorkflowActions";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -400,6 +401,7 @@ export default function LeadsPage() {
                 {canWrite && canEditWork(user, lead.assignedStaffId) && <select aria-label={`Stage for ${lead.companyName}`} value={leadPipelineStage(lead.status)} disabled={movingId !== null} onChange={(event) => { void moveLead(lead, event.target.value as LeadRow["status"]); }} className="w-full rounded-lg border border-slate-200 p-2 text-xs">{LEAD_PIPELINE.map((stage) => <option key={stage.key} value={stage.key}>{stage.label}</option>)}</select>}
                 <div className="flex flex-wrap gap-2">
                   <WorkflowActions step="LEADS" recordId={lead.id} />
+                  <PipelineRemoveButton resource="leads" id={lead.id} name={lead.companyName} onRemoved={() => setLeads(rows => rows.filter(row => row.id !== lead.id))} />
                   <button type="button" onClick={() => { void openOutreach(lead); }} className="text-xs font-semibold text-slate-600">Outreach</button>
                   {canWrite && canEditWork(user, lead.assignedStaffId) && <button type="button" onClick={() => openEdit(lead)} className="text-xs font-semibold text-indigo-600">Edit</button>}
                   {canConvert && canEditWork(user, lead.assignedStaffId) && <button type="button" onClick={() => openConvert(lead)} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white">Go to Enquiry →</button>}
@@ -555,6 +557,7 @@ export default function LeadsPage() {
                     <td className="px-5 py-3.5 text-right">
                       <div className="inline-flex items-center gap-1.5">
                         {lead.status !== "CONVERTED" && <WorkflowActions step="LEADS" recordId={lead.id} />}
+                        <PipelineRemoveButton resource="leads" id={lead.id} name={lead.companyName} onRemoved={() => setLeads(rows => rows.filter(row => row.id !== lead.id))} />
                         <button
                           type="button"
                           onClick={() => openOutreach(lead)}
