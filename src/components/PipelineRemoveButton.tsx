@@ -16,7 +16,7 @@ export function PipelineRemoveButton({ resource, id, name, onRemoved }: {
   if (!user || !canRemovePipelineRecord(user) || !hasUserPermission(user, `${resource}:delete`)) return null;
 
   const lead = resource === "leads";
-  const label = `Remove ${lead ? "lead" : "enquiry"} ${name}`;
+  const label = `Delete ${lead ? "lead" : "enquiry"} ${name}`;
   async function remove() {
     const linked = lead ? "activities" : "activities and quotations";
     if (busy || !window.confirm(`${label}? This permanently deletes the record and its linked ${linked}.`)) return;
@@ -38,7 +38,7 @@ export function PipelineRemoveButton({ resource, id, name, onRemoved }: {
   return (
     <button type="button" aria-label={label} disabled={busy} onClick={remove}
       className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50">
-      <Trash2 size={14} /> {busy ? "Removing…" : "Remove"}
+      <Trash2 size={14} /> {busy ? "Deleting…" : "Delete"}
     </button>
   );
 }
