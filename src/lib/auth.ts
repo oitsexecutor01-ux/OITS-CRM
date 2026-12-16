@@ -1,3 +1,4 @@
+import { retryDatabaseRead } from "./database-read";
 import { SESSION_COOKIE_NAME, verifySessionToken, type SessionPayload } from "./session-token";
 import { requestPermission } from "./request-permission";
 import { withSystemAccess } from "./tenant-context";
@@ -21,7 +22,7 @@ export async function getAuthenticatedUser() {
   const session = await getSession();
   if (!session) return null;
   try {
-    const user = await withSystemAccess(() => prisma.user.findUnique({
+    const user = await retryDatabaseRead(() => withSystemAccess(() => prisma.user.findUnique({
       where: { id: session.sub, organization: { isSuspended: false } },
       select: {
         id: true,
@@ -35,7 +36,7 @@ export async function getAuthenticatedUser() {
         reportsToId: true,
         isActive: true,
       },
-    }));
+    })));
     if (!user || !user.isActive) return null;
     return user;
   } catch {
@@ -53,7 +54,7 @@ export async function requireAuth(permission?: Permission) {
   }
 
   try {
-    const user = await withSystemAccess(() => prisma.user.findUnique({
+    const user = await retryDatabaseRead(() => withSystemAccess(() => prisma.user.findUnique({
       where: { id: session.sub, organization: { isSuspended: false } },
       select: {
         id: true,
@@ -67,7 +68,7 @@ export async function requireAuth(permission?: Permission) {
         reportsToId: true,
         isActive: true,
       },
-    }));
+    })));
 
     if (!user || !user.isActive) {
       return {

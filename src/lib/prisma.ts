@@ -1,3 +1,4 @@
+import { retryDatabaseRead } from "./database-read";
 import { currentTenantContext } from "./tenant-context";
 import { scopeTenantQuery } from "./tenant-query";
 import type { PrismaClient } from "@prisma/client";
@@ -24,16 +25,25 @@ if (globalForPrisma.prisma && (cachedClientIsExtended || globalForPrisma.prismaS
   globalForPrisma.prisma = undefined;
 }
 
+function serverlessOptions(): { datasourceUrl?: string } {
+  const raw = process.env.DATABASE_URL;
+  if (!process.env.VERCEL || !raw || !/^postgres(ql)?:\/\//.test(raw)) return {};
+  const url = new URL(raw);
+  if (!url.searchParams.has("connection_limit")) url.searchParams.set("connection_limit", "3");
+  if (!url.searchParams.has("connect_timeout")) url.searchParams.set("connect_timeout", "10");
+  return { datasourceUrl: url.toString() };
+}
+
 const basePrisma =
   globalForPrisma.prisma ??
   new CurrentPrismaClient({
+    ...serverlessOptions(),
     log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
   });
 
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = basePrisma;
-  globalForPrisma.prismaSchemaKey = schemaKey;
-}
+// Route bundles in the same production worker can share the unscoped pool.
+globalForPrisma.prisma = basePrisma;
+globalForPrisma.prismaSchemaKey = schemaKey;
 
 // Authentication uses the base client to resolve a verified user's organization.
 export const systemPrisma = basePrisma;
@@ -59,7 +69,7 @@ async function requestOrganizationId(): Promise<string | null> {
       const { getSession } = await import("./auth");
       const session = await getSession();
       if (!session) return null;
-      const user = await basePrisma.user.findUnique({ where: { id: session.sub, organization: { isSuspended: false } }, select: { organizationId: true, isActive: true } });
+      const user = await retryDatabaseRead(() => basePrisma.user.findUnique({ where: { id: session.sub, organization: { isSuspended: false } }, select: { organizationId: true, isActive: true } }));
       return user?.isActive ? user.organizationId : null;
     })();
     requestTenants.set(store, pending);
