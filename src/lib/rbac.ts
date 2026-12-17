@@ -230,6 +230,12 @@ export const PERMISSION_KEYS = [...ROLE_PERMISSIONS.FOUNDER_ADMIN];
 
 export function permissionsForRole(role: UserRole): Permission[] { return [...ROLE_PERMISSIONS[role]]; }
 
+export function assignableStaffPermissions(user: { role: UserRole; roleTitle?: string | null; isOwner?: boolean; permissions?: readonly string[] }): readonly Permission[] {
+  if (user.isOwner) return PERMISSION_KEYS;
+  if (!user.roleTitle) return permissionsForRole(user.role);
+  return PERMISSION_KEYS.filter(permission => user.permissions?.includes(permission));
+}
+
 export function hasUserPermission(user: { role: UserRole; roleTitle?: string | null; isOwner?: boolean; manageTeam?: boolean; permissions?: string[] }, permission: Permission): boolean {
   if (user.isOwner) return true;
   if (user.roleTitle) return (permission.startsWith("users:") && !!user.manageTeam) || !!user.permissions?.includes(permission);

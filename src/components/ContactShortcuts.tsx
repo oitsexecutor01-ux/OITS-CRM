@@ -44,14 +44,12 @@ export function ContactShortcuts({
   const [recordingCall, setRecordingCall] = useState(false);
   const [callActivityId, setCallActivityId] = useState<string | null>(null);
   const [callResult, setCallResult] = useState("");
-  const [sheetNotice, setSheetNotice] = useState<{ status: string; message: string } | null>(null);
   const [callError, setCallError] = useState<string | null>(null);
 
   const startTrackedCall = async () => {
     if (recordingCall || !contactId) return;
     setRecordingCall(true);
     setCallError(null);
-    setSheetNotice(null);
     try {
       const res = await fetch(`/api/contacts/${contactId}/call`, { method: "POST" });
       const json = await res.json();
@@ -59,22 +57,10 @@ export function ContactShortcuts({
       setCallActivityId(json.activity.id);
       setCallResult("");
       openModal("CALL");
-      setSheetNotice(json.sheet);
       onActionComplete?.();
     } catch (error) {
       setCallError(error instanceof Error ? error.message : "Could not save call. Try again.");
     } finally { setRecordingCall(false); }
-  };
-
-  const retrySheet = async () => {
-    setRecordingCall(true);
-    try {
-      const res = await fetch(`/api/contacts/${contactId}/call`, { method: "PUT" });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Sheet retry failed.");
-      setSheetNotice(json.sheet);
-    } catch { setSheetNotice({ status: "FAILED", message: "Sheet retry failed. Try again shortly." }); }
-    finally { setRecordingCall(false); }
   };
 
   const targetPhone = whatsappNumber || phone || "";
@@ -135,7 +121,6 @@ export function ContactShortcuts({
         });
         const json = await res.json();
         if (!res.ok) { setFeedback(json.error || "Could not save call result."); return; }
-        setSheetNotice(json.sheet);
         setModalMode(null);
         onActionComplete?.();
         return;
@@ -223,14 +208,9 @@ export function ContactShortcuts({
             openModal("CALL"); setCallActivityId(lastCall.id); setCallResult(lastCall.outcome || "");
             setMessageBody(lastCall.outcome ? lastCall.summary : "");
           }}>Update last result</button>}
-          <button type="button" disabled={recordingCall} className="font-semibold text-indigo-700 underline" onClick={() => void retrySheet()}>Sync latest call to Sheet</button>
         </div>}
       </div>}
       {callError && <p role="alert" className="mt-1 text-xs text-rose-600">{callError}</p>}
-      {sheetNotice && <div role="status" className={`mt-1 text-[11px] ${sheetNotice.status === "FAILED" ? "text-amber-700" : "text-slate-500"}`}>
-        {sheetNotice.message}
-        {sheetNotice.status === "FAILED" && <button type="button" disabled={recordingCall} onClick={() => void retrySheet()} className="ml-2 font-semibold underline disabled:opacity-50">Retry Sheet update</button>}
-      </div>}
       <Modal
         open={Boolean(modalMode)}
         onClose={() => setModalMode(null)}
@@ -249,7 +229,6 @@ export function ContactShortcuts({
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           {modalMode === "CALL" && trackCallClick && <>
-            {sheetNotice && <p className="text-xs text-amber-700">{sheetNotice.message}</p>}
             <p className="text-xs text-slate-500">Call attempt saved. Complete the call in your phone dialer, then return here to save the result and remark.</p>
             {!useAiCall && <label className="block text-xs font-semibold text-slate-700">Call result *
               <select required value={callResult} onChange={e => setCallResult(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm">

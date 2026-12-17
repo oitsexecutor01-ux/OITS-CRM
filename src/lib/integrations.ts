@@ -3,9 +3,6 @@ import { prisma } from "./prisma";
 import { normalizePhone } from "./validators";
 
 export function getIntegrationConfigStatus() {
-  const whatsappConfigured = Boolean(
-    process.env.WHATSAPP_ACCESS_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID
-  );
   const aiCallingConfigured = Boolean(
     process.env.AI_CALLING_API_URL && process.env.AI_CALLING_API_KEY
   );
@@ -13,8 +10,6 @@ export function getIntegrationConfigStatus() {
 
   return {
     whatsapp: {
-      configured: whatsappConfigured,
-      mode: whatsappConfigured ? ("LIVE" as const) : ("SANDBOX" as const),
       webhookVerifyConfigured: Boolean(process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN),
       signatureValidationConfigured: Boolean(process.env.WHATSAPP_APP_SECRET),
     },

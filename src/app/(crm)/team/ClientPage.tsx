@@ -9,7 +9,7 @@ import { TeamOrganizationChart } from "@/components/TeamOrganizationChart";
 import { Modal } from "@/components/Modal";
 import { ModulePermissions } from "@/components/ModulePermissions";
 import { ORG_LABELS, DEPARTMENT_LABELS, isLeadership, creatableRoles, reportingBranchIds } from "@/lib/organization";
-import { PERMISSION_KEYS, permissionsForRole, ROLE_LABELS } from "@/lib/rbac";
+import { assignableStaffPermissions, permissionsForRole, ROLE_LABELS } from "@/lib/rbac";
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
 
@@ -31,7 +31,7 @@ export default function TeamPage() {
   useEffect(() => { void Promise.resolve().then(() => load()).catch(e => setError(e instanceof Error ? e.message : "Unable to load team members.")); }, [load]);
   useLiveRefresh(["team"], () => load().catch(() => {}));
   const canManage = !!user && (isLeadership(user) || !!user.manageTeam || (!user.roleTitle && creatableRoles(user).length > 0));
-  const eligiblePermissions = user?.isOwner || !user?.roleTitle ? PERMISSION_KEYS : PERMISSION_KEYS.filter(p => user.permissions?.includes(p));
+  const eligiblePermissions = user ? assignableStaffPermissions(user) : [];
   const descendants = editing ? reportingBranchIds(editing.id, members) : [];
   const parents = members.filter(m => m.isActive && !descendants.includes(m.id));
   const start = useCallback((member?: Member) => {

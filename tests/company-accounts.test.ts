@@ -71,18 +71,25 @@ test("typed titles grant no extra authority and delegated managers cannot grant 
   const { prisma } = await import("../src/lib/prisma");
   const { signSessionToken, SESSION_COOKIE_NAME } = await import("../src/lib/auth");
   const { POST } = await import("../src/app/api/users/route");
+  const { PATCH } = await import("../src/app/api/users/[id]/route");
   let actor = { id: "owner", name: "Owner", email: "owner@example.invalid", role: "FOUNDER_ADMIN" as "FOUNDER_ADMIN" | "SALES_STAFF", orgRole: "FOUNDER" as "FOUNDER" | "EXECUTIVE", roleTitle: "Owner", organizationId: "b", isActive: true, isOwner: true, manageTeam: true, permissions: [] as string[] };
   let created: Record<string, unknown> | null = null;
-  const originals = { find: prisma.user.findUnique, first: prisma.user.findFirst, many: prisma.user.findMany, create: prisma.user.create };
-  Reflect.set(prisma.user, "findUnique", async () => actor);
+  const originals = { find: prisma.user.findUnique, first: prisma.user.findFirst, many: prisma.user.findMany, create: prisma.user.create, update: prisma.user.update };
+  Reflect.set(prisma.user, "findUnique", async ({ where }: { where: { id: string } }) => where.id === "new-staff" ? created : actor);
   Reflect.set(prisma.user, "findFirst", async ({ where }: { where: { id: string } }) => where.id === "outside" ? null : actor);
-  Reflect.set(prisma.user, "findMany", async () => [actor]);
-  Reflect.set(prisma.user, "create", async ({ data }: { data: Record<string, unknown> }) => { created = data; return { id: "new-staff", ...data }; });
-  t.after(() => { Reflect.set(prisma.user, "findUnique", originals.find); Reflect.set(prisma.user, "findFirst", originals.first); Reflect.set(prisma.user, "findMany", originals.many); Reflect.set(prisma.user, "create", originals.create); });
-  async function add(fields: Record<string, unknown>) {
+  Reflect.set(prisma.user, "findMany", async () => created ? [actor, created] : [actor]);
+  Reflect.set(prisma.user, "create", async ({ data }: { data: Record<string, unknown> }) => { created = { id: "new-staff", ...data }; return created; });
+  Reflect.set(prisma.user, "update", async ({ data }: { data: Record<string, unknown> }) => {
+    Object.assign(created!, Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined)));
+    return created;
+  });
+  t.after(() => { Reflect.set(prisma.user, "findUnique", originals.find); Reflect.set(prisma.user, "findFirst", originals.first); Reflect.set(prisma.user, "findMany", originals.many); Reflect.set(prisma.user, "create", originals.create); Reflect.set(prisma.user, "update", originals.update); });
+  async function asActor(route: string, action: () => Promise<Response>) {
     const token = await signSessionToken({ sub: actor.id, name: actor.name, email: actor.email, role: actor.role });
-    return workAsyncStorage.run({ route: "/api/users" }, () => workUnitAsyncStorage.run({ type: "request", phase: "render", cookies: { get: (name: string) => name === SESSION_COOKIE_NAME ? { value: token } : undefined } }, () => POST(new Request("http://localhost/api/users", { method: "POST", body: JSON.stringify({ name: "Staff", email: "staff@example.invalid", password: "test-password", ...fields }) }))));
+    return workAsyncStorage.run({ route }, () => workUnitAsyncStorage.run({ type: "request", phase: "render", cookies: { get: (name: string) => name === SESSION_COOKIE_NAME ? { value: token } : undefined } }, action));
   }
+  const add = (fields: Record<string, unknown>) => asActor("/api/users", () => POST(new Request("http://localhost/api/users", { method: "POST", body: JSON.stringify({ name: "Staff", email: "staff@example.invalid", password: "test-password", ...fields }) })));
+  const edit = (permissions: string[]) => asActor("/api/users/new-staff", () => PATCH(new Request("http://localhost/api/users/new-staff", { method: "PATCH", body: JSON.stringify({ permissions }) }), { params: Promise.resolve({ id: "new-staff" }) }));
   assert.equal((await add({ roleTitle: "CEO", departmentName: "Creative", reportsToId: "owner" })).status, 201);
   assert.equal((created as unknown as Record<string, unknown>).role, "SALES_STAFF");
   assert.equal((created as unknown as Record<string, unknown>).roleTitle, "CEO");
@@ -91,12 +98,24 @@ test("typed titles grant no extra authority and delegated managers cannot grant 
   assert.equal((await add({ roleTitle: "Creative Head", departmentName: "Editing", reportsToId: "owner", manageTeam: true, invite: true, permissions: PERMISSION_KEYS })).status, 201);
   assert.deepEqual((created as unknown as Record<string, unknown>).permissions, PERMISSION_KEYS);
   assert.equal((created as unknown as Record<string, unknown>).isActive, false);
+  const ownerEdit = await edit(["companies:delete"]);
+  assert.equal(ownerEdit.status, 200);
+  assert.deepEqual((await ownerEdit.json()).user.permissions, ["companies:delete"]);
   assert.equal((await add({ roleTitle: "Manager", reportsToId: "outside" })).status, 403);
   actor = { ...actor, id: "staff", role: "SALES_STAFF", orgRole: "EXECUTIVE", roleTitle: "CEO", isOwner: false, manageTeam: false };
   assert.equal((await add({ roleTitle: "Assistant" })).status, 403);
   assert.equal((await add({ orgRole: "ASSISTANT_EXECUTIVE" })).status, 400);
   actor.manageTeam = true;
   assert.equal((await add({ roleTitle: "Assistant", permissions: ["companies:delete"] })).status, 403);
+  (created as unknown as Record<string, unknown>).reportsToId = actor.id;
+  actor.permissions = ["companies:read", "handoffs:assign"];
+  const delegatedEdit = await edit(["companies:read", "companies:delete", "handoffs:assign"]);
+  assert.equal(delegatedEdit.status, 200);
+  assert.deepEqual((await delegatedEdit.json()).user.permissions, ["companies:read", "companies:delete", "handoffs:assign"]);
+  assert.equal((await edit(["oculix:review"])).status, 403);
+  const cleared = await edit([]);
+  assert.equal(cleared.status, 200);
+  assert.deepEqual((await cleared.json()).user.permissions, ["companies:delete"]);
 });
 
 test("direct signup works without email settings and signs into a fresh isolated company", async t => {

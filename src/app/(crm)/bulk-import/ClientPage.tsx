@@ -175,11 +175,10 @@ function BulkDataImportPageContent() {
       <FileSpreadsheet className="mx-auto h-12 w-12 text-indigo-500" />
       <h2 className="mt-3 text-lg font-semibold">Choose an Excel or CSV file</h2>
       <p className="mt-2 text-sm text-slate-500">.xlsx, .xls or .csv · Up to {BULK_MAX_BYTES / 1024 / 1024} MB / {BULK_MAX_ROWS.toLocaleString()} data rows · First populated row contains column headings.</p>
-      <p className="mt-2 text-sm text-slate-500">Google Sheets: choose Share &amp; export → Save as → Excel (.xlsx) or CSV (.csv).</p>
+      <p className="mt-2 text-sm text-slate-500">Using Google Sheets? Download the sheet as Excel (.xlsx) or CSV (.csv), then upload it here.</p>
       <label className={`mt-5 inline-flex cursor-pointer items-center gap-2 ${buttonClass}`}><Upload className="h-4 w-4" />{busy ? "Reading file…" : "Choose local file"}
         <input aria-label="Upload Excel or CSV" type="file" accept={BULK_FILE_ACCEPT} disabled={busy || !campaignReady || (!folderId && !campaignId)} className="sr-only" onChange={event => { const selected = event.target.files?.[0]; if (selected) void parseFile(selected); event.target.value = ""; }} />
       </label>
-      {campaignId ? <p className="mt-5 text-sm text-slate-500">For Google Sheets, export as Excel or CSV and upload here to add records to this campaign.</p> : <p className="mt-5 text-sm text-slate-500">For connected Google Sheets, continue using <Link href="/sheet-categories" className="font-semibold text-indigo-600 underline">My Sheets</Link>.</p>}
     </section>}
 
     {step === 2 && parsed && <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5">

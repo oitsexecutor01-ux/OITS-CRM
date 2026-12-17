@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { PageHelp } from "@/components/PageHelp";
 import { SearchBox } from "@/components/SearchBox";
 
@@ -114,7 +115,7 @@ export default function IntegrationsPage() {
                 </span>
               </div>
               <p className="text-xs text-slate-500">
-                Webhook: <code className="text-slate-700">/api/webhooks/whatsapp</code>
+                Manage numbers and delivery in the <Link href="/whatsapp" className="font-medium underline">WhatsApp Shared Inbox</Link>.
               </p>
             </div>
 

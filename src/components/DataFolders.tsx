@@ -23,7 +23,7 @@ export function DataFolders({ value, onChange, ownOnly = false, disabled = false
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
-  useLiveRefresh(["data", "imports", "sheets", "team"], () => setRetry(value => value + 1));
+  useLiveRefresh(["data", "imports", "team"], () => setRetry(value => value + 1));
   const showFolders = ownOnly || expanded || deleteMode || creating;
   const canDelete = !ownOnly && !!onDeleted && !!user && hasUserPermission(user, "leads:write");
   const canCreate = !!user && hasUserPermission(user, "imports:write") && hasUserPermission(user, "leads:write");

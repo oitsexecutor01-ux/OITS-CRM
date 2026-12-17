@@ -69,7 +69,7 @@ function DataPageContent() {
       if (!signal?.aborted) setError(error instanceof Error ? error.message : "Unable to load data.");
     } finally { if (!signal?.aborted) setLoading(false); }
   }, [search, folderId]);
-  useLiveRefresh(["data", "leads", "campaigns", "imports", "sheets", "team"], signal => load(signal, true));
+  useLiveRefresh(["data", "leads", "campaigns", "imports", "team"], signal => load(signal, true));
 
   useEffect(() => { const controller = new AbortController(); void Promise.resolve().then(() => load(controller.signal)); return () => controller.abort(); }, [load]);
   async function deleteAll() {

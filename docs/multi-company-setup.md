@@ -31,7 +31,7 @@ All Prisma model operations use the authenticated user's organization resolved f
 
 Custom role names are designations; they do not grant access. Reporting lines determine record scope. Module permissions determine allowed actions. Team managers cannot grant permissions they do not hold, place staff outside their branch, or create reporting cycles. Existing role rules continue to apply to legacy accounts.
 
-The existing environment-wide WhatsApp, AI calling, inbound webhook and Google Sheets credentials remain assigned to Sivan Films. New companies cannot use those credentials; company-specific credential management is not part of this implementation. Shared OCR/maps/assistant services can still operate on the current company's scoped data.
+The existing environment-wide WhatsApp, AI calling and inbound webhook credentials remain assigned to Sivan Films. New companies cannot use those credentials; company-specific credential management is not part of this implementation. Shared OCR/maps/assistant services can still operate on the current company's scoped data.
 
 ## Storage definition
 

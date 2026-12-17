@@ -1,6 +1,6 @@
 import { withRealtime } from "@/lib/realtime/publish";
 import { NextResponse } from "next/server";
-import { PERMISSION_KEYS, permissionsForRole } from "@/lib/rbac";
+import { assignableStaffPermissions, PERMISSION_KEYS, permissionsForRole } from "@/lib/rbac";
 import { accessibleOwnerIds } from "@/lib/org-access";
 import { reportingBranchIds } from "@/lib/organization";
 import bcrypt from "bcryptjs";
@@ -28,8 +28,17 @@ async function PATCHHandler(request: Request, context: Context) {
       if (target.isOwner && target.id !== user.id) throw new ApiError("The company owner manages their own account.", 403);
       if (target.isOwner && (input.isActive === false || input.reportsToId || input.permissions || input.manageTeam === false)) throw new ApiError("Company owner access must be kept.");
       if (input.orgRole || input.role) throw new ApiError("Use the role name field for this account.");
-      if (input.permissions?.some(p => !PERMISSION_KEYS.includes(p as typeof PERMISSION_KEYS[number]) || (!user.isOwner && !(user.roleTitle ? user.permissions : permissionsForRole(user.role)).includes(p as typeof PERMISSION_KEYS[number])))) throw new ApiError("You cannot grant these permissions.", 403);
       if (id === user.id && !user.isOwner && (input.permissions || input.manageTeam !== undefined || input.reportsToId !== undefined)) throw new ApiError("Ask your manager to change your access.", 403);
+      let permissions: string[] | undefined;
+      if (input.permissions !== undefined) {
+        const assignable = new Set(assignableStaffPermissions(user));
+        const existing = target.roleTitle ? target.permissions : permissionsForRole(target.role);
+        if (input.permissions.some(permission => !assignable.has(permission) && !existing.includes(permission))) {
+          throw new ApiError("You cannot grant these permissions.", 403);
+        }
+        const retained = user.isOwner ? [] : PERMISSION_KEYS.filter(permission => !assignable.has(permission) && existing.includes(permission));
+        permissions = [...new Set([...input.permissions, ...retained])];
+      }
       if (input.reportsToId !== undefined) {
         const nodes = await prisma.user.findMany({ select: orgNodeSelect });
         const parent = nodes.find(n => n.id === input.reportsToId && n.isActive);
@@ -38,7 +47,7 @@ async function PATCHHandler(request: Request, context: Context) {
       }
       const updated = await prisma.user.update({ where: { id }, data: {
         name: input.name, email: input.email?.toLowerCase(), roleTitle: input.roleTitle, departmentName: input.departmentName,
-        reportsToId: input.reportsToId, permissions: input.permissions, manageTeam: input.manageTeam, isActive: input.isActive,
+        reportsToId: input.reportsToId, permissions, manageTeam: input.manageTeam, isActive: input.isActive,
         passwordHash: input.password ? await bcrypt.hash(input.password, 12) : undefined,
       }, select: teamUserSelect });
       return NextResponse.json({ user: updated });

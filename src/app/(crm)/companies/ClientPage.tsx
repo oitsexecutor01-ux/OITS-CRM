@@ -98,7 +98,7 @@ export default function CompaniesPage() {
       if (sequence === searchSequence.current) setLoading(false);
     }
   }, [search, sourceFilter, staffFilter, clientFilter]);
-  useLiveRefresh(["companies", "contacts", "data", "leads", "clients", "imports", "sheets", "team"], () => loadCompanies());
+  useLiveRefresh(["companies", "contacts", "data", "leads", "clients", "imports", "team"], () => loadCompanies());
 
 
   useEffect(() => {

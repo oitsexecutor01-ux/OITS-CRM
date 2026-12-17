@@ -78,6 +78,7 @@ test("integration searches run before history limits and do not expose peer mess
   rows.unshift({ ...rows[29], id: "peer", sentById: "peer" });
   const stub = (target: object, key: string, value: unknown) => { const original = Reflect.get(target, key); Reflect.set(target, key, value); t.after(() => { Reflect.set(target, key, original); }); };
   stub(prisma.user, "findUnique", async () => actor);
+  stub(prisma.whatsAppConnection, "count", async () => 0);
   stub(prisma.whatsAppMessage, "findMany", async ({ where, take }: { where: Row; take: number }) => rows.filter(row => matches(row, where)).slice(0, take));
   stub(prisma.aiCallRecord, "findMany", async () => []);
   stub(prisma.integrationLog, "findMany", async () => { throw new Error("Staff must never query global integration logs"); });

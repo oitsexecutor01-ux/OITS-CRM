@@ -97,6 +97,7 @@ const NAV_ITEMS = [
   { href: "/clients", label: "Clients", icon: BriefcaseBusiness },
   { href: "/bulk-import", label: "Bulk Data Import", icon: FileSpreadsheet },
   { href: "/group-chat", label: "OITS Chat", icon: MessagesSquare },
+  { href: "/whatsapp", label: "WhatsApp Inbox", icon: MessagesSquare },
   { href: "/reminders", label: "Reminders", icon: BellRing },
   { href: "/data", label: "Data", icon: FileText },
   { href: "/campaigns", label: "Campaigns", icon: Megaphone },
@@ -110,7 +111,7 @@ const NAV_ITEMS = [
 
 const SIDEBAR_GROUPS = [
   { title: "My Workspace", icon: UserRound, routes: [
-    "/attendance", "/tasks", "/daily-logs", "/group-chat", "/notes", "/handoffs", "/profile",
+    "/attendance", "/tasks", "/daily-logs", "/group-chat", "/whatsapp", "/notes", "/handoffs", "/profile",
   ] },
   { title: "Sales Management", icon: BriefcaseBusiness, routes: [
     "/data", "/companies", "/leads", "/enquiries", "/clients",
@@ -177,7 +178,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const navItems = [
     ...NAV_ITEMS,
     ...(canManageServiceCatalog(user) ? [{ href: "/services", label: "Categories & Services", icon: FileText }] : []),
-    // { href: "/sheet-categories", label: "My Sheets", icon: FileSpreadsheet },
     { href: "/team", label: "Team & Roles", icon: ShieldCheck },
     ...(user && isLeadership(user)
       ? [{ href: "/subscription", label: "Subscription", icon: CreditCard }]

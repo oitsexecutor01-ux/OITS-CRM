@@ -139,7 +139,7 @@ export default function LeadsPage() {
     }
     return json.leads;
   }, [search, statusFilter, sourceFilter]);
-  useLiveRefresh(["leads", "data", "enquiries", "companies", "contacts", "imports", "sheets", "team"], async signal => {
+  useLiveRefresh(["leads", "data", "enquiries", "companies", "contacts", "imports", "team"], async signal => {
     try {
       const rows = await loadLeads();
       if (!signal.aborted) { setLeads(rows); setLoadError(null); }

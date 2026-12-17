@@ -78,16 +78,6 @@ export async function companyReadScope(user: OrgAccount): Promise<Prisma.Company
   return (await crmReadScopes(user)).company;
 }
 
-export async function sheetReadScope(user: OrgAccount): Promise<Prisma.GoogleSheetConnectionWhereInput> {
-  if (isLeadership(user)) return {};
-  return { ownerId: { in: await accessibleOwnerIds(user) } };
-}
-
-export function canManageConnection(user: OrgAccount, ownerId: string | null, ownerIds: string[]) {
-  if (ownerId === null) return user.role === "FOUNDER_ADMIN" && (!user.orgRole || user.orgRole === "FOUNDER");
-  return ownerId === user.id || (user.orgRole === "GENERAL_MANAGER" && ownerIds.includes(ownerId));
-}
-
 export async function dailyLogAuthorScope(user: OrgAccount): Promise<Prisma.UserWhereInput> {
   if (user.roleTitle && !hasUserPermission(user, "logs:read")) return { id: { in: [] } };
   return isLeadership(user) ? {} : { id: { in: await accessibleOwnerIds(user) } };

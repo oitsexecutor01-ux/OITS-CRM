@@ -77,12 +77,6 @@ export async function requireAuth(permission?: Permission) {
       };
     }
 
-    try {
-      const h = await headers();
-      if (user.organizationId !== "legacy-sivan-films" && (h.get("x-crm-path") || "").startsWith("/api/sheets")) {
-        return { user: null, errorResponse: forbiddenResponse("Company-specific Google Sheets credentials must be configured before connecting spreadsheets.") };
-      }
-    } catch { /* Direct server calls have no proxy headers. */ }
     let implied: Permission | undefined;
     if (user.roleTitle && !user.isOwner) {
       try { const h = await headers(); implied = requestPermission(h.get("x-crm-path") || "", h.get("x-crm-method") || "GET"); } catch { /* Direct server calls have no proxy headers. */ }

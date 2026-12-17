@@ -262,27 +262,11 @@ list/count/detail/log isolation, identity injection, validation and stale-update
 conflicts. HTTP/database checks use temporary users/tasks that are cleaned up.
 
 
-### Google Sheets company IDs, branches and contacts
+### Bulk Data Import
 
-Apply the additive database update before running this version against an existing database:
+Open **Bulk Data Import** to upload an Excel (.xlsx, .xls) or CSV file into Data, a folder, or a campaign. To import from Google Sheets, download the spreadsheet as Excel or CSV first.
 
-```sh
-npx prisma db execute --file prisma/updates/20261204_company_branches.sql --schema prisma/schema.prisma
-npx prisma generate
-```
-
-Sheet headers:
-
-```text
-Record ID | Company ID | Name | Branch | Contact Name | Designation | Phone | Email | City | Address
-```
-
-Repeat Company ID for contacts belonging to the same company. Company ID is optional and scoped to the sheet owner, including across tabs. Each row needs a unique permanent Record ID within its tab. Blank Company IDs use name-based matching for new rows and preserve the company identity of previously linked rows. Changing Company ID relinks that sheet row to the selected company, contact and client; the previous CRM records and their history are retained. Existing legacy companies can adopt the same Company ID without blocking the sync. Same-name, same-number duplicate contacts reuse the earliest exact match; different contact names remain separate.
-
-Branch rows store City and Address on the branch instead of replacing the company's main address. Optional Branch City and Branch Address override these columns. Branch names are matched without case/spacing differences within a company. Designation (also Job Title or Role) describes the client contact; it never changes CRM account permissions. Company and Contacts pages support manual branch/contact entry. Contacts and client details show branch information.
-
-Removed source rows retain their CRM records. Follow-ups remain company-level; appointments already support contacts.
-
+Company and Contacts pages support manual branch and contact entry. For an existing database that needs the branch schema update, apply `prisma/updates/20261204_company_branches.sql` before generating the Prisma client.
 
 ### Data → Campaigns → Leads → Enquiry → Clients
 

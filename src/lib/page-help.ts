@@ -85,12 +85,6 @@ export const PAGE_HELP: Record<string, PageHelpContent> = {
     ["Performance", "Review the visible sales and team summaries."],
     ["Receipts", "Search recorded receipts. Use Record Receipt when your role permits it."],
   ], ["Set the report filters.", "Review summaries and receipt details."]),
-  "sheet-categories": help("My Sheets", "Connect assigned spreadsheets and review synchronised records.", [
-    ["Connect", "Save the spreadsheet link and requested connection details."],
-    ["My / Team Sheets", "Switch views to see your sheets or permitted team connections."],
-    ["Sync", "Use Sync now when available and review its status. Open a category to browse its records."],
-    ["Manage connection", "Authorised users can assign, edit, pause or delete a connection."],
-  ], ["Enter the spreadsheet connection details and save.", "Run sync when the connection is ready.", "Open a category and search its records."]),
   notes: help("My Notes", "Keep personal notes inside your CRM account.", [
     ["Create & edit", "Write a note and save your changes."],
     ["Find & organise", "Search saved notes, pin important notes and choose a note colour."],

@@ -5,9 +5,52 @@ import { Check, CreditCard, Sparkles } from "lucide-react";
 import "./SubscriptionPlans.css";
 
 const plans = [
-  { id: "starter", name: "Starter", description: "For getting your team started", price: 0, features: ["Contact & company management", "Leads & follow-ups", "Daily activity logs"] },
-  { id: "plus", name: "Plus", description: "For teams ready to grow", price: 1499, features: ["Everything in Starter", "Sales pipeline & campaigns", "Bulk data import", "Reports & team insights"] },
-  { id: "team", name: "Team", description: "For your entire organization", price: 3499, features: ["Everything in Plus", "Department workspaces", "Roles & reporting hierarchy", "Priority support"] },
+  {
+    id: "starter",
+    name: "Starter",
+    description: "For small teams getting started",
+    monthlyPrice: 0,
+    yearlyPrice: 0,
+    features: [
+      "1 company workspace and up to 3 users",
+      "50 Data records",
+      "10 active campaigns, up to 50 records each",
+      "30 active leads, 20 active enquiries, and 10 clients",
+      "Excel and CSV bulk import",
+      "30 pending follow-ups and 30 open staff tasks",
+      "Daily activity logs",
+      "1-to-1 voice calls · 60 min/month",
+      "1-to-1 video calls · 30 min/month",
+    ],
+  },
+  {
+    id: "plus",
+    name: "Plus",
+    description: "For growing sales teams",
+    monthlyPrice: 299,
+    yearlyPrice: 2990,
+    features: [
+      "Everything in Starter",
+      "Higher limits for users, records, and campaigns",
+      "WhatsApp Shared Inbox",
+      "Sales and team activity reports",
+      "More 1-to-1 voice and video call minutes",
+    ],
+  },
+  {
+    id: "team",
+    name: "Team",
+    description: "For teams across departments",
+    monthlyPrice: 499,
+    yearlyPrice: 4990,
+    features: [
+      "Everything in Plus",
+      "Department teams and reporting hierarchy",
+      "Custom Read, Write, and Delete permissions",
+      "Group voice and video calls",
+      "Company-wide reports with staff and branch filters",
+    ],
+  },
 ];
 
 function tilt(event: PointerEvent<HTMLElement>) {
@@ -28,41 +71,41 @@ function resetTilt(event: PointerEvent<HTMLElement>) {
 }
 
 export function SubscriptionPlans() {
-  const [yearly, setYearly] = useState(false);
+  const [billingPeriod, setBillingPeriod] = useState<"Monthly" | "Yearly">("Monthly");
   const [selected, setSelected] = useState("plus");
   const selectedPlan = plans.find(plan => plan.id === selected)!;
+  const yearly = billingPeriod === "Yearly";
 
   return (
     <section className="subscription-section" aria-labelledby="subscription-title">
       <div className="subscription-eyebrow"><CreditCard size={14} aria-hidden="true" />Subscription</div>
       <header className="subscription-header">
-        <h1 id="subscription-title">Pick your plan</h1>
-        <p>A little more room for every stage of your business.</p>
-        <div className="subscription-billing">
-          <div className="subscription-toggle" role="group" aria-label="Billing period">
-            <button type="button" aria-pressed={!yearly} onClick={() => setYearly(false)}>Monthly</button>
-            <button type="button" aria-pressed={yearly} onClick={() => setYearly(true)}>Yearly</button>
-          </div>
-          <span className="subscription-saving">Save 20%</span>
+        <h1 id="subscription-title">Choose your CRM plan</h1>
+        <p>Manage your sales pipeline, follow-ups, and team activity in one place.</p>
+        <div className="subscription-toggle" role="group" aria-label="Billing period">
+          <button type="button" aria-pressed={billingPeriod === "Monthly"} onClick={() => setBillingPeriod("Monthly")}>Monthly</button>
+          <button type="button" aria-pressed={billingPeriod === "Yearly"} onClick={() => setBillingPeriod("Yearly")}>Yearly</button>
         </div>
       </header>
 
       <div className="subscription-grid">
         {plans.map(plan => {
           const active = selected === plan.id;
-          const price = yearly ? Math.round(plan.price * 0.8) : plan.price;
+          const price = yearly ? plan.yearlyPrice : plan.monthlyPrice;
           return (
             <article key={plan.id} className={`subscription-card ${active ? "subscription-selected" : ""}`} onPointerMove={tilt} onPointerLeave={resetTilt} onPointerCancel={resetTilt}>
               {plan.id === "plus" && <span className="subscription-popular"><Sparkles size={12} aria-hidden="true" />Popular</span>}
               <h2>{plan.name}</h2>
               <p className="subscription-description">{plan.description}</p>
-              <div className="subscription-price"><span>₹</span><strong>{price.toLocaleString("en-IN")}</strong><span>/ month</span></div>
-              <p className="subscription-billed">{plan.price === 0 ? "Free forever" : yearly ? `₹${(price * 12).toLocaleString("en-IN")} billed yearly` : "Billed monthly"}</p>
+              <p className="subscription-pricing">
+                {price === 0 ? "Free" : `₹${price.toLocaleString("en-IN")} / ${yearly ? "year" : "month"}`}
+                {yearly && price > 0 && <span className="subscription-saving">2 months free</span>}
+              </p>
               <ul className="subscription-features">
                 {plan.features.map(feature => <li key={feature}><span className="subscription-check"><Check size={10} strokeWidth={3} aria-hidden="true" /></span>{feature}</li>)}
               </ul>
               <button type="button" className="subscription-choose" aria-pressed={active} aria-label={`Preview ${plan.name} plan`} onClick={() => setSelected(plan.id)}>
-                {active && <Check size={16} aria-hidden="true" />}{active ? "Selected" : "Preview plan"}
+                {active && <Check size={16} aria-hidden="true" />}{active ? `Previewing ${plan.name}` : `Preview ${plan.name}`}
               </button>
             </article>
           );
@@ -70,8 +113,8 @@ export function SubscriptionPlans() {
       </div>
 
       <footer className="subscription-footer">
-        <p role="status">Previewing {selectedPlan.name} · {yearly ? "Yearly" : "Monthly"}</p>
-        <span>Design preview · Sample pricing and features. Plan selection does not activate a subscription.</span>
+        <p role="status">{selectedPlan.name} plan preview · {billingPeriod}</p>
+        <span>Monthly OITS Chat voice and video minutes are shared across your workspace.</span>
       </footer>
     </section>
   );

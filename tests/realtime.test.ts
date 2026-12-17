@@ -9,6 +9,7 @@ import { withRealtime } from "../src/lib/realtime/publish";
 import { prisma } from "../src/lib/prisma";
 import { SESSION_COOKIE_NAME, signSessionToken } from "../src/lib/auth";
 import type { ChatMember } from "../src/lib/chat-access";
+import { GET as realtimeSession } from "../src/app/api/realtime/session/route";
 
 const members: ChatMember[] = [
   { id: "founder", name: "Founder", role: "FOUNDER_ADMIN", orgRole: "FOUNDER", department: null, reportsToId: null, isActive: true },
@@ -54,6 +55,38 @@ test("short-lived realtime credentials are audience-bound and cannot be forged w
     process.env.REALTIME_SECRET = "different-secret-at-least-32-characters";
     await assert.rejects(verifyRealtimeToken(token));
   } finally { if (saved === undefined) delete process.env.REALTIME_SECRET; else process.env.REALTIME_SECRET = saved; }
+});
+
+test("local realtime sessions fall back to polling if the relay is offline", async t => {
+  const settings = { NODE_ENV: "development", NEXT_PUBLIC_REALTIME_URL: "http://localhost:4001",
+    REALTIME_SECRET: "test-realtime-secret-at-least-32-characters" };
+  const previous = Object.keys(settings).map(key => [key, process.env[key]] as const);
+  const originalFindUser = prisma.user.findUnique;
+  Object.assign(process.env, settings);
+  Object.assign(prisma.user, { findUnique: async () => ({ id: "exec1", isActive: true }) });
+  t.after(() => {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    Object.assign(prisma.user, { findUnique: originalFindUser });
+  });
+
+  const require = createRequire(import.meta.url);
+  const { workAsyncStorage } = require("next/dist/server/app-render/work-async-storage.external");
+  const { workUnitAsyncStorage } = require("next/dist/server/app-render/work-unit-async-storage.external");
+  const token = await signSessionToken({ sub: "exec1", role: "SALES_STAFF", name: "Executive 1", email: "test@example.invalid" });
+  const call = () => workAsyncStorage.run({ route: "/api/realtime/session" }, () => workUnitAsyncStorage.run({
+    type: "request", phase: "render", cookies: { get: (name: string) => name === SESSION_COOKIE_NAME ? { value: token } : undefined },
+  }, realtimeSession));
+
+  const probe = t.mock.method(globalThis, "fetch", async () => { throw new Error("Relay offline"); });
+  assert.deepEqual(await (await call()).json(), { enabled: false });
+  assert.equal(String(probe.mock.calls[0].arguments[0]), "http://localhost:4001/health");
+  probe.mock.mockImplementation(async () => new Response("ok"));
+  const session = await (await call()).json();
+  assert.equal(session.enabled, true);
+  assert.equal((await verifyRealtimeToken(session.token)).userId, "exec1");
 });
 
 test("committed changes publish scoped invalidations; forbidden writes and relay failures preserve API semantics", async t => {

@@ -79,7 +79,7 @@ export default function ContactsPage() {
       if (sequence === searchSequence.current) setLoading(false);
     }
   }, [search, channelFilter, consentFilter]);
-  useLiveRefresh(["contacts", "companies", "data", "imports", "sheets", "team"], () => loadContacts());
+  useLiveRefresh(["contacts", "companies", "data", "imports", "team"], () => loadContacts());
 
 
   useEffect(() => {

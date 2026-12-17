@@ -7,9 +7,12 @@ type Props = {
 };
 
 export function ModulePermissions({ available, selected, onChange }: Props) {
+  const standardActions = ["read", "write", "delete"];
+  const standardPermissions = available.filter(permission => standardActions.includes(permission.split(":")[1]));
+  const additionalPermissions = available.filter(permission => !standardPermissions.includes(permission));
   const groups = [
     { label: "Select All", keys: available },
-    ...["read", "write", "delete"].map(action => ({
+    ...standardActions.map(action => ({
       label: `${action[0].toUpperCase()}${action.slice(1)} All`,
       keys: available.filter(permission => permission.split(":")[1] === action),
     })),
@@ -18,6 +21,16 @@ export function ModulePermissions({ available, selected, onChange }: Props) {
   function toggle(keys: readonly string[], checked: boolean) {
     const group = new Set(keys);
     onChange(checked ? [...new Set([...selected, ...keys])] : selected.filter(permission => !group.has(permission)));
+  }
+
+  function renderPermission(permission: string) {
+    return (
+      <label className="flex items-center gap-2 text-xs" key={permission}>
+        <input type="checkbox" checked={selected.includes(permission)}
+          onChange={event => toggle([permission], event.target.checked)} />
+        {permission.replaceAll(":", " · ").replaceAll("_", " ")}
+      </label>
+    );
   }
 
   return (
@@ -39,18 +52,18 @@ export function ModulePermissions({ available, selected, onChange }: Props) {
           );
         })}
       </div>
-      <div className="max-h-64 overflow-y-auto overscroll-contain">
-        <div className="grid gap-2 sm:grid-cols-2">
-          {available.map(permission => (
-            <label className="flex items-center gap-2 text-xs" key={permission}>
-              <input type="checkbox" checked={selected.includes(permission)}
-                onChange={event => toggle([permission], event.target.checked)} />
-              {permission.replaceAll(":", " · ").replaceAll("_", " ")}
-            </label>
-          ))}
+      {standardPermissions.length > 0 && (
+        <div className="max-h-64 overflow-y-auto overscroll-contain">
+          <div className="grid gap-2 sm:grid-cols-2">{standardPermissions.map(renderPermission)}</div>
         </div>
-        {!available.length && <p className="text-xs text-muted-foreground">No permissions available to assign.</p>}
-      </div>
+      )}
+      {additionalPermissions.length > 0 && (
+        <fieldset className="mt-3 min-w-0 rounded-lg border border-border bg-muted/30 p-3">
+          <legend className="px-1 text-xs font-semibold">Additional permissions</legend>
+          <div className="grid gap-2 sm:grid-cols-2">{additionalPermissions.map(renderPermission)}</div>
+        </fieldset>
+      )}
+      {!available.length && <p className="text-xs text-muted-foreground">No permissions available to assign.</p>}
     </fieldset>
   );
 }

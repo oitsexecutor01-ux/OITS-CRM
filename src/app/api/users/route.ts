@@ -1,6 +1,6 @@
 import { withRealtime } from "@/lib/realtime/publish";
 import { NextResponse } from "next/server";
-import { PERMISSION_KEYS, permissionsForRole } from "@/lib/rbac";
+import { assignableStaffPermissions } from "@/lib/rbac";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
@@ -34,7 +34,8 @@ async function POSTHandler(request: Request) {
       const parent = await prisma.user.findFirst({ where: { id: input.reportsToId || user.id, isActive: true, archivedAt: null, AND: [{ id: ids }] } });
       if (!parent) throw new ApiError("Choose a reporting person in your team.", 403);
       const permissions = input.permissions || [];
-      if (permissions.some(p => !PERMISSION_KEYS.includes(p as typeof PERMISSION_KEYS[number]) || (!user.isOwner && !(user.roleTitle ? user.permissions : permissionsForRole(user.role)).includes(p as typeof PERMISSION_KEYS[number])))) throw new ApiError("You cannot grant these permissions.", 403);
+      const assignable = assignableStaffPermissions(user);
+      if (permissions.some(permission => !assignable.includes(permission))) throw new ApiError("You cannot grant these permissions.", 403);
       const created = await prisma.user.create({ data: {
         name: input.name, email: input.email.toLowerCase(), passwordHash: await bcrypt.hash(input.password, 12),
         role: "SALES_STAFF", orgRole: "EXECUTIVE", roleTitle: input.roleTitle, departmentName: input.departmentName || null,

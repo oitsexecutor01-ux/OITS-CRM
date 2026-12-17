@@ -15,7 +15,7 @@ export async function GET(request: Request) {
     const term = { contains: search, mode: "insensitive" as const };
     const scope = await crmReadScopes(user);
     const config = getIntegrationConfigStatus();
-    const [logs, whatsappMessages, aiCalls] = await Promise.all([
+    const [logs, whatsappMessages, aiCalls, liveWhatsApp] = await Promise.all([
       scope.ownerIds ? Promise.resolve([]) : prisma.integrationLog.findMany({
         where: search ? { OR: ["provider", "eventType", "externalId", "status", "message"].map(field => ({ [field]: term })) } : {},
         orderBy: { createdAt: "desc" },
@@ -45,10 +45,13 @@ export async function GET(request: Request) {
           initiatedBy: { select: { name: true } },
         },
       }),
+      prisma.whatsAppConnection.count({
+        where: { organizationId: user.organizationId, provider: "META_CLOUD", connectionState: "CONNECTED" },
+      }),
     ]);
 
     return NextResponse.json({
-      config,
+      config: { ...config, whatsapp: { ...config.whatsapp, configured: liveWhatsApp > 0, mode: liveWhatsApp ? "LIVE" : "SANDBOX" } },
       logs,
       whatsappMessages,
       aiCalls,

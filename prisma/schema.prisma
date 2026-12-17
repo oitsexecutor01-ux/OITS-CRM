@@ -207,6 +207,9 @@ enum PendingAiDestination {
 }
 
 model User {
+  whatsAppConversations WhatsAppConversation[]
+  whatsAppReadCursors WhatsAppReadCursor[]
+  whatsAppAuditLogs WhatsAppAuditLog[]
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   organizationId String @default("legacy-sivan-films")
   @@index([organizationId])
@@ -407,6 +410,7 @@ model Attendance {
 }
 
 model Company {
+  whatsAppConversations WhatsAppConversation[]
   directoryRemovedAt DateTime?
   organizationId String @default("legacy-sivan-films")
   @@index([organizationId])
@@ -476,6 +480,7 @@ model CompanyBranch {
 }
 
 model Contact {
+  whatsAppConversations WhatsAppConversation[]
   organizationId String @default("legacy-sivan-films")
   @@index([organizationId])
   id               String           @id @default(cuid())
@@ -553,6 +558,7 @@ model CampaignMember {
 }
 
 model DataRecord {
+  whatsAppConversations WhatsAppConversation[]
   organizationId String @default("legacy-sivan-films")
   @@index([organizationId])
   campaigns CampaignMember[]
@@ -611,6 +617,7 @@ model Lead {
 }
 
 model Enquiry {
+  whatsAppConversations WhatsAppConversation[]
   organizationId String @default("legacy-sivan-films")
   @@index([organizationId])
   id                   String       @id @default(cuid())
@@ -651,6 +658,7 @@ model Enquiry {
 }
 
 model Client {
+  whatsAppConversations WhatsAppConversation[]
   organizationId String @default("legacy-sivan-films")
   @@index([organizationId])
   id                 String    @id @default(cuid())
@@ -965,12 +973,177 @@ model HandoffHistory {
   @@index([handoffId, createdAt])
 }
 
+enum WhatsAppProvider {
+  META_CLOUD
+  TWILIO
+  SANDBOX
+}
+
+enum WhatsAppConnectionState {
+  CONNECTED
+  DISCONNECTED
+  PENDING
+  ERROR
+}
+
+enum WhatsAppRecordType {
+  DATA_RECORD
+  ENQUIRY
+  CLIENT
+  COMPANY
+  CONTACT
+}
+
+enum WhatsAppApprovalState {
+  APPROVED
+  PENDING
+  REJECTED
+}
+
+enum WhatsAppDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum WhatsAppMessageType {
+  TEXT
+  TEMPLATE
+  IMAGE
+  DOCUMENT
+}
+
+model WhatsAppConnection {
+  id              String @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  provider        WhatsAppProvider
+  accountId       String
+  phoneNumberId   String
+  displayPhone    String
+  secretRef       String?
+  verifyTokenRef  String?
+  connectionState WhatsAppConnectionState @default(PENDING)
+  healthStatus    String @default("UNCHECKED")
+  lastWebhookAt   DateTime?
+  lastError       String?
+  updatedAt       DateTime @updatedAt
+  conversations   WhatsAppConversation[]
+  templates       WhatsAppTemplate[]
+  messages        WhatsAppMessage[]
+
+  @@unique([provider, phoneNumberId])
+  @@unique([organizationId, id])
+  @@index([provider, accountId])
+}
+
+model WhatsAppConversation {
+  id                    String @id @default(cuid())
+  organizationId        String
+  connectionId          String
+  connection            WhatsAppConnection @relation(fields: [organizationId, connectionId], references: [organizationId, id], onDelete: Restrict)
+  providerSenderId      String
+  phone                 String
+  senderName            String?
+  linkedRecordType      WhatsAppRecordType?
+  linkedRecordId        String?
+  companyId             String?
+  company               Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  contactId             String?
+  contact               Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  enquiryId             String?
+  enquiry               Enquiry? @relation(fields: [enquiryId], references: [id], onDelete: SetNull)
+  clientId              String?
+  client                Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  dataRecordId          String?
+  dataRecord            DataRecord? @relation(fields: [dataRecordId], references: [id], onDelete: SetNull)
+  ownerId               String?
+  owner                 User? @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  lastCustomerMessageAt DateTime?
+  lastMessageAt         DateTime @default(now())
+  lastMessagePreview    String?
+  optedOut              Boolean @default(false)
+  optedOutAt            DateTime?
+  optInSource           String?
+  optInAt               DateTime?
+  optInScope            String?
+  consentEventAt        DateTime?
+  messages              WhatsAppMessage[]
+  cursors               WhatsAppReadCursor[]
+  audits                WhatsAppAuditLog[]
+
+  @@unique([organizationId, connectionId, providerSenderId])
+  @@unique([organizationId, connectionId, id])
+  @@unique([organizationId, id])
+  @@index([organizationId, lastMessageAt, id])
+}
+
+model WhatsAppReadCursor {
+  id             String @id @default(cuid())
+  organizationId String
+  conversationId String
+  conversation   WhatsAppConversation @relation(fields: [organizationId, conversationId], references: [organizationId, id], onDelete: Cascade)
+  userId         String
+  user           User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastReadAt     DateTime
+
+  @@unique([conversationId, userId])
+  @@index([organizationId, userId])
+}
+
+model WhatsAppTemplate {
+  id             String @id @default(cuid())
+  organizationId String
+  connectionId   String
+  connection     WhatsAppConnection @relation(fields: [organizationId, connectionId], references: [organizationId, id], onDelete: Restrict)
+  name           String
+  language       String
+  category       String
+  body           String
+  approvalState  WhatsAppApprovalState @default(PENDING)
+  isSendable     Boolean @default(true)
+
+  @@unique([organizationId, name, language])
+  @@index([organizationId, connectionId])
+}
+
+model WhatsAppAuditLog {
+  id             String @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  conversationId String?
+  conversation   WhatsAppConversation? @relation(fields: [organizationId, conversationId], references: [organizationId, id], onDelete: Restrict)
+  userId         String?
+  user           User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action         String
+  details        Json
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, conversationId, createdAt])
+}
+
 model WhatsAppMessage {
   organizationId String @default("legacy-sivan-films")
   @@index([organizationId])
   id                String                @id @default(cuid())
-  externalMessageId String?               @unique
-  direction         String                @default("OUTBOUND")
+  // Older integration history predates connections and inbox threads.
+  connectionId      String?
+  connection        WhatsAppConnection? @relation(fields: [organizationId, connectionId], references: [organizationId, id], onDelete: Restrict)
+  conversationId    String?
+  conversation      WhatsAppConversation? @relation(fields: [organizationId, connectionId, conversationId], references: [organizationId, connectionId, id], onDelete: Restrict)
+  externalMessageId String?
+  clientRequestId   String?
+  direction         WhatsAppDirection @default(OUTBOUND)
+  messageType       WhatsAppMessageType @default(TEXT)
+  templateLanguage  String?
+  mediaUrl          String?
+  providerMediaId   String?
+  mediaMimeType     String?
+  mediaFilename     String?
+  providerEventAt   DateTime?
+  occurredAt        DateTime @default(now())
+  dispatchStartedAt DateTime?
+  nextAttemptAt     DateTime @default(now())
+  uncertainDelivery Boolean @default(false)
   toPhone           String
   templateName      String?
   body              String
@@ -988,6 +1161,11 @@ model WhatsAppMessage {
   createdAt         DateTime              @default(now())
   updatedAt         DateTime              @updatedAt
 
+  @@unique([connectionId, externalMessageId])
+  @@unique([organizationId, clientRequestId])
+  @@index([organizationId, conversationId, direction, createdAt])
+  @@index([organizationId, conversationId, occurredAt, id])
+  @@index([status, nextAttemptAt])
   @@index([companyId])
   @@index([contactId])
 }
@@ -1090,6 +1268,8 @@ model PersonalNote {
 }
 
 model Organization {
+  whatsAppConnections WhatsAppConnection[]
+  whatsAppAuditLogs WhatsAppAuditLog[]
   users User[]
   isSuspended Boolean @default(false)
   id String @id @default(cuid())

@@ -14,11 +14,11 @@
     "db:update:organizations": "node --import tsx scripts/prepare-organizations.ts",
     "db:seed": "tsx prisma/seed.ts",
     "worker": "tsx scripts/reminder-worker.ts",
-    "worker:sheets": "tsx scripts/google-sheets-worker.ts",
     "predev": "npm run db:update:sales-flow && prisma generate",
     "prebuild": "prisma generate && node scripts/prepare-company-directory.cjs",
     "db:update:sales-flow": "node --import tsx scripts/prepare-sales-flow.ts",
-    "realtime": "tsx scripts/realtime-server.mjs"
+    "realtime": "tsx scripts/realtime-server.mjs",
+    "worker:whatsapp": "tsx scripts/whatsapp-outbox-worker.ts"
   },
   "dependencies": {
     "@firebase/app": "0.14.6",
