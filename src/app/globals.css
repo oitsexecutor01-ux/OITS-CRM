@@ -1,6 +1,34 @@
 @import "tailwindcss" source("../");
 @import "../../public/honey-glow.css";
 
+/* Compact, readable notifications shared by CRM actions and plan reminders. */
+.crm-toast-container {
+  width: min(380px, calc(100vw - 24px));
+  z-index: 9999;
+}
+.crm-toast-container .Toastify__toast {
+  --toastify-color-progress-light: var(--primary);
+  background: var(--card);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
+  border-radius: 14px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / .14);
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.crm-toast-container .Toastify__toast--success { border-left-color: #10b981; }
+.crm-toast-container .Toastify__toast--error { border-left-color: #f43f5e; }
+.crm-toast-container .Toastify__toast--warning { border-left-color: #f59e0b; }
+.crm-toast-container .Toastify__toast--info { border-left-color: #38bdf8; }
+.crm-toast-container .Toastify__toast-icon { width: 19px; flex: 0 0 19px; }
+.crm-toast-container .Toastify__close-button { color: var(--muted-foreground); opacity: .8; }
+.crm-toast-container .Toastify__progress-bar { height: 3px; }
+@media (max-width: 480px) {
+  .crm-toast-container.Toastify__toast-container--top-right { top: 12px; right: 12px; left: auto; }
+}
+
 @theme inline {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;

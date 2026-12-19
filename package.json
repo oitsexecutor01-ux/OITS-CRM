@@ -14,8 +14,9 @@
     "db:update:organizations": "node --import tsx scripts/prepare-organizations.ts",
     "db:seed": "tsx prisma/seed.ts",
     "worker": "tsx scripts/reminder-worker.ts",
-    "predev": "npm run db:update:sales-flow && prisma generate",
+    "predev": "npm run db:update:sales-flow && npm run db:update:subscription && prisma generate",
     "prebuild": "prisma generate && node scripts/prepare-company-directory.cjs",
+    "db:update:subscription": "node --import tsx scripts/prepare-subscription.ts",
     "db:update:sales-flow": "node --import tsx scripts/prepare-sales-flow.ts",
     "realtime": "tsx scripts/realtime-server.mjs",
     "worker:whatsapp": "tsx scripts/whatsapp-outbox-worker.ts"
@@ -37,6 +38,7 @@
     "prisma": "^6.19.3",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "react-toastify": "^11.2.0",
     "socket.io": "^4.8.1",
     "tailwind-merge": "^3.7.1",
     "web-push": "^4.0.0",

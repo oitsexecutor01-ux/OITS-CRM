@@ -42,7 +42,7 @@ function GroupChatPageContent() {
       if (!signal?.aborted) { setDirectory(data); setError(""); }
     } catch (error) { if (!signal?.aborted) setError(error instanceof Error ? error.message : "Unable to load chats."); }
   }, []);
-  useLiveRefresh(["chat", "team"], signal => load(signal));
+  useLiveRefresh(["chat", "team"], signal => load(signal), true, true);
 
   useEffect(() => {
     const controller = new AbortController();

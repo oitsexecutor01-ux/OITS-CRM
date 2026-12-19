@@ -21,10 +21,10 @@ export function MobileBottomNav({ groups, onLogout }: { groups: Group[]; onLogou
   const [sheet, setSheet] = useState<number | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const startY = useRef<number | null>(null);
-  const [workspace, sales, activities, controls] = groups;
+  const [workspace, sales, activities, ...moreGroups] = groups;
   const matches = ({ href }: { href: string }) => pathname === href || pathname.startsWith(href + "/");
-  const activeIndex = sheet ?? (pathname === "/" ? 0 : workspace.items.some(matches) ? 1 :
-    activities.items.some(matches) ? 3 : FLOW_STEPS.some(matches) ? 2 : 4);
+  const activeIndex = sheet ?? (pathname === "/" ? 0 : workspace?.items.some(matches) ? 1 :
+    activities?.items.some(matches) ? 3 : FLOW_STEPS.some(matches) ? 2 : 4);
 
   useEffect(() => {
     dialog.current?.close();
@@ -92,7 +92,7 @@ export function MobileBottomNav({ groups, onLogout }: { groups: Group[]; onLogou
           {sheet === 2 && <MobileQuickActions onClose={close} />}
           {sheet === 3 && links(activities)}
           {sheet === 4 && <>
-            {[sales, controls].map(group => group.items.length > 0 && (
+            {[sales, ...moreGroups].filter((group): group is Group => !!group && group.items.length > 0).map(group => (
               <details key={group.title} open={group.items.some(matches)}>
                 <summary className="cursor-pointer rounded-xl px-3 py-4 text-sm font-bold">{group.title}</summary>
                 {links(group)}

@@ -11,7 +11,7 @@ import { Modal } from "@/components/Modal";
 import { LocationFields, emptyLocation, locationDraft } from "@/components/ClientLocation";
 import { locationSchema, type LocationCompany } from "@/lib/location";
 
-export function ClientProfileForm({ destination = "clients", campaignId, onSaved }: { destination?: "clients" | "data"; campaignId?: string; onSaved?: () => void }) {
+export function ClientProfileForm({ destination = "clients", campaignId, onSaved, disabled = false, disabledTitle }: { destination?: "clients" | "data"; campaignId?: string; onSaved?: () => void; disabled?: boolean; disabledTitle?: string }) {
   const router = useRouter();
   const [companies, setCompanies] = useState<(LocationCompany & { id: string; name: string; client?: { id: string } | null })[]>([]);
   const [step, setStep] = useState(1);
@@ -140,7 +140,7 @@ export function ClientProfileForm({ destination = "clients", campaignId, onSaved
   };
   const nonClientCompanies = companies.filter((c) => !c.client);
   return <>
-    <button type="button" onClick={openCreate} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"><Plus className="h-4 w-4" />{destination === "data" ? "Add Data" : "Add Client"}</button>
+    <button type="button" onClick={openCreate} disabled={disabled} title={disabledTitle} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"><Plus className="h-4 w-4" />{destination === "data" ? "Add Data" : "Add Client"}</button>
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}

@@ -3,6 +3,7 @@
 import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { RecordDataStatus } from "@/components/RecordDataStatus";
 import { PageHelp } from "@/components/PageHelp";
+import { PlanLimitBanner, usePlanLimit } from "@/components/PlanLimitBanner";
 import { DashboardCalendar } from "@/components/DashboardCalendar";
 import { WorkflowActions } from "@/components/WorkflowActions";
 
@@ -10,6 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ClientProfileForm } from "@/components/ClientProfileForm";
 import { BriefcaseBusiness, Search, Building2, MapPin, Calendar, Trash2 } from "lucide-react";
+import { toast } from "react-toastify";
 import { LocationMap } from "@/components/ClientLocation";
 import { getCurrentCoordinates, hasCoordinates, type Coordinates, type LocationCompany } from "@/lib/location";
 import { useAuth } from "@/components/AppShell";
@@ -80,9 +82,9 @@ export default function ClientsPage() {
       if (!response.ok) throw new Error(data.error || "Unable to delete clients.");
       setClients([]);
       setSelectedMapId("");
-      window.alert(`Deleted ${data.count} client profiles.`);
+      toast.success(`Deleted ${data.count} client profiles.`);
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "Unable to delete clients.");
+      toast.error(error instanceof Error ? error.message : "Unable to delete clients.");
     } finally {
       setDeletingAll(false);
     }
@@ -102,8 +104,9 @@ export default function ClientsPage() {
       }
       setClients(rows => rows.filter(row => row.id !== client.id));
       setSelectedMapId(id => id === client.id ? "" : id);
+      toast.success("Client profile deleted.");
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "Unable to delete client.");
+      toast.error(error instanceof Error ? error.message : "Unable to delete client.");
     } finally {
       setDeletingId(null);
     }
@@ -150,6 +153,7 @@ export default function ClientsPage() {
     catch (error) { setFilterError(error instanceof Error ? error.message : "Location unavailable."); }
     finally { setLocating(false); }
   };
+  const limit = usePlanLimit("Client", clients.length);
 
   return (
     <div className="space-y-6">
@@ -167,7 +171,7 @@ export default function ClientsPage() {
           >
             Delivery Handoffs
           </Link>
-          {canCreate && <ClientProfileForm />}
+          {canCreate && <ClientProfileForm disabled={limit.atLimit} disabledTitle={limit.limitTitle} onSaved={() => { void limit.refreshUsage(); }} />}
           {user && canDelete && canDeleteAllClients(user) && (
             <button
               type="button"
@@ -180,6 +184,8 @@ export default function ClientsPage() {
           )}
         </div>
       </div>
+
+      <PlanLimitBanner {...limit} resource="Client" />
 
       <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2">
         <div className="relative">

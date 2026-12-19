@@ -84,7 +84,7 @@ export async function commitBulkData(user: OrgAccount, fileName: string, rows: B
         sheetOwnerId: user.orgRole ? user.id : null, assignedStaffId: user.id,
         industry: row.industry || null, city: row.city || null, website: row.website || null,
         address: row.address || null, state: row.state || null, postalCode: row.postalCode || null, country: row.country || null,
-        source: "Bulk Data Import", tags: ["Imported"],
+        source: "Bulk Data Import", tags: ["Imported"], client360Visible: false,
       })) });
       const contacts = newCompanies.flatMap(({ row, companyId }) => {
         const contact = bulkProfile(row).contact;

@@ -7,6 +7,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "./prisma";
 import { handleApiError } from "./api-helpers";
 import { forbiddenResponse, hasPermission, type Permission } from "./rbac";
+import { isModuleAllowed } from "./module-control";
 
 export { SESSION_COOKIE_NAME, signSessionToken, verifySessionToken } from "./session-token";
 export type { SessionPayload } from "./session-token";
@@ -29,12 +30,27 @@ export async function getAuthenticatedUser() {
         name: true,
         email: true,
         role: true,
-        organizationId: true, roleTitle: true, departmentName: true, isOwner: true, manageTeam: true, permissions: true,
+        organizationId: true, roleTitle: true, departmentName: true, isOwner: true, manageTeam: true, permissions: true, hiddenSidebarItems: true,
         orgRole: true,
         department: true,
         division: true,
         reportsToId: true,
         isActive: true,
+        organization: {
+          select: {
+            id: true,
+            name: true,
+            businessCategory: true,
+            companySize: true,
+            subscriptionPlan: true,
+            customBusinessCategory: true,
+            enabledFeatures: true,
+            disabledModules: true,
+            featuresConfigured: true,
+            onboardingCompleted: true,
+            categoryChangeApproved: true,
+          },
+        },
       },
     })));
     if (!user || !user.isActive) return null;
@@ -44,7 +60,7 @@ export async function getAuthenticatedUser() {
   }
 }
 
-export async function requireAuth(permission?: Permission) {
+export async function requireAuth(permission?: Permission, plusFeature?: string) {
   const session = await getSession();
   if (!session) {
     return {
@@ -61,12 +77,27 @@ export async function requireAuth(permission?: Permission) {
         name: true,
         email: true,
         role: true,
-        organizationId: true, roleTitle: true, departmentName: true, isOwner: true, manageTeam: true, permissions: true,
+        organizationId: true, roleTitle: true, departmentName: true, isOwner: true, manageTeam: true, permissions: true, hiddenSidebarItems: true,
         orgRole: true,
         department: true,
         division: true,
         reportsToId: true,
         isActive: true,
+        organization: {
+          select: {
+            id: true,
+            name: true,
+            businessCategory: true,
+            companySize: true,
+            subscriptionPlan: true,
+            customBusinessCategory: true,
+            enabledFeatures: true,
+            disabledModules: true,
+            featuresConfigured: true,
+            onboardingCompleted: true,
+            categoryChangeApproved: true,
+          },
+        },
       },
     })));
 
@@ -77,9 +108,20 @@ export async function requireAuth(permission?: Permission) {
       };
     }
 
+    let routePath = "";
+    let routeMethod = "GET";
+    try {
+      const h = await headers();
+      routePath = h.get("x-crm-path") || "";
+      routeMethod = h.get("x-crm-method") || "GET";
+    } catch { /* Direct server calls have no proxy headers. */ }
+    if (!isModuleAllowed(routePath, user.organization?.disabledModules)) {
+      return { user: null, errorResponse: NextResponse.json({ error: "This module is disabled for your company." }, { status: 403 }) };
+    }
+
     let implied: Permission | undefined;
     if (user.roleTitle && !user.isOwner) {
-      try { const h = await headers(); implied = requestPermission(h.get("x-crm-path") || "", h.get("x-crm-method") || "GET"); } catch { /* Direct server calls have no proxy headers. */ }
+      implied = requestPermission(routePath, routeMethod);
     }
     if ([permission, implied].some(required => required && !(user.isOwner || (user.roleTitle ? (required.startsWith("users:") && user.manageTeam) || user.permissions.includes(required) : hasPermission(user.role, required))))) {
       return {
@@ -88,6 +130,9 @@ export async function requireAuth(permission?: Permission) {
       };
     }
 
+    if (plusFeature && user.organization?.subscriptionPlan === "starter") {
+      return { user: null, errorResponse: NextResponse.json({ code: "SUBSCRIPTION_LIMIT", nextPlan: "Plus", error: `${plusFeature} requires Plus or Team.` }, { status: 402 }) };
+    }
     return { user, errorResponse: null };
   } catch (error) {
     return { user: null, errorResponse: handleApiError(error) };

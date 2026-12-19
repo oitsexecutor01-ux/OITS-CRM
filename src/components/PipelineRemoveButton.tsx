@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
+import { toast } from "react-toastify";
 import { useAuth } from "@/components/AppShell";
 import { canRemovePipelineRecord, hasUserPermission } from "@/lib/rbac";
 
@@ -29,7 +30,7 @@ export function PipelineRemoveButton({ resource, id, name, onRemoved }: {
       }
       onRemoved();
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "Unable to remove record.");
+      toast.error(error instanceof Error ? error.message : "Unable to remove record.");
     } finally {
       setBusy(false);
     }

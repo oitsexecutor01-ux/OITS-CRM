@@ -1,3 +1,4 @@
+import { reportingBranchIds } from "@/lib/organization";
 import { crmReadScopes } from "@/lib/org-access";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -26,7 +27,7 @@ function getMonthRangeIst(monthParam: string | null): { month: string; start: Da
 }
 
 export async function GET(request: Request) {
-  const { user, errorResponse } = await requireAuth("reports:read");
+  const { user, errorResponse } = await requireAuth("reports:read", "Sales and activity reports");
   if (errorResponse) return errorResponse;
 
   try {
@@ -34,17 +35,27 @@ export async function GET(request: Request) {
     const { month, start, end } = getMonthRangeIst(searchParams.get("month"));
 
     const scope = await crmReadScopes(user);
-    const [users, enquiries, quotations, receipts, leads, activities] = await Promise.all([
-      prisma.user.findMany({
-        where: { isActive: true, id: scope.ownerIds },
-        select: { id: true, name: true, role: true },
-      }),
+    const staffId = searchParams.get("staff");
+    const branchId = searchParams.get("branch");
+    const teamPlan = user.organization?.subscriptionPlan === "team";
+    if ((staffId || branchId) && !teamPlan) {
+      return NextResponse.json({ error: "Staff and reporting branch filters require Team.", nextPlan: "Team", code: "SUBSCRIPTION_LIMIT" }, { status: 402 });
+    }
+    const roster = await prisma.user.findMany({
+      where: { id: scope.ownerIds, isActive: true },
+      select: { id: true, name: true, role: true, isActive: true, reportsToId: true },
+    });
+    const branchIds = branchId ? reportingBranchIds(branchId, roster) : null;
+    const filtered = roster.filter(person => (!staffId || person.id === staffId) && (!branchIds || branchIds.includes(person.id)));
+    const owners = staffId || branchId ? { in: filtered.map(person => person.id) } : undefined;
+    const users = filtered.filter(person => person.isActive);
+    const [enquiries, quotations, receipts, leads, activities] = await Promise.all([
       prisma.enquiry.findMany({
-        where: { ...scope.enquiry, createdAt: { gte: start, lte: end } },
+        where: { AND: [scope.enquiry, { ownerId: owners }], createdAt: { gte: start, lte: end } },
         select: { id: true, stage: true, quotedAmount: true, ownerId: true },
       }),
       prisma.quotation.findMany({
-        where: { ...scope.quotation, createdAt: { gte: start, lte: end } },
+        where: { AND: [scope.quotation, { createdById: owners }], createdAt: { gte: start, lte: end } },
         select: {
           id: true,
           quoteRef: true,
@@ -56,7 +67,7 @@ export async function GET(request: Request) {
         },
       }),
       prisma.receipt.findMany({
-        where: { ...scope.receipt, receivedAt: { gte: start, lte: end } },
+        where: { AND: [scope.receipt, { recordedById: owners }], receivedAt: { gte: start, lte: end } },
         orderBy: { receivedAt: "desc" },
         include: {
           company: { select: { id: true, name: true } },
@@ -65,11 +76,11 @@ export async function GET(request: Request) {
         },
       }),
       prisma.lead.findMany({
-        where: { ...scope.lead, createdAt: { gte: start, lte: end } },
+        where: { AND: [scope.lead, { assignedStaffId: owners }], createdAt: { gte: start, lte: end } },
         select: { id: true, status: true, assignedStaffId: true },
       }),
       prisma.activity.findMany({
-        where: { ...scope.activity, occurredAt: { gte: start, lte: end } },
+        where: { AND: [scope.activity, { staffId: owners }], occurredAt: { gte: start, lte: end } },
         select: { id: true, staffId: true },
       }),
     ]);
@@ -135,6 +146,7 @@ export async function GET(request: Request) {
         receiptsCount: receipts.length,
       },
       teamPerformance,
+      filterOptions: teamPlan ? roster.map(({ id, name, reportsToId }) => ({ id, name, reportsToId })) : undefined,
       quotationSummary,
       receipts,
     });

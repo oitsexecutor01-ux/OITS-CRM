@@ -1,0 +1,18 @@
+@supports selector(details::details-content) and (transition-behavior: allow-discrete) {
+  @media (prefers-reduced-motion: no-preference) {
+    .data-record-card::details-content {
+      display: grid;
+      grid-template-rows: 0fr;
+      overflow: clip;
+      content-visibility: hidden;
+      transition:
+        grid-template-rows 280ms cubic-bezier(0.2, 0, 0, 1),
+        content-visibility 280ms allow-discrete;
+    }
+
+    .data-record-card[open]::details-content {
+      grid-template-rows: 1fr;
+      content-visibility: visible;
+    }
+  }
+}

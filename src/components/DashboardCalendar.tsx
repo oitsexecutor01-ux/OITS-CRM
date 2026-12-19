@@ -24,10 +24,12 @@ function timing(event: CalendarEvent) {
   return event.startsAt ? `${formatIstTime(event.startsAt)}${event.endsAt ? ` – ${formatIstTime(event.endsAt)}` : ""}` : event.hasDueDate ? "Due on this date" : "Assigned · No due date";
 }
 
-export function DashboardCalendar({ step, campaignId, dayView = false }: { dayView?: boolean; step?: WorkflowStep; campaignId?: string } = {}) {
+export function DashboardCalendar({ step, campaignId, dayView: initialDayView = false, allowViewSwitch = false }: { dayView?: boolean; allowViewSwitch?: boolean; step?: WorkflowStep; campaignId?: string } = {}) {
   const scoped = !!step || !!campaignId;
   const calendarLabel = campaignId ? "Campaign" : step ? WORKFLOW_LABELS[step] : "Team";
   const today = getIstDateKey();
+  const [viewMode, setViewMode] = useState<"daily" | "monthly">(initialDayView ? "daily" : "monthly");
+  const dayView = allowViewSwitch ? viewMode === "daily" : initialDayView;
   const [chosenMonth, setMonth] = useState(today.slice(0, 7));
   const [agenda, setAgenda] = useState(true);
   const [picked, setPicked] = useState("");
@@ -39,6 +41,36 @@ export function DashboardCalendar({ step, campaignId, dayView = false }: { dayVi
   const [revision, setRevision] = useState(0);
   const month = dayView ? date.slice(0, 7) : chosenMonth;
   const [day, setDay] = useState(today);
+  function switchView(next: "daily" | "monthly") {
+    if (next === viewMode) return;
+    setSelected(null);
+    if (next === "monthly") {
+      setMonth(date.slice(0, 7));
+      setDay(date);
+    } else {
+      setPicked(day === today ? "" : day);
+    }
+    setLoading(true);
+    setViewMode(next);
+  }
+  const viewSwitch = allowViewSwitch ? (
+    <div role="group" aria-label="Calendar view" className="inline-flex rounded-xl bg-slate-100 p-1">
+      {([
+        ["daily", "Daily"],
+        ["monthly", "Monthly"],
+      ] as const).map(([mode, label]) => (
+        <button
+          key={mode}
+          type="button"
+          aria-pressed={viewMode === mode}
+          onClick={() => switchView(mode)}
+          className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${viewMode === mode ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  ) : null;
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -109,7 +141,10 @@ export function DashboardCalendar({ step, campaignId, dayView = false }: { dayVi
             <h1 className="text-xl font-bold tracking-tight text-slate-900">{date === today ? "Today Calendar" : "Day Calendar"}</h1>
             <p className="mt-1 text-xs text-slate-500">{dateLabel(date)} · IST</p>
           </div>
-          <button type="button" className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground" onClick={() => setAdding(true)}>+ Add event</button>
+          <div className="flex flex-wrap items-center gap-2">
+            {viewSwitch}
+            <button type="button" className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground" onClick={() => setAdding(true)}>+ Add event</button>
+          </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -125,11 +160,13 @@ export function DashboardCalendar({ step, campaignId, dayView = false }: { dayVi
       </div> : <>
       <div><h2 className="flex items-center gap-2 text-base font-bold text-slate-900"><CalendarDays size={19} className="text-indigo-600" />{calendarLabel} Calendar</h2><p className="mt-1 text-xs text-slate-500">{scoped ? "Follow-ups · IST" : "Follow-ups & assigned work · IST"}</p></div>
       <div className="grid w-full grid-cols-[auto_2rem_minmax(0,1fr)_2rem_2rem] items-center gap-1 sm:flex sm:w-auto sm:flex-wrap sm:gap-2 [&>button]:min-h-9 [&>button]:px-1.5 sm:[&>button]:px-3">
+        {viewSwitch && <div className="col-span-full mb-1 flex items-center justify-between gap-2 sm:col-span-1 sm:mb-0">{viewSwitch}<button type="button" className="rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground sm:hidden" onClick={() => { setPicked(day === today ? "" : day); setAdding(true); }}>+ Add event</button></div>}
         <button type="button" className={control} onClick={() => changeMonth(today.slice(0, 7))}>Today</button>
         <button type="button" aria-label="Previous month" className={control} disabled={month === "2000-01"} onClick={() => changeMonth(shiftMonth(month, -1))}><ChevronLeft size={16} /></button>
         <label className="sr-only" htmlFor="dashboard-calendar-month">Calendar month</label><input id="dashboard-calendar-month" type="month" min="2000-01" max="2099-12" value={month} onChange={e => { if (/^20\d{2}-(0[1-9]|1[0-2])$/.test(e.target.value)) changeMonth(e.target.value); }} className={`${control} min-h-9 min-w-0 w-full px-1.5 sm:max-w-40 sm:px-3`} />
         <button type="button" aria-label="Next month" className={control} disabled={month === "2099-12"} onClick={() => changeMonth(shiftMonth(month, 1))}><ChevronRight size={16} /></button>
         <button type="button" aria-label="Refresh calendar" disabled={loading} className={control} onClick={reload}><RefreshCw size={15} /></button>
+        {allowViewSwitch && <button type="button" className="hidden rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground sm:inline-flex" onClick={() => { setPicked(day === today ? "" : day); setAdding(true); }}>+ Add event</button>}
       </div>
       </>}
     </div>
@@ -138,9 +175,11 @@ export function DashboardCalendar({ step, campaignId, dayView = false }: { dayVi
       return <button type="button" key={kind} aria-pressed={filters[kind]} onClick={() => setFilters(value => ({ ...value, [kind]: !value[kind] }))} className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold ${filters[kind] ? type.style : "border-slate-200 bg-white text-slate-400"}`}><span className={`h-2 w-2 rounded-full ${type.dot}`} />{type.label}<span>{period.filter(event => event.kind === kind).length}</span></button>;
     })}</div>
     {error && <p role="alert" className="mx-4 mb-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error} <button type="button" onClick={reload} className="font-semibold underline">Retry</button></p>}
-    {adding && <CalendarEntryForm date={date} onClose={() => setAdding(false)} onSaved={(value, id) => {
+    {adding && <CalendarEntryForm date={dayView ? date : day} onClose={() => setAdding(false)} onSaved={(value, id) => {
       setAdding(false);
       chooseDate(value);
+      setMonth(value.slice(0, 7));
+      setDay(value);
       setSavedId(id);
       setFilters(old => ({ ...old, personal: true }));
       setRevision(old => old + 1);

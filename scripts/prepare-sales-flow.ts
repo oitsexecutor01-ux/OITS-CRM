@@ -8,7 +8,7 @@ import { loadEnvConfig } from "@next/env";
 loadEnvConfig(process.cwd(), true);
 const require = createRequire(import.meta.url);
 try {
-  for (const file of ["20261204_sales_flow.sql", "20261204_workflow_calendar.sql", "20261204_service_catalog.sql", "20261205_data_folders.sql", "20261205_campaigns.sql", "20261205_appointment_types.sql", "20261205_follow_up_statuses.sql", "20261205_unified_follow_ups.sql", "20261205_personal_notes.sql", "20261205_group_chat.sql", "20261208_follow_up_closing_date.sql", "20261208_daily_log_approval.sql", "20261209_organizations.sql", "20261210_platform_admin.sql", "20261212_calendar_entries.sql", "firebase-push.sql", "20261214_reminder_company_call.sql", "20261216_company_directory.sql", "20261216_whatsapp_inbox.sql"]) {
+  for (const file of ["20261204_sales_flow.sql", "20261204_workflow_calendar.sql", "20261204_service_catalog.sql", "20261205_data_folders.sql", "20261205_campaigns.sql", "20261205_appointment_types.sql", "20261205_follow_up_statuses.sql", "20261205_unified_follow_ups.sql", "20261205_personal_notes.sql", "20261205_group_chat.sql", "20261208_follow_up_closing_date.sql", "20261208_daily_log_approval.sql", "20261209_organizations.sql", "20261210_platform_admin.sql", "20261212_calendar_entries.sql", "firebase-push.sql", "20261214_reminder_company_call.sql", "20261216_company_directory.sql", "20261216_whatsapp_inbox.sql", "20261219_recreate_crm_modules.sql", "20261218_company_size.sql", "20261218_category_change_requests.sql", "20261218_finance_category_icon.sql", "20261218_finance_events.sql", "20261219_client_360_visibility.sql"]) {
     execFileSync(process.execPath, [
       require.resolve("prisma/build/index.js"), "db", "execute",
       "--file", resolve("prisma/updates", file),

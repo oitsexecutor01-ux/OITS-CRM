@@ -51,7 +51,7 @@ test("the GM creates HR, HR creates a departmental Manager, and an Executive inh
   let actor: OrgNode & { department?: string } = gm;
   const originalUser = prisma.user.findUnique;
   const originalCreate = prisma.user.create;
-  Reflect.set(prisma.user, "findUnique", async () => actor);
+  Reflect.set(prisma.user, "findUnique", async () => ({ ...actor, organization: { subscriptionPlan: "team" } }));
   Reflect.set(prisma.user, "create", async ({ data }: { data: Record<string, unknown> }) => ({
     orgRole: data.orgRole, department: data.department, division: data.division, reportsToId: data.reportsToId,
   }));

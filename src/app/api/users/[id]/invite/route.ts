@@ -4,11 +4,12 @@ import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { accessibleOwnerIds } from "@/lib/org-access";
+import { hasUserPermission } from "@/lib/rbac";
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
   try {
-    if (!user.isOwner && !user.manageTeam) throw new ApiError("Team management permission required.", 403);
+    if (!user.isOwner && !user.manageTeam && !hasUserPermission(user, "users:manage")) throw new ApiError("Team management permission required.", 403);
     const { id } = await context.params;
     const target = await prisma.user.findFirst({ where: { id, archivedAt: null, isOwner: false } });
     if (!target || !(await accessibleOwnerIds(user)).includes(id)) throw new ApiError("Team account not found.", 404);

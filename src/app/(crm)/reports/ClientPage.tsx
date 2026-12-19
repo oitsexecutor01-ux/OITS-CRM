@@ -15,6 +15,7 @@ import { formatCurrency, formatDate } from "@/lib/utils";
 import type { UserRole } from "@prisma/client";
 
 interface ReportData {
+  filterOptions?: { id: string; name: string; reportsToId: string | null }[];
   month: string;
   salesSummary: {
     totalEnquiries: number;
@@ -60,6 +61,8 @@ export default function ReportsPage() {
   const canRecordReceipt = user ? hasUserPermission(user, "receipts:write") : false;
 
   const [search, setSearch] = useState("");
+  const [staff, setStaff] = useState("");
+  const [branch, setBranch] = useState("");
   const [month, setMonth] = useState(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -80,7 +83,7 @@ export default function ReportsPage() {
 
   const loadReport = useCallback(async () => {
     try {
-      const res = await fetch(`/api/reports?month=${month}`, { cache: "no-store" });
+      const res = await fetch(`/api/reports?${new URLSearchParams({ month, staff, branch })}`, { cache: "no-store" });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to load reports.");
       setData(json);
@@ -90,7 +93,7 @@ export default function ReportsPage() {
     } finally {
       setLoading(false);
     }
-  }, [month]);
+  }, [month, staff, branch]);
   useLiveRefresh(["enquiries", "clients", "leads", "activities", "receipts", "quotations", "follow-ups", "team"], () => loadReport());
 
 
@@ -161,6 +164,16 @@ export default function ReportsPage() {
             onChange={(e) => setMonth(e.target.value)}
             className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700"
           />
+          {data?.filterOptions && <>
+            <select aria-label="Reporting branch" value={branch} onChange={e => setBranch(e.target.value)}>
+              <option value="">All reporting branches</option>
+              {data.filterOptions.filter(p => data.filterOptions!.some(member => member.reportsToId === p.id)).map(p => <option key={p.id} value={p.id}>{p.name}’s branch</option>)}
+            </select>
+            <select aria-label="Staff member" value={staff} onChange={e => setStaff(e.target.value)}>
+              <option value="">All staff</option>
+              {data.filterOptions.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </>}
           {canRecordReceipt && (
             <button
               type="button"

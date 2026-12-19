@@ -1,3 +1,4 @@
+import { quotaLabels, quotaNotice } from "./subscription-limits";
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { Prisma } from "@prisma/client";
@@ -8,8 +9,17 @@ export class ApiError extends Error {
   }
 }
 
+export class TeamPlanRequired extends Error {
+  constructor() { super("Department teams and custom staff permissions require Team."); }
+}
+
 export function handleApiError(error: unknown) {
   const message = error instanceof Error ? error.message : "";
+  if (error instanceof TeamPlanRequired) return NextResponse.json({ error: message, code: "SUBSCRIPTION_LIMIT", nextPlan: "Team" }, { status: 402 });
+  const quota = /CRM_PLAN_LIMIT\|(starter|plus)\|(\w+)\|/.exec(message);
+  if (quota && Object.prototype.hasOwnProperty.call(quotaLabels, quota[2])) {
+    return NextResponse.json(quotaNotice(quota[1] as "starter" | "plus", quota[2] as keyof typeof quotaLabels), { status: 402 });
+  }
   if (message.includes("CRM_CLIENT_RESTART_REQUIRED") ||
       (error instanceof Prisma.PrismaClientValidationError && /(?:organizationId|roleTitle|departmentName|isOwner|manageTeam|permissions)/.test(message) && /Unknown (?:field|argument)/.test(message))) {
     return NextResponse.json({ error: "The running CRM server is using an old database client. Run npx prisma generate, then restart with npm run dev.", code: "CLIENT_RESTART_REQUIRED" }, { status: 503 });

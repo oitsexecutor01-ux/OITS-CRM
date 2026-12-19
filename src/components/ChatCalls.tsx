@@ -38,7 +38,7 @@ export function ChatCallProvider({ children }: { children: ReactNode }) {
     const current = activeRef.current;
     if (current && current.call.id === startedId && !data.calls?.some((call: ChatCall) => call.id === current.call.id)) setActive(null);
   }, [user]);
-  useLiveRefresh(["chat", "team"], () => load());
+  useLiveRefresh(["chat", "team"], () => load(), true, true);
   useEffect(() => {
     if (!user) return;
     let running = false;

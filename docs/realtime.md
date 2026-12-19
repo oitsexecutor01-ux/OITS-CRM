@@ -12,7 +12,7 @@ The browser uses one authenticated Socket.IO connection per tab. The persistent 
 4. In a second terminal, run `npm run realtime` and keep it running. The default bind address is 127.0.0.1 and port is 4001.
 5. Sign in with two staff accounts using separate browser profiles. Assign a task, submit/review a log, send a chat message and reassign a follow-up. Verify each permitted account updates without refreshing.
 
-If the relay is absent or unconfigured, the CRM still refreshes visible-page data automatically every 15 seconds. When connected, a 60-second reconciliation also catches missed events and background changes. Chat retains its shorter polling fallback. Returning from a hidden tab or reconnecting re-fetches current data. Focused forms are never cleared by a full page reload.
+When the relay is disconnected, visible CRM pages reconcile silently every 60 seconds. While connected, topic events refresh affected data immediately, with a five-minute reconciliation for missed events and background changes. Most background updates wait until the user stops scrolling or interacting with an editor or modal. Chat and notification checks retain their faster fallback; calls retain their own polling and heartbeat. Reconnecting refreshes current data without reloading the browser.
 
 The bell shows unread chat messages plus active tasks, logs awaiting review and delivered reminders. Its number is the total items needing attention, not a count of persisted unread notification events.
 

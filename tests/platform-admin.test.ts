@@ -93,7 +93,8 @@ test("company listing serializes storage safely and separates owners, workers an
   stub(t, systemPrisma.organization, "count", async () => 1);
   stub(t, systemPrisma.user, "count", async () => 2);
   stub(t, systemPrisma.organization, "aggregate", async () => ({ _sum: { storageUsedBytes: BigInt(123), storageLimitBytes: BigInt(100000000) } }));
-  stub(t, systemPrisma.organization, "findMany", async () => [{ id: "a", name: "Company A", storageUsedBytes: BigInt(123), storageLimitBytes: BigInt(100000000), isSuspended: false }]);
+  stub(t, systemPrisma.organization, "findMany", async () => [{ id: "a", name: "Company A", subscriptionPlan: "starter", storageUsedBytes: BigInt(123), storageLimitBytes: BigInt(100000000), isSuspended: false }]);
+  stub(t, systemPrisma.subscriptionPayment, "findMany", async () => []);
   stub(t, systemPrisma.user, "groupBy", async () => [
     { organizationId: "a", isOwner: true, isActive: true, _count: { _all: 1 } },
     { organizationId: "a", isOwner: false, isActive: true, _count: { _all: 3 } },

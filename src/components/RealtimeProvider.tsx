@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { dueRefresh, SYNC_INTERVAL, PRIORITY_INTERVAL } from "@/lib/realtime/refresh-policy";
 import { LIVE_CHANGE, REALTIME_TOPICS, type RealtimeChange, type RealtimeTopic } from "@/lib/realtime/topics";
 
 // The relay serves its matching Socket.IO client bundle. This keeps the CRM
@@ -40,15 +41,26 @@ function loadSocketClient(url: string): Promise<SocketFactory> {
 }
 
 const LiveContext = createContext(false);
+type RefreshEvent = RealtimeChange & { priorityOnly?: boolean };
+let lastInteraction = 0;
+
+function isInteracting() {
+  const focused = document.activeElement;
+  return Date.now() - lastInteraction < 900
+    || !!focused?.matches("input, textarea, select, [contenteditable=true]")
+    || !!document.querySelector('[aria-modal="true"]');
+}
 export function RealtimeProvider({ userId, children }: { userId?: string; children: ReactNode }) {
   const [connected, setConnected] = useState(false);
   useEffect(() => {
     if (!userId) return;
     let active = true;
     let socket: LiveSocket | undefined;
-    const refresh = (topics: RealtimeTopic[] = []) => window.dispatchEvent(new CustomEvent<RealtimeChange>(LIVE_CHANGE, { detail: { topics } }));
+    const refresh = (topics: RealtimeTopic[] = [], priorityOnly = false) => window.dispatchEvent(new CustomEvent<RefreshEvent>(LIVE_CHANGE, { detail: { topics, priorityOnly } }));
     let live = false;
-    let ticks = 0;
+    let starting = false;
+    let lastSync = Date.now();
+    let lastPrioritySync = lastSync;
     async function start() {
       const response = await fetch("/api/realtime/session", { cache: "no-store" });
       if (!response.ok) return;
@@ -66,28 +78,65 @@ export function RealtimeProvider({ userId, children }: { userId?: string; childr
           }).catch(() => { if (active) callback({ token: "" }); });
         },
       });
-      socket.on("connect", () => { if (active) { live = true; setConnected(true); refresh(); } });
+      socket.on("connect", () => { if (active) { live = true; lastSync = Date.now(); setConnected(true); refresh(); } });
       socket.on("disconnect", () => { if (active) { live = false; setConnected(false); } });
       socket.on("connect_error", () => { if (active) { live = false; setConnected(false); } });
       socket.on("crm:changed", (event: RealtimeChange) => {
-        if (active && event && Array.isArray(event.topics)) refresh(event.topics.filter(topic => REALTIME_TOPICS.includes(topic)));
+        if (active && event && Array.isArray(event.topics)) {
+          const topics = event.topics.filter(topic => REALTIME_TOPICS.includes(topic));
+          if (topics.length) refresh(topics);
+        }
       });
       socket.on("crm:reauthenticate", () => {
         setTimeout(() => { if (active) { socket?.disconnect(); socket?.connect(); } }, 250);
       });
       socket.connect();
     }
-    void start().catch(() => {});
-    // Refresh periodically even when connected: missed publish requests and
-    // background imports must recover without requiring a browser reload.
-    const timer = setInterval(() => { ticks++; if (!document.hidden && (!live || ticks % 4 === 0)) refresh(); }, 15000);
-    const focus = () => { if (!document.hidden) { refresh(); if (socket && !socket.connected) socket.connect(); } };
+    const ensureConnection = () => {
+      if (socket || starting || !active) return;
+      starting = true;
+      void start().catch(() => {}).finally(() => { starting = false; });
+    };
+    ensureConnection();
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      const now = Date.now();
+      const due = dueRefresh(now, lastSync, lastPrioritySync, live);
+      if (due === "all") {
+        lastSync = now;
+        lastPrioritySync = now;
+        refresh();
+        ensureConnection();
+      } else if (due === "priority") {
+        lastPrioritySync = now;
+        refresh([], true);
+      }
+    }, PRIORITY_INTERVAL);
+    const focus = () => {
+      if (document.hidden) return;
+      ensureConnection();
+      if (socket && !socket.connected) socket.connect();
+      if (Date.now() - lastSync >= SYNC_INTERVAL) {
+        lastSync = Date.now();
+        lastPrioritySync = lastSync;
+        refresh();
+      }
+    };
+    const interaction = () => { lastInteraction = Date.now(); };
     window.addEventListener("online", focus);
     window.addEventListener("focus", focus);
     document.addEventListener("visibilitychange", focus);
+    window.addEventListener("scroll", interaction, true);
+    window.addEventListener("input", interaction, true);
+    window.addEventListener("pointerdown", interaction, true);
+    window.addEventListener("keydown", interaction, true);
     return () => {
       active = false; socket?.disconnect(); clearInterval(timer);
       window.removeEventListener("online", focus); window.removeEventListener("focus", focus); document.removeEventListener("visibilitychange", focus);
+      window.removeEventListener("scroll", interaction, true);
+      window.removeEventListener("input", interaction, true);
+      window.removeEventListener("pointerdown", interaction, true);
+      window.removeEventListener("keydown", interaction, true);
     };
   }, [userId]);
   return <LiveContext.Provider value={connected}>{children}</LiveContext.Provider>;
@@ -96,40 +145,43 @@ export function RealtimeProvider({ userId, children }: { userId?: string; childr
 export function useRealtimeConnected() { return useContext(LiveContext); }
 
 // Re-read data in place; never reload the browser, remount a page or reset forms.
-export function useLiveRefresh(topics: readonly RealtimeTopic[], refresh: (signal: AbortSignal) => unknown, enabled: boolean | "changes-only" = true) {
-  const latest = useRef({ topics, refresh, enabled });
-  useEffect(() => { latest.current = { topics, refresh, enabled }; });
+export function useLiveRefresh(topics: readonly RealtimeTopic[], refresh: (signal: AbortSignal) => unknown, enabled: boolean | "changes-only" = true, priority = false) {
+  const latest = useRef({ topics, refresh, enabled, priority });
+  useEffect(() => { latest.current = { topics, refresh, enabled, priority }; });
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let running = false;
     let pending = false;
-    let deferred = false;
+    const schedule = (delay = 200) => {
+      if (!timer && !controller.signal.aborted) timer = setTimeout(() => void flush(), delay);
+    };
     const flush = async () => {
       timer = undefined;
-      if (!latest.current.enabled || controller.signal.aborted) return;
-      if (document.hidden) {
-        deferred = latest.current.enabled === "changes-only";
+      if (!pending || running || controller.signal.aborted || document.hidden) return;
+      if (!latest.current.enabled || (!latest.current.priority && isInteracting())) {
+        schedule(750);
         return;
       }
-      deferred = false;
-      if (running) { pending = true; return; }
+      pending = false;
       running = true;
       try { await latest.current.refresh(controller.signal); } catch { /* Page owns its error UI. */ }
       finally {
         running = false;
-        if (pending && !controller.signal.aborted) { pending = false; timer = setTimeout(() => void flush(), 200); }
+        if (pending) schedule();
       }
     };
     const changed = (event: Event) => {
-      const incoming = (event as CustomEvent<RealtimeChange>).detail?.topics;
+      const detail = (event as CustomEvent<RefreshEvent>).detail;
+      if (detail?.priorityOnly && !latest.current.priority) return;
+      const incoming = detail?.topics;
       if (!incoming?.length && latest.current.enabled === "changes-only") return;
       if (incoming?.length && !incoming.some(topic => latest.current.topics.includes(topic))) return;
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => void flush(), 200);
+      pending = true;
+      schedule();
     };
     const resume = () => {
-      if (deferred && !document.hidden && !timer) void flush();
+      if (pending && !document.hidden) schedule();
     };
     document.addEventListener("visibilitychange", resume);
     window.addEventListener(LIVE_CHANGE, changed);

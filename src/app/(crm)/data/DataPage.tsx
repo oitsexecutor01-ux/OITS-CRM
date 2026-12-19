@@ -12,11 +12,12 @@ import { downloadDataRecords } from "@/lib/data-export";
 import { DataFolders } from "@/components/DataFolders";
 import { BulkDataImportLink } from "@/components/BulkDataImportLink";
 import { DashboardCalendar } from "@/components/DashboardCalendar";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Trash2, Download, Megaphone, ChevronLeft, ChevronRight } from "lucide-react";
 import { ClientProfileForm } from "@/components/ClientProfileForm";
+import { PlanLimitBanner, usePlanLimit } from "@/components/PlanLimitBanner";
 import { useAuth } from "@/components/AppShell";
 import { hasUserPermission } from "@/lib/rbac";
 import type { ProfileContact } from "@/lib/profile-contact";
@@ -24,7 +25,7 @@ import type { ProfileContact } from "@/lib/profile-contact";
 interface DataRow {
   id: string; ownerId: string; leadId: string | null; lead: { id: string } | null; createdAt: string;
   canManage: boolean;
-  owner: { name: string }; company: LocationCompany & { id: string; name: string; industry: string | null; city: string | null };
+  owner: { name: string }; company: LocationCompany & { id: string; name: string; industry: string | null; city: string | null; client360Visible: boolean };
   payload: {
     status?: DataStatus;
     remark?: string;
@@ -48,6 +49,7 @@ function DataPageContent() {
   const [campaignRecords, setCampaignRecords] = useState<string[] | null>(null);
   const [loadedFilter, setLoadedFilter] = useState("");
   const [search, setSearch] = useState("");
+  const [onlyMine, setOnlyMine] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
@@ -57,19 +59,21 @@ function DataPageContent() {
   const [rowsPerPage, setRowsPerPage] = useState(25);
   const [pagination, setPagination] = useState({ page: 1, filterKey: "" });
   const [contactChoices, setContactChoices] = useState<Record<string, number>>({});
+  const sequence = useRef(0);
   const load = useCallback(async (signal?: AbortSignal, background = false) => {
     if (signal?.aborted) return;
+    const requestId = ++sequence.current;
     if (!background) { setLoading(true); setRecords([]); }
     try {
-      const res = await fetch(`/api/data?${new URLSearchParams({ search, ...(folderId ? { folderId } : {}) })}`, { signal, cache: "no-store" });
+      const res = await fetch(`/api/data?${new URLSearchParams({ search, ...(folderId ? { folderId } : {}), ...(onlyMine ? { own: "true" } : {}) })}`, { signal, cache: "no-store" });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to load data.");
-      if (!signal?.aborted) { setRecords(json.records); setLoadedFilter(JSON.stringify([search, folderId])); setError(""); }
+      if (!signal?.aborted && requestId === sequence.current) { setRecords(current => background && JSON.stringify(current) === JSON.stringify(json.records) ? current : json.records); setLoadedFilter(JSON.stringify([search, folderId, onlyMine])); setError(""); }
     } catch (error) {
-      if (!signal?.aborted) setError(error instanceof Error ? error.message : "Unable to load data.");
-    } finally { if (!signal?.aborted) setLoading(false); }
-  }, [search, folderId]);
-  useLiveRefresh(["data", "leads", "campaigns", "imports", "team"], signal => load(signal, true));
+      if (!background && !signal?.aborted && requestId === sequence.current) setError(error instanceof Error ? error.message : "Unable to load data.");
+    } finally { if (!signal?.aborted && requestId === sequence.current) setLoading(false); }
+  }, [search, folderId, onlyMine]);
+  useLiveRefresh(["data", "companies", "leads", "campaigns", "imports", "team"], signal => load(signal, true), !loading && !deleting);
 
   useEffect(() => { const controller = new AbortController(); void Promise.resolve().then(() => load(controller.signal)); return () => controller.abort(); }, [load]);
   async function deleteAll() {
@@ -84,7 +88,7 @@ function DataPageContent() {
     } catch (error) { setError(error instanceof Error ? error.message : "Unable to delete Data records."); }
     finally { setDeleting(false); }
   }
-  const filterKey = JSON.stringify([search, folderId]);
+  const filterKey = JSON.stringify([search, folderId, onlyMine]);
   const totalPages = Math.max(1, Math.ceil(records.length / rowsPerPage));
   const currentPage = pagination.filterKey === filterKey ? Math.min(pagination.page, totalPages) : 1;
   const pageNumbers = Array.from(new Set([1, totalPages, ...Array.from({ length: 5 }, (_, index) => currentPage - 2 + index)]))
@@ -94,20 +98,41 @@ function DataPageContent() {
   const pageStart = (currentPage - 1) * rowsPerPage;
   const visibleRecords = records.slice(pageStart, pageStart + rowsPerPage);
   const changePage = (page: number) => setPagination({ page: Math.max(1, Math.min(page, totalPages)), filterKey });
-  const resultsReady = !loading && !deleting && !error && loadedFilter === JSON.stringify([search, folderId]) && records.length > 0;
+  const resultsReady = !loading && !deleting && !error && loadedFilter === filterKey && records.length > 0;
+  const limit = usePlanLimit("DataRecord", records.length);
   return <div className="min-w-0 space-y-4 sm:space-y-6">
     {campaignRecords && <MoveToCampaign recordIds={campaignRecords} onClose={() => setCampaignRecords(null)} />}
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h1 className="text-2xl font-bold text-slate-900">Data<PageHelp page="data" /></h1><p className="text-sm text-slate-500">Save company, service and location details, then move matching records to Campaigns.</p></div>
-      <div className="grid w-full grid-cols-1 gap-2 min-[380px]:grid-cols-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center [&>a]:min-h-11 [&>a]:justify-center [&>button]:min-h-11 [&>button]:justify-center"><BulkDataImportLink folderId={folderId} />{user && hasUserPermission(user, "leads:write") && <div className="min-w-0 [&>button]:min-h-11 [&>button]:w-full [&>button]:justify-center"><ClientProfileForm destination="data" onSaved={() => { void load(); }} /></div>}</div>
+      <div className="grid w-full grid-cols-1 gap-2 min-[380px]:grid-cols-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center [&>a]:min-h-11 [&>a]:justify-center [&>button]:min-h-11 [&>button]:justify-center"><BulkDataImportLink folderId={folderId} disabled={limit.atLimit} disabledTitle={limit.limitTitle} />{user && hasUserPermission(user, "leads:write") && <div className="min-w-0 [&>button]:min-h-11 [&>button]:w-full [&>button]:justify-center"><ClientProfileForm destination="data" disabled={limit.atLimit} disabledTitle={limit.limitTitle} onSaved={() => { void load(); void limit.refreshUsage(); }} /></div>}</div>
     </div>
+    <PlanLimitBanner {...limit} resource="DataRecord" />
     <DataFolders value={folderId} onChange={setFolderId} disabled={deleting} refreshKey={folderRefresh} onDeleted={(ids, count) => {
       setNotice(`${ids.length} folder(s) and ${count} Data records deleted.`);
       if (ids.includes(folderId)) setFolderId(""); else void load();
     }} />
-    <input aria-label="Search data" type="search" placeholder="Search company, contact, phone, email or service…" value={search} onChange={(e) => setSearch(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm" />
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+      <input aria-label="Search data" type="search" placeholder="Search company, contact, phone, email or service…" value={search} onChange={(e) => setSearch(e.target.value)} className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm" />
+      <div role="group" aria-label="Data owner filter" className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
+        {([
+          { label: "All data", value: false },
+          { label: "My data", value: true },
+        ] as const).map(option => (
+          <button
+            key={option.label}
+            type="button"
+            aria-pressed={onlyMine === option.value}
+            disabled={deleting}
+            onClick={() => setOnlyMine(option.value)}
+            className={`min-h-11 rounded-xl border px-4 py-2 text-xs font-semibold transition sm:text-sm disabled:opacity-50 ${onlyMine === option.value ? "border-indigo-500 bg-indigo-50 text-indigo-700" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </div>
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="text-sm text-slate-500">{loadedFilter !== JSON.stringify([search, folderId]) || loading ? "Loading results…" : `${records.length} matching Data records`}</p>
+      <p className="text-sm text-slate-500">{loadedFilter !== filterKey || loading ? "Loading results…" : `${records.length} matching Data records`}</p>
       <div className="grid w-full grid-cols-1 gap-2 min-[380px]:grid-cols-2 sm:flex sm:w-auto sm:flex-wrap [&>a]:min-h-11 [&>a]:text-center [&>button]:min-h-11 [&>button]:justify-center">
         <button type="button" disabled={!resultsReady} onClick={() => downloadDataRecords(records)} className="min-[380px]:col-span-2 inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 disabled:opacity-50 sm:px-4 sm:py-2 sm:text-sm"><Download className="h-4 w-4" />Download filtered data ({resultsReady ? records.length : 0})</button>
         {user && hasUserPermission(user, "leads:write") && <button type="button" disabled={!resultsReady} onClick={() => setCampaignRecords(records.map(record => record.id))} className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-indigo-600 px-2 py-2 text-xs font-semibold text-white disabled:opacity-50 sm:gap-2 sm:px-4 sm:text-sm"><Megaphone className="h-4 w-4" />Move to campaign</button>}
@@ -130,19 +155,23 @@ function DataPageContent() {
       <p>{error}</p>
       <button type="button" onClick={() => { void load(); }} className="mt-2 font-semibold underline">Retry</button>
     </div>}
-    <RecordLocations title="Data" loading={loading || loadedFilter !== filterKey} records={error ? [] : records.map(record => ({ id: record.id, name: record.company.name, location: record.company, href: `/companies/${record.company.id}` }))} />
-    {loading ? <p className="text-sm text-slate-500">Loading data…</p> : error && records.length === 0 ? null : records.length === 0 ? <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-slate-500">{folderId ? "This folder has no matching data. Use Bulk Data Import to upload records." : "No data found. Add a data profile to get started."}</p> :
+    <RecordLocations title="Data" loading={loading || loadedFilter !== filterKey} records={error ? [] : records.map(record => ({ id: record.id, name: record.company.name, location: record.company, href: record.company.client360Visible ? `/companies/${record.company.id}` : undefined }))} />
+    {loading ? <p className="text-sm text-slate-500">Loading data…</p> : error && records.length === 0 ? null : records.length === 0 ? <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-slate-500">{onlyMine ? (folderId ? "No matching personal data in this folder." : "No personal data records found.") : folderId ? "This folder has no matching data. Use Bulk Data Import to upload records." : "No data found. Add a data profile to get started."}</p> :
       <ul aria-label="Data records" className="space-y-3">
         {visibleRecords.map(record => (
           <DataRecordCard
             key={record.id}
             record={record}
+            groupName="data-records"
             selectedContactIndex={contactChoices[record.id]}
             onContactChange={index => setContactChoices(current => ({ ...current, [record.id]: index }))}
             onStatusSaved={status => setRecords(current => current.map(row => row.id === record.id ? { ...row, payload: { ...row.payload, status } } : row))}
             onRemarkSaved={remark => setRecords(current => current.map(row => row.id === record.id ? { ...row, payload: { ...row.payload, remark } } : row))}
             onChanged={() => { setFolderRefresh(value => value + 1); void load(); }}
             onMoveToCampaign={() => setCampaignRecords([record.id])}
+            onClient360Saved={() => setRecords(current => current.map(row => row.company.id === record.company.id
+              ? { ...row, company: { ...row.company, client360Visible: true } }
+              : row))}
           />
         ))}
       </ul>}

@@ -52,7 +52,7 @@ export function ChatThread({ channel, userId, onSent }: { channel: string; userI
     } finally { fetching.current = false; if (!signal.aborted) setLoading(false); }
   }, [channel]);
 
-  useLiveRefresh(["chat", "follow-ups", "team"], signal => load(signal));
+  useLiveRefresh(["chat", "follow-ups", "team"], signal => load(signal), true, true);
 
   useEffect(() => {
     const controller = new AbortController();

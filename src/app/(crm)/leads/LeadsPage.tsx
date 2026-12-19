@@ -5,6 +5,7 @@ import { RecordLocations } from "@/components/RecordLocations";
 import { hasCoordinates, locationSchema, type LocationCompany } from "@/lib/location";
 import { RecordDataStatus } from "@/components/RecordDataStatus";
 import { PageHelp } from "@/components/PageHelp";
+import { PlanLimitBanner, usePlanLimit } from "@/components/PlanLimitBanner";
 import { ServicePicker } from "@/components/ServicePicker";
 import { DashboardCalendar } from "@/components/DashboardCalendar";
 import { PipelineRemoveButton } from "@/components/PipelineRemoveButton";
@@ -326,6 +327,8 @@ export default function LeadsPage() {
     finally { stagePending.current = false; setMovingId(null); }
   };
 
+  const limit = usePlanLimit("Lead");
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -338,6 +341,8 @@ export default function LeadsPage() {
         {canWrite && <Link href="/data" className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"><Plus className="h-4 w-4" />Add Data</Link>}
 
       </div>
+
+      <PlanLimitBanner {...limit} resource="Lead" />
 
       <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-3">
         <div className="relative">

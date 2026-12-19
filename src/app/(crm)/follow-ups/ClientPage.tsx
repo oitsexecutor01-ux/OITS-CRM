@@ -4,6 +4,7 @@ import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { RecordDataStatus } from "@/components/RecordDataStatus";
 import { SearchableCompanySelect } from "@/components/SearchableCompanySelect";
 import { PageHelp } from "@/components/PageHelp";
+import { PlanLimitBanner, usePlanLimit } from "@/components/PlanLimitBanner";
 import { FollowUpDetailsFields, followUpDetailsDraft } from "@/components/FollowUpDetailsFields";
 import { FollowUpEditButton } from "@/components/FollowUpEditButton";
 import { followUpTypeLabel, followUpPurposeLabel } from "@/lib/follow-up-details";
@@ -90,6 +91,7 @@ function FollowUpsPageContent() {
   const initialView = (searchParams.get("view") || "TODAY").toUpperCase();
   const { user } = useAuth();
   const canWrite = user ? hasUserPermission(user, "followups:write") : false;
+  const limit = usePlanLimit("FollowUp");
 
   const [view, setView] = useState(initialView);
   const [assignedToId, setAssignedToId] = useState("");
@@ -279,14 +281,18 @@ function FollowUpsPageContent() {
         {canWrite && (
           <button
             type="button"
+            disabled={limit.atLimit}
+            title={limit.limitTitle}
             onClick={openCreate}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 transition"
+            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 transition"
           >
             <Plus className="h-4 w-4" />
             Schedule Follow-up
           </button>
         )}
       </div>
+
+      <PlanLimitBanner {...limit} resource="FollowUp" />
 
       {/* Views + Staff Filter */}
       <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">

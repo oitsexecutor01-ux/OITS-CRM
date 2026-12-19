@@ -8,6 +8,7 @@ import { hasUserPermission } from "@/lib/rbac";
 import { PageHelp } from "@/components/PageHelp";
 import { CampaignActions } from "@/components/CampaignActions";
 import { BulkDataImportLink } from "@/components/BulkDataImportLink";
+import { PlanLimitBanner, usePlanLimit } from "@/components/PlanLimitBanner";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CalendarDays, Megaphone, Users } from "lucide-react";
@@ -25,7 +26,8 @@ export default function CampaignsClient() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
-  useLiveRefresh(["campaigns", "data", "imports", "team"], () => setRetry(value => value + 1));
+  const limit = usePlanLimit("Campaign");
+  useLiveRefresh(["campaigns", "data", "imports", "team"], () => { setRetry(value => value + 1); void limit.refreshUsage(); });
   useEffect(() => {
     const controller = new AbortController();
     fetch("/api/campaigns", { signal: controller.signal, cache: "no-store" }).then(async res => {
@@ -39,7 +41,8 @@ export default function CampaignsClient() {
   const filtered = campaigns.filter(campaign => [campaign.name, campaign.notes, campaign.channel, campaign.status, campaign.owner.name, campaign.date.slice(0, 10)].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
   return <div className="space-y-6">
     {creating && <CampaignForm onClose={() => setCreating(false)} />}
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold text-slate-900">Campaigns<PageHelp page="campaigns" /></h1><p className="text-sm text-slate-500">Plan outreach using the Data records saved to each campaign.</p></div>{user && hasUserPermission(user, "leads:write") && <button type="button" onClick={() => setCreating(true)} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">Create campaign</button>}</div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold text-slate-900">Campaigns<PageHelp page="campaigns" /></h1><p className="text-sm text-slate-500">Plan outreach using the Data records saved to each campaign.</p></div>{user && hasUserPermission(user, "leads:write") && <button type="button" disabled={limit.atLimit} title={limit.limitTitle} onClick={() => setCreating(true)} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">Create campaign</button>}</div>
+    <PlanLimitBanner {...limit} resource="Campaign" />
     <input type="search" aria-label="Search campaigns" placeholder="Search campaign, date, channel, status or owner…" value={search} onChange={event => setSearch(event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm" />
     {error ? <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{error} <button type="button" onClick={() => { setLoading(true); setRetry(value => value + 1); }} className="font-semibold underline">Retry</button></p> : loading ? <p className="text-sm text-slate-500">Loading campaigns…</p> : <>
       <p className="text-sm text-slate-500">{filtered.length} campaigns</p>

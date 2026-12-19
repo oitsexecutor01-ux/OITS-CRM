@@ -23,10 +23,12 @@ export async function GET(request: Request) {
     const params = new URL(request.url).searchParams;
     const search = params.get("search")?.trim();
     const folderId = params.get("folderId")?.trim();
+    const ownOnly = params.get("own") === "true";
+    const ownerFilter = ownOnly ? user.id : scope.ownerIds;
     if (folderId && !await dataFolders().findFirst({ where: { id: folderId, ownerId: scope.ownerIds } })) throw new ApiError("Folder not found.", 404);
     if (params.get("view") === "reminder-picker") {
       const records = await prisma.dataRecord.findMany({
-        where: { ownerId: scope.ownerIds, company: scope.sheetCompany, ...(folderId ? { folderId } : {}) },
+        where: { ownerId: ownerFilter, company: scope.sheetCompany, ...(folderId ? { folderId } : {}) },
         select: reminderDataSelect,
         orderBy: [{ company: { name: "asc" } }, { createdAt: "desc" }, { id: "asc" }],
       });
@@ -36,7 +38,7 @@ export async function GET(request: Request) {
     }
     const records = await prisma.dataRecord.findMany({
       where: {
-        ownerId: scope.ownerIds,
+        ownerId: ownerFilter,
         ...(folderId ? { folderId } : {}),
         company: scope.sheetCompany,
         ...(search ? { OR: [
@@ -79,7 +81,7 @@ async function POSTHandler(request: Request) {
         company = await tx.company.findFirst({ where: { normalizedName, AND: [scope.company] } });
         if (!company) company = await tx.company.create({ data: {
           name: parsed.companyName.trim(), normalizedName,
-          industry: parsed.industry, city: parsed.city, assignedStaffId: user.id, source: "Data",
+          industry: parsed.industry, city: parsed.city, assignedStaffId: user.id, source: "Data", client360Visible: false,
         } });
       }
       // Both existing-company lookups already enforce scope.company, including

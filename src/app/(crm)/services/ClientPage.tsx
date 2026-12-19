@@ -2,7 +2,7 @@
 
 import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { PageHelp } from "@/components/PageHelp";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus, Save, Layers } from "lucide-react";
 import { useAuth } from "@/components/AppShell";
 import { canManageServiceCatalog, catalogCategoriesSchema, type ServiceCategory } from "@/lib/service-catalog";
@@ -19,29 +19,32 @@ export default function ServicesPage() {
   const [notice, setNotice] = useState("");
   const [dirty, setDirty] = useState(false);
   const [search, setSearch] = useState("");
-  const load = useCallback(async () => {
-    setLoading(true); setError("");
+  const editRevision = useRef(0);
+  const load = useCallback(async (background = false) => {
+    const revision = editRevision.current;
+    if (!background) { setLoading(true); setError(""); }
     try {
       const res = await fetch("/api/service-catalog", { cache: "no-store" }); const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to load catalogue");
+      if (background && revision !== editRevision.current) return;
       setCategories(json.categories); setVersion(json.version); setDirty(false);
-    } catch (err) { setError(err instanceof Error ? err.message : "Unable to load catalogue"); }
-    finally { setLoading(false); }
+    } catch (err) { if (!background) setError(err instanceof Error ? err.message : "Unable to load catalogue"); }
+    finally { if (!background) setLoading(false); }
   }, []);
-  useLiveRefresh(["services"], () => load());
+  useLiveRefresh(["services"], () => load(true), allowed && !dirty && !saving && !loading);
 
-  useEffect(() => { if (allowed) void Promise.resolve().then(load); }, [allowed, load]);
+  useEffect(() => { if (allowed) void Promise.resolve().then(() => load()); }, [allowed, load]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
-  const edit = (fn: (current: ServiceCategory[]) => ServiceCategory[]) => { setCategories(fn); setDirty(true); setNotice(""); };
+  const edit = (fn: (current: ServiceCategory[]) => ServiceCategory[]) => { editRevision.current++; setCategories(fn); setDirty(true); setNotice(""); };
   const save = async (event: React.FormEvent) => {
     event.preventDefault(); if (saving) return;
     const parsed = catalogCategoriesSchema.safeParse(categories);
     if (!parsed.success) { setError(parsed.error.issues[0].message); return; }
-    setSaving(true); setError(""); setNotice("");
+    editRevision.current++; setSaving(true); setError(""); setNotice("");
     try {
       const res = await fetch("/api/service-catalog", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version, categories: parsed.data }) });
       const json = await res.json().catch(() => ({})); if (!res.ok) throw new Error(json.error || "Unable to save catalogue");

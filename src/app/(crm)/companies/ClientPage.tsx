@@ -79,7 +79,7 @@ export default function CompaniesPage() {
   const loadCompanies = useCallback(async () => {
     const sequence = ++searchSequence.current;
     try {
-      const params = new URLSearchParams({ directory: "true" });
+      const params = new URLSearchParams({ directory: "true", view: "client-360" });
       if (search.trim()) params.set("search", search.trim());
       if (sourceFilter) params.set("source", sourceFilter);
       if (staffFilter) params.set("assignedStaffId", staffFilter);

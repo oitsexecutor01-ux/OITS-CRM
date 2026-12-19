@@ -75,7 +75,7 @@ test("typed titles grant no extra authority and delegated managers cannot grant 
   let actor = { id: "owner", name: "Owner", email: "owner@example.invalid", role: "FOUNDER_ADMIN" as "FOUNDER_ADMIN" | "SALES_STAFF", orgRole: "FOUNDER" as "FOUNDER" | "EXECUTIVE", roleTitle: "Owner", organizationId: "b", isActive: true, isOwner: true, manageTeam: true, permissions: [] as string[] };
   let created: Record<string, unknown> | null = null;
   const originals = { find: prisma.user.findUnique, first: prisma.user.findFirst, many: prisma.user.findMany, create: prisma.user.create, update: prisma.user.update };
-  Reflect.set(prisma.user, "findUnique", async ({ where }: { where: { id: string } }) => where.id === "new-staff" ? created : actor);
+  Reflect.set(prisma.user, "findUnique", async ({ where }: { where: { id: string } }) => where.id === "new-staff" ? created : { ...actor, organization: { subscriptionPlan: "team" } });
   Reflect.set(prisma.user, "findFirst", async ({ where }: { where: { id: string } }) => where.id === "outside" ? null : actor);
   Reflect.set(prisma.user, "findMany", async () => created ? [actor, created] : [actor]);
   Reflect.set(prisma.user, "create", async ({ data }: { data: Record<string, unknown> }) => { created = { id: "new-staff", ...data }; return created; });

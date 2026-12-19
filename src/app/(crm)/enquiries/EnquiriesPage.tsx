@@ -5,6 +5,7 @@ import { RecordLocations } from "@/components/RecordLocations";
 import type { LocationCompany } from "@/lib/location";
 import { RecordDataStatus } from "@/components/RecordDataStatus";
 import { PageHelp } from "@/components/PageHelp";
+import { PlanLimitBanner, usePlanLimit } from "@/components/PlanLimitBanner";
 import { ServicePicker } from "@/components/ServicePicker";
 import { DashboardCalendar } from "@/components/DashboardCalendar";
 import { PipelineRemoveButton } from "@/components/PipelineRemoveButton";
@@ -74,6 +75,7 @@ function EnquiriesPageContent() {
   const initialStage = searchParams.get("stage") || "";
   const { user } = useAuth();
   const router = useRouter();
+  const limit = usePlanLimit("Enquiry");
   const [actionError, setActionError] = useState("");
   const clientConversionPending = useRef(false);
   const [convertingId, setConvertingId] = useState<string | null>(null);
@@ -298,8 +300,9 @@ function EnquiriesPageContent() {
             <button
               type="button"
               onClick={openCreate}
-              disabled={companies.length === 0}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 transition"
+              disabled={companies.length === 0 || limit.atLimit}
+              title={limit.limitTitle}
+              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 transition"
             >
               <Plus className="h-4 w-4" />
               New Enquiry
@@ -307,6 +310,8 @@ function EnquiriesPageContent() {
           )}
         </div>
       </div>
+
+      <PlanLimitBanner {...limit} resource="Enquiry" />
 
       {/* Filters */}
       <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-3">

@@ -11,6 +11,7 @@ export async function GET() {
     const workspace = await prisma.organization.findUniqueOrThrow({ where: { id: user.organizationId } });
     return NextResponse.json({ workspace: { id: workspace.id, name: workspace.name, phone: workspace.phone,
       address: workspace.address, logo: workspace.logo, customRoles: workspace.customRoles,
+      subscriptionPlan: workspace.subscriptionPlan,
       storage: storageSummary(workspace.storageUsedBytes, workspace.storageLimitBytes) }, canManage: user.isOwner }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) { return handleApiError(error); }
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { checkoutReviewSchema } from "./attendance-review";
 import { isLeadership, type OrgAccount } from "./organization";
 
 export function attendanceDate(now = new Date()): string {
@@ -17,6 +18,7 @@ export const attendanceActionSchema = z.object({
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
   accuracy: z.number().min(0).max(100000),
-}).strict();
+  review: checkoutReviewSchema.optional(),
+}).strict().refine(input => input.action === "CHECK_OUT" || !input.review, "Work review is only available at checkout.");
 
 export const attendanceMonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Choose a valid month (YYYY-MM).");

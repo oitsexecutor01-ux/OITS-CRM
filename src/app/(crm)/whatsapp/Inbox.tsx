@@ -77,7 +77,7 @@ export default function Inbox() {
     void Promise.resolve().then(() => loadDetail(controller.signal));
     return () => controller.abort();
   }, [loadDetail]);
-  useLiveRefresh(["whatsapp"], signal => Promise.all([loadList(signal), loadDetail(signal)]));
+  useLiveRefresh(["whatsapp"], signal => Promise.all([loadList(signal), loadDetail(signal)]), true, true);
 
   const current = detail?.conversation.id === id ? detail : null;
   const readThrough = current?.readThroughId;

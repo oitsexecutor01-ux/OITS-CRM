@@ -6,6 +6,8 @@ import { requireAuth } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { attendanceActionSchema, attendanceDate, attendanceMonthSchema, canReadTeamAttendance } from "@/lib/attendance";
 import { crmReadScopes } from "@/lib/org-access";
+import { saveCheckoutReview } from "@/lib/attendance-review-server";
+import { notifyRealtimeOwners } from "@/lib/realtime/publish";
 
 const person = { id: true, name: true, role: true } as const;
 
@@ -43,6 +45,7 @@ async function POSTHandler(request: Request) {
     const { user, errorResponse } = await requireAuth();
     if (errorResponse) return errorResponse;
     const input = attendanceActionSchema.parse(await request.json());
+    let taskCreators: string[] = [];
     const record = await prisma.$transaction(async (tx) => {
       // Serialize all attendance writes for this user, including requests across midnight.
       await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.id} FOR UPDATE`;
@@ -61,11 +64,23 @@ async function POSTHandler(request: Request) {
       }
       if (!open) throw new ApiError("Check in today before checking out.", 409);
       if (now < open.checkInAt) throw new ApiError("Server time is earlier than your check-in. Please try again.", 409);
+      if (input.review) {
+        if (input.review.workDate !== workDate) throw new ApiError("The attendance date changed. Refresh and try again.", 409);
+        taskCreators = await saveCheckoutReview(tx, user, input.review, now);
+      }
       return tx.attendance.update({ where: { id: open.id }, data: {
         checkOutAt: now, checkOutLatitude: input.latitude,
         checkOutLongitude: input.longitude, checkOutAccuracy: input.accuracy,
       } });
-    });
+    }, { timeout: 30000, maxWait: 10000 });
+    if (input.review) {
+      const kinds = new Set(input.review.items.map(item => item.kind));
+      await Promise.allSettled([
+        ...(kinds.has("task") ? [notifyRealtimeOwners("tasks", [user.id, ...taskCreators])] : []),
+        ...(kinds.has("log") ? [notifyRealtimeOwners("daily-logs", [user.id])] : []),
+        ...(kinds.has("reminder") ? [notifyRealtimeOwners("reminders", [user.id])] : []),
+      ]);
+    }
     return NextResponse.json({ record }, { status: input.action === "CHECK_IN" ? 201 : 200 });
   } catch (error) { return handleApiError(error); }
 }

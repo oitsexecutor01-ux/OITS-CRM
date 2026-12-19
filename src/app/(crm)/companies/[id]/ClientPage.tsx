@@ -102,7 +102,7 @@ export default function CompanyDetailPage() {
   const [cSubmitting, setCSubmitting] = useState(false);
   const [cError, setCError] = useState<string | null>(null);
 
-  const loadCompany = useCallback(async () => {
+  const loadCompany = useCallback(async (background = false) => {
     try {
       const res = await fetch(`/api/companies/${params.id}`, { cache: "no-store" });
       const json = await res.json().catch(() => ({}));
@@ -110,12 +110,12 @@ export default function CompanyDetailPage() {
       setCompany(json.company);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load company.");
+      if (!background) setError(err instanceof Error ? err.message : "Failed to load company.");
     } finally {
       setLoading(false);
     }
   }, [params.id]);
-  useLiveRefresh(["companies", "contacts", "activities", "follow-ups", "team"], () => loadCompany());
+  useLiveRefresh(["companies", "contacts", "activities", "follow-ups", "team"], () => loadCompany(true), !loading);
 
 
   useEffect(() => {

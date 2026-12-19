@@ -19,7 +19,14 @@ const cachedExtensions = globalForPrisma.prisma
   : undefined;
 const cachedClientIsExtended = cachedExtensions?.isEmpty?.() === false;
 if (globalForPrisma.prisma && (cachedClientIsExtended || globalForPrisma.prismaSchemaKey !== schemaKey ||
-    (Prisma.dmmf.datamodel.models.some(model => model.name === "DataFolder") && !globalForPrisma.prisma.dataFolder) || !globalForPrisma.prisma.organization)) {
+    (Prisma.dmmf.datamodel.models.some(model => model.name === "DataFolder") && !globalForPrisma.prisma.dataFolder) ||
+    (Prisma.dmmf.datamodel.models.some(model => model.name === "WhatsAppConnection") && !globalForPrisma.prisma.whatsAppConnection) ||
+    (Prisma.dmmf.datamodel.models.some(model => model.name === "FeatureLaunch") && !globalForPrisma.prisma.featureLaunch) ||
+    (Prisma.dmmf.datamodel.models.some(model => model.name === "FinanceTransaction") && !globalForPrisma.prisma.financeTransaction) ||
+    (Prisma.dmmf.datamodel.models.some(model => model.name === "StaffFinanceWallet") && !globalForPrisma.prisma.staffFinanceWallet) ||
+    (Prisma.dmmf.datamodel.models.some(model => model.name === "SubscriptionPayment") && !globalForPrisma.prisma.subscriptionPayment) ||
+    (Prisma.dmmf.datamodel.models.some(model => model.name === "SubscriptionAuditLog") && !globalForPrisma.prisma.subscriptionAuditLog) ||
+    !globalForPrisma.prisma.organization)) {
   // Existing background workers may still hold the previous instance. Do not
   // disconnect it while their requests are in flight.
   globalForPrisma.prisma = undefined;

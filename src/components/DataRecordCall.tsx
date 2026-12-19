@@ -34,8 +34,8 @@ export function DataRecordCall({ id, phone, name, disabled, onSaved }: {
   return <div className="min-w-0">
     <button type="button" aria-label={`Call ${name}`} disabled={disabled || saving} onClick={() => void call()}
       title={disabled ? "No valid number or permission to record this call" : `Call +${phone}`}
-      className="inline-flex h-8 w-full items-center justify-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-1.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-100 disabled:opacity-50">
-      <Phone className="h-3.5 w-3.5" />{saving ? "Saving…" : "Call"}
+      className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2 text-xs font-semibold text-sky-700 transition-colors hover:bg-sky-100 disabled:opacity-50">
+      <Phone className="h-3.5 w-3.5 shrink-0" />{saving ? "Saving…" : "Call"}
     </button>
     {error && <p role="alert" className="mt-1 whitespace-normal text-xs text-rose-600">{error}</p>}
   </div>;

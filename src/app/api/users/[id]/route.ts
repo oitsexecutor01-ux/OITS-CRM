@@ -1,6 +1,6 @@
 import { withRealtime } from "@/lib/realtime/publish";
 import { NextResponse } from "next/server";
-import { assignableStaffPermissions, PERMISSION_KEYS, permissionsForRole } from "@/lib/rbac";
+import { assignableStaffPermissions, hasUserPermission, PERMISSION_KEYS, permissionsForRole } from "@/lib/rbac";
 import { accessibleOwnerIds } from "@/lib/org-access";
 import { reportingBranchIds } from "@/lib/organization";
 import bcrypt from "bcryptjs";
@@ -8,7 +8,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { updateUserSchema } from "@/lib/validators";
-import { ApiError, handleApiError } from "@/lib/api-helpers";
+import { ApiError, handleApiError, TeamPlanRequired } from "@/lib/api-helpers";
 import { orgNodeSelect, teamUserSelect } from "@/lib/org-access";
 import { DEPARTMENT_DIVISIONS, creatableRoles, isLowerRole } from "@/lib/organization";
 
@@ -20,11 +20,18 @@ async function PATCHHandler(request: Request, context: Context) {
   try {
     const { id } = await context.params;
     const input = updateUserSchema.parse(await request.json());
-    if (user.roleTitle && !user.isOwner && !user.manageTeam) throw new ApiError("Team management permission required.", 403);
+    if (user.roleTitle && !user.isOwner && !user.manageTeam && !hasUserPermission(user, "users:manage")) throw new ApiError("Team management permission required.", 403);
     const target = await prisma.user.findUnique({ where: { id, archivedAt: null }, select: teamUserSelect });
     if (!target) throw new ApiError("Account not found.", 404);
+    if (user.organization?.subscriptionPlan !== "team" && (
+      (input.permissions && (input.permissions.length !== target.permissions.length || input.permissions.some(p => !target.permissions.includes(p)))) ||
+      (input.manageTeam !== undefined && input.manageTeam !== target.manageTeam) ||
+      (input.reportsToId !== undefined && input.reportsToId !== target.reportsToId) ||
+      (input.departmentName !== undefined && (input.departmentName || null) !== target.departmentName) ||
+      (input.department && input.department !== target.department) || (input.division && input.division !== target.division)
+    )) throw new TeamPlanRequired();
     if (input.roleTitle || input.departmentName !== undefined || input.permissions || input.manageTeam !== undefined || target.roleTitle) {
-      if ((!user.isOwner && !user.manageTeam && (user.roleTitle || !creatableRoles(user).length)) || !(await accessibleOwnerIds(user)).includes(id)) throw new ApiError("You cannot manage this account.", 403);
+      if ((!user.isOwner && !user.manageTeam && !hasUserPermission(user, "users:manage") && (user.roleTitle || !creatableRoles(user).length)) || !(await accessibleOwnerIds(user)).includes(id)) throw new ApiError("You cannot manage this account.", 403);
       if (target.isOwner && target.id !== user.id) throw new ApiError("The company owner manages their own account.", 403);
       if (target.isOwner && (input.isActive === false || input.reportsToId || input.permissions || input.manageTeam === false)) throw new ApiError("Company owner access must be kept.");
       if (input.orgRole || input.role) throw new ApiError("Use the role name field for this account.");
@@ -47,7 +54,7 @@ async function PATCHHandler(request: Request, context: Context) {
       }
       const updated = await prisma.user.update({ where: { id }, data: {
         name: input.name, email: input.email?.toLowerCase(), roleTitle: input.roleTitle, departmentName: input.departmentName,
-        reportsToId: input.reportsToId, permissions, manageTeam: input.manageTeam, isActive: input.isActive,
+        reportsToId: input.reportsToId, permissions, hiddenSidebarItems: input.hiddenSidebarItems !== undefined ? [...new Set(input.hiddenSidebarItems)] : undefined, manageTeam: input.manageTeam, isActive: input.isActive,
         passwordHash: input.password ? await bcrypt.hash(input.password, 12) : undefined,
       }, select: teamUserSelect });
       return NextResponse.json({ user: updated });

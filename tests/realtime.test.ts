@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import { SignJWT } from "jose";
+import { dueRefresh } from "../src/lib/realtime/refresh-policy";
 import { realtimeAudience, chatAudience, responseOwners } from "../src/lib/realtime/audience";
 import { signRealtimeToken, verifyRealtimeToken, realtimeKey } from "../src/lib/realtime/token";
 import { withRealtime } from "../src/lib/realtime/publish";
@@ -123,4 +124,14 @@ test("committed changes publish scoped invalidations; forbidden writes and relay
   outgoing.mock.mockImplementation(async () => { throw new Error("relay offline"); });
   t.mock.method(console, "warn", () => {});
   assert.equal((await call(handler)).status, 201, "Saved work remains successful if the relay fails");
+});
+
+
+test("general CRM data sync is less frequent than priority chat and notification updates", () => {
+  assert.equal(dueRefresh(15_000, 0, 0, false), "priority");
+  assert.equal(dueRefresh(30_000, 0, 15_000, false), "priority");
+  assert.equal(dueRefresh(60_000, 0, 45_000, false), "all");
+  assert.equal(dueRefresh(15_000, 0, 0, true), null);
+  assert.equal(dueRefresh(60_000, 0, 0, true), "priority");
+  assert.equal(dueRefresh(300_000, 0, 240_000, true), "all");
 });

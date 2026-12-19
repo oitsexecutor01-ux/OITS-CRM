@@ -22,7 +22,11 @@ export async function GET(request: Request) {
     const clientOnly = searchParams.get("clientOnly");
 
     const scope = await crmReadScopes(user);
-    const where: Prisma.CompanyWhereInput = { AND: [scope.company] };
+    const filters: Prisma.CompanyWhereInput[] = [scope.company];
+    if (searchParams.get("view") === "client-360") {
+      filters.push({ OR: [{ client360Visible: true }, { client: { is: scope.client } }] });
+    }
+    const where: Prisma.CompanyWhereInput = { AND: filters };
 
     // Keep linked companies available to contacts, follow-ups and other module pickers.
     if (searchParams.get("directory") === "true") where.directoryRemovedAt = null;
@@ -41,7 +45,7 @@ export async function GET(request: Request) {
     if (source) where.source = { equals: source, mode: "insensitive" };
     if (assignedStaffId) where.assignedStaffId = assignedStaffId;
     if (clientOnly === "true") where.client = { is: scope.client };
-    if (clientOnly === "false") where.AND = [scope.company, { NOT: { client: { is: scope.client } } }];
+    if (clientOnly === "false") filters.push({ NOT: { client: { is: scope.client } } });
 
     const companies = await prisma.company.findMany({
       where,

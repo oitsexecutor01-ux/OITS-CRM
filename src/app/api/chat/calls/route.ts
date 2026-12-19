@@ -1,3 +1,5 @@
+import { callMinutesExhausted } from "@/lib/call-allowance";
+import { quotaNotice } from "@/lib/subscription-limits";
 import { after } from "next/server";
 import { notifyCallDevices } from "@/lib/chat-call-push";
 import { callingConfig, callToken, endMediaRoom } from "@/lib/livekit-server";
@@ -43,10 +45,27 @@ async function POSTHandler(request: Request) {
       if (input.action !== "start" && !initial) throw new ApiError("Call not found.", 404);
       const channel = input.action === "start" ? input.channel : initial!.channel;
       await requireChatAccess(user, channel);
+      const plan = user.organization.subscriptionPlan;
+      const mode = input.action === "start" ? input.mode : initial!.mode;
+      const checkAllowance = input.action === "start" || input.action === "join" || input.action === "heartbeat";
+      if (checkAllowance && plan !== "team" && !channel.startsWith("personal:")) {
+        return NextResponse.json({ error: "Group calls require the Team plan.", nextPlan: "Team", code: "SUBSCRIPTION_LIMIT" }, { status: 402 });
+      }
       const now = Date.now();
       const call = await prisma.$transaction(async tx => {
         // Serialize simultaneous starts/joins so one channel has one live call.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`chat-call:${channel}`}))`;
+        if (checkAllowance && (plan === "starter" || plan === "plus") &&
+            await callMinutesExhausted(tx, user.organizationId, plan, mode, now)) {
+          if (existing && input.action === "heartbeat") {
+            const latest = await tx.chatMessage.findUnique({ where: { id: existing.id } });
+            const active = latest && parseCall(latest);
+            if (active && !active.endedAt && active.participants[user.id]) {
+              await tx.chatMessage.update({ where: { id: active.id }, data: { body: JSON.stringify({ ...active, endedAt: now, reason: "plan-limit" }) } });
+            }
+          }
+          return null;
+        }
         let call: ChatCall;
         if (input.action === "start") {
           const recent = await tx.chatMessage.findMany({ where: { channel, id: { startsWith: CALL_PREFIX }, createdAt: { gt: new Date(now - 24 * 3600000) } }, orderBy: { createdAt: "desc" }, take: 30 });
@@ -79,6 +98,10 @@ async function POSTHandler(request: Request) {
         }
         return call;
       });
+      if (!call) {
+        if (initial && input.action === "heartbeat" && initial.participants[user.id]) await endMediaRoom(initial.id);
+        return NextResponse.json(quotaNotice(plan === "plus" ? "plus" : "starter", mode), { status: 402 });
+      }
       if (input.action === "start") after(() => notifyCallDevices(call).catch(error => console.warn("[Calls] Push unavailable:", error.message)));
       if (call.endedAt) await endMediaRoom(call.id).catch(error => console.warn("[Calls] Media room cleanup deferred:", error.message));
       const token = input.action === "start" || input.action === "join" ? await callToken(call.id, user) : undefined;

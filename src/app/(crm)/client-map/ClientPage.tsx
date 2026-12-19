@@ -48,21 +48,18 @@ export default function ClientMapPage() {
       const response = await fetch("/api/client-map", { cache: "no-store", signal });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Unable to load client locations.");
-      setLocations(data.locations);
+      if (!signal?.aborted) setLocations(current => background && JSON.stringify(current) === JSON.stringify(data.locations) ? current : data.locations);
     } catch (error) {
-      if (!signal?.aborted) setError(error instanceof Error ? error.message : "Unable to load locations.");
+      if (!background && !signal?.aborted) setError(error instanceof Error ? error.message : "Unable to load locations.");
     } finally { if (!signal?.aborted) setLoading(false); }
   }, []);
-  useLiveRefresh(["data", "leads", "enquiries", "clients", "companies", "team"], signal => load(signal, true));
+  useLiveRefresh(["data", "leads", "enquiries", "clients", "companies", "team"], signal => load(signal, true), canReadMap && !loading && !editing && !saving);
 
   useEffect(() => {
     if (!canReadMap) return;
     const controller = new AbortController();
     void Promise.resolve().then(() => load(controller.signal));
-    const refresh = () => { void load(controller.signal, true); };
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") refresh(); }, 30000);
-    window.addEventListener("focus", refresh);
-    return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener("focus", refresh); };
+    return () => controller.abort();
   }, [canReadMap, load]);
 
   const filtered = filterMapLocations(locations, filters);

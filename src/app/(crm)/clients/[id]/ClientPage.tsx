@@ -128,7 +128,7 @@ export default function ClientDetailPage() {
   const [submitting, setSubmitting] = useState(false);
   const [handoffError, setHandoffError] = useState("");
 
-  const loadClient = useCallback(async () => {
+  const loadClient = useCallback(async (background = false) => {
     try {
       const res = await fetch(`/api/clients/${params.id}`, { cache: "no-store" });
       const json = await res.json().catch(() => ({}));
@@ -136,12 +136,12 @@ export default function ClientDetailPage() {
       setClient(json.client);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load client.");
+      if (!background) setError(err instanceof Error ? err.message : "Failed to load client.");
     } finally {
       setLoading(false);
     }
   }, [params.id]);
-  useLiveRefresh(["clients", "companies", "activities", "follow-ups", "receipts", "team"], () => loadClient());
+  useLiveRefresh(["clients", "companies", "activities", "follow-ups", "receipts", "team"], () => loadClient(true), !loading);
 
 
   useEffect(() => {

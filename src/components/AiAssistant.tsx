@@ -138,7 +138,7 @@ export function AiAssistant() {
         </section>
       )}
       {!open && <>
-        {hint && <div className="absolute bottom-[76px] right-0 w-60 rounded-2xl rounded-br-sm border border-border bg-card p-3 pr-7 text-sm text-card-foreground shadow-lg">
+        {hint && <div className="hidden sm:block absolute bottom-[76px] right-0 w-60 rounded-2xl rounded-br-sm border border-border bg-card p-3 pr-7 text-sm text-card-foreground shadow-lg">
           <button type="button" onClick={() => setHint(false)} aria-label="Dismiss AI greeting" className="absolute right-2 top-2 rounded p-1 text-muted-foreground hover:bg-muted"><X size={12} /></button>
           <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-primary"><Sparkles size={13} /> Your work update</p>
           <button type="button" onClick={() => { setOpen(true); setHint(false); }} className="text-left text-xs leading-relaxed">{workError || summary}<span className="mt-1 block text-[10px] text-muted-foreground">Your accessible team · Tap to review</span></button>

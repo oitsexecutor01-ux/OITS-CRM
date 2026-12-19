@@ -47,6 +47,9 @@ export function Modal({
       }}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         className={`w-full ${WIDTH_CLASS[maxWidth]} max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 bg-white shadow-xl`}
       >
         <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-4">

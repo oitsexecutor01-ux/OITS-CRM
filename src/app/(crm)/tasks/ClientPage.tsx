@@ -9,6 +9,7 @@ import { WorkDateCalendar } from "@/components/WorkDateCalendar";
 import { useLiveRefresh } from "@/components/RealtimeProvider";
 
 import { PageHelp } from "@/components/PageHelp";
+import { PlanLimitBanner, usePlanLimit } from "@/components/PlanLimitBanner";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ClipboardList, Search } from "lucide-react";
 import { DartAssignButton } from "@/components/DartAssignButton";
@@ -114,10 +115,12 @@ export default function TasksPage() {
   };
   const field = (key: keyof typeof form, value: string) => setForm((previous) => ({ ...previous, [key]: value }));
   const canAssign = !!user && creatableRoles(user).length > 0;
+  const limit = usePlanLimit("StaffTask");
   return <div className="space-y-6">
     <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><ClipboardList className="h-6 w-6 text-indigo-600" />Staff Tasks<PageHelp page="tasks" /></h1><p className="mt-1 text-sm text-slate-500">View your work and track progress in your reporting team.</p></div>
-      {canAssign && <DartAssignButton type="button" disabled={loading || !!error || saving} onClick={() => { setForm(emptyForm); setFormError(""); setAssignedTaskId(null); setOpen(true); }} />}
+      {canAssign && <DartAssignButton type="button" disabled={loading || !!error || saving || limit.atLimit} onClick={() => { setForm(emptyForm); setFormError(""); setAssignedTaskId(null); setOpen(true); }} />}
     </div>
+    <PlanLimitBanner {...limit} resource="StaffTask" />
     <CollapsibleFilters date={date} activeCount={[member, status, search, view].filter(Boolean).length}><div className="flex flex-wrap items-end gap-3">
       <div className="flex items-end gap-2"><label className="grid gap-1 text-xs font-semibold text-slate-600">Task date<input type="date" required value={date} onChange={e => { if (e.target.value) { setDate(e.target.value); setPage(1); setSelected(null); } }} className={control} /></label><button type="button" className={button} onClick={() => { setDate(attendanceDate()); setPage(1); setSelected(null); }}>Today</button></div>
       <label className="grid min-w-40 gap-1 text-xs font-semibold text-slate-600">View<select value={view} onChange={e => { setView(e.target.value); setPage(1); }} className={control}><option value="">All visible tasks</option><option value="mine">My Tasks</option><option value="assigned">Assigned by Me</option></select></label>

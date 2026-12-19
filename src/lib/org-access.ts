@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { isLeadership, reportingIds, type OrgAccount } from "./organization";
 
-export const orgNodeSelect = { id: true, role: true, orgRole: true, reportsToId: true, isActive: true, organizationId: true, roleTitle: true, departmentName: true, isOwner: true, manageTeam: true, permissions: true } as const;
+export const orgNodeSelect = { id: true, role: true, orgRole: true, reportsToId: true, isActive: true, organizationId: true, roleTitle: true, departmentName: true, isOwner: true, manageTeam: true, permissions: true, hiddenSidebarItems: true } as const;
 export const teamUserSelect = {
   ...orgNodeSelect, name: true, email: true, department: true, division: true, createdAt: true,
   reportsTo: { select: { name: true } },

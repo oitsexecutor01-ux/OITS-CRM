@@ -1,0 +1,1 @@
+ALTER TABLE "FinanceCategory" ADD COLUMN IF NOT EXISTS "icon" TEXT NOT NULL DEFAULT 'tag';

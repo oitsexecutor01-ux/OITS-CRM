@@ -46,13 +46,14 @@ test("Call APIs enforce membership, room grants, concurrent starts, owner-only e
     { id: "accounts", name: "Accounts", role: "SALES_STAFF" as const, orgRole: "EXECUTIVE" as const, department: "ACCOUNTS" as const, reportsToId: null, isActive: true },
   ];
   const organizationId = "legacy-sivan-films";
+  let plan = "starter";
   let actor = members[0], signedIn = true;
   const messages = new Map<string, { id: string; channel: string; senderId: null; senderName: string; body: string }>();
   const stub = (target: object, key: string, value: unknown) => {
     const original = Reflect.get(target, key); Reflect.set(target, key, value);
     t.after(() => Reflect.set(target, key, original));
   };
-  stub(prisma.user, "findUnique", async () => ({ ...actor, organizationId }));
+  stub(prisma.user, "findUnique", async () => ({ ...actor, organizationId, organization: { subscriptionPlan: plan } }));
   stub(prisma.user, "findMany", async () => members.map(member => ({ ...member, organizationId })));
   stub(prisma, "$transaction", async (fn: (tx: typeof prisma) => unknown) => {
     assert.equal(currentTenantContext()?.organizationId, organizationId);
@@ -73,6 +74,8 @@ test("Call APIs enforce membership, room grants, concurrent starts, owner-only e
     } }, () => body ? POST(new Request("http://localhost/api/chat/calls", { method: "POST", body: JSON.stringify(body) })) : GET()));
   }
   assert.equal((await call({ action: "start", channel: "department:ACCOUNTS", mode: "audio" })).status, 404);
+  assert.equal((await call({ action: "start", channel: "department:MARKETING", mode: "video" })).status, 402);
+  plan = "team";
   const started = await call({ action: "start", channel: "department:MARKETING", mode: "video" });
   assert.equal(started.status, 200);
   const data = await started.json();

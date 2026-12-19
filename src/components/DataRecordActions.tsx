@@ -30,8 +30,8 @@ export function DataRecordActions({ record, onChanged }: { record: EditableData;
     finally { deleting.current = false; setBusy(false); }
   }
   return <>
-    <button type="button" disabled={busy || editing} onClick={() => { setError(""); setEditing(true); }} aria-label={`Edit Data for ${record.company.name}`} className="inline-flex h-8 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 text-xs font-semibold text-indigo-700 disabled:opacity-50"><Pencil className="h-3.5 w-3.5" />Edit</button>
-    <button type="button" disabled={busy || editing} onClick={() => void remove()} aria-label={`Delete Data for ${record.company.name}`} className="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 text-xs font-semibold text-rose-700 disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" />{busy ? "Deleting…" : "Delete"}</button>
+    <button type="button" disabled={busy || editing} onClick={() => { setError(""); setEditing(true); }} aria-label={`Edit Data for ${record.company.name}`} className="inline-flex h-8 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"><Pencil className="h-3.5 w-3.5" />Edit</button>
+    <button type="button" disabled={busy || editing} onClick={() => void remove()} aria-label={`Delete Data for ${record.company.name}`} className="col-span-full inline-flex h-8 items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50 sm:col-span-1"><Trash2 className="h-3.5 w-3.5" />{busy ? "Deleting…" : "Delete"}</button>
     {error && <p role="alert" className="w-full whitespace-normal text-xs text-rose-700">{error}</p>}
     {editing && <DataEditForm record={record} onClose={() => setEditing(false)} onSaved={onChanged} />}
   </>;

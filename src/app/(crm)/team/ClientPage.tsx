@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { PasswordInput } from "@/components/PasswordInput";
 import { useCallback, useEffect, useState } from "react";
 import type { Department, OrgRole, UserRole } from "@prisma/client";
@@ -9,18 +10,21 @@ import { TeamOrganizationChart } from "@/components/TeamOrganizationChart";
 import { Modal } from "@/components/Modal";
 import { ModulePermissions } from "@/components/ModulePermissions";
 import { ORG_LABELS, DEPARTMENT_LABELS, isLeadership, creatableRoles, reportingBranchIds } from "@/lib/organization";
-import { assignableStaffPermissions, permissionsForRole, ROLE_LABELS } from "@/lib/rbac";
+import { assignableStaffPermissions, hasUserPermission, permissionsForRole, ROLE_LABELS } from "@/lib/rbac";
+import { planLimits } from "@/lib/subscription-limits";
+import { SIDEBAR_VISIBILITY_FEATURES } from "@/lib/sidebar-features";
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
 
-type Member = { id: string; name: string; email: string; role: UserRole; orgRole: OrgRole | null; department: Department | null; division: string | null; reportsToId: string | null; reportsTo: { name: string } | null; isActive: boolean; roleTitle?: string | null; departmentName?: string | null; isOwner?: boolean; manageTeam?: boolean; permissions?: string[] };
+type Member = { id: string; name: string; email: string; role: UserRole; orgRole: OrgRole | null; department: Department | null; division: string | null; reportsToId: string | null; reportsTo: { name: string } | null; isActive: boolean; roleTitle?: string | null; departmentName?: string | null; isOwner?: boolean; manageTeam?: boolean; permissions?: string[]; hiddenSidebarItems?: string[] };
 const label = (m: Member) => m.roleTitle || (m.orgRole ? ORG_LABELS[m.orgRole] : ROLE_LABELS[m.role]);
 const department = (m: Member) => m.departmentName || (m.department ? DEPARTMENT_LABELS[m.department] : "");
 const field = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
 const button = "rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50";
-const empty = { name: "", email: "", password: "", roleTitle: "", departmentName: "", reportsToId: "", manageTeam: false, permissions: [] as string[], invite: true };
+const empty = { name: "", email: "", password: "", roleTitle: "", departmentName: "", reportsToId: "", manageTeam: false, permissions: [] as string[], hiddenSidebarItems: [] as string[], invite: true };
 export default function TeamPage() {
   const { user } = useAuth();
+  const advanced = user?.organization?.subscriptionPlan === "team";
   const [members, setMembers] = useState<Member[]>([]);
   const [search, setSearch] = useState(""); const [tree, setTree] = useState(false);
   const [open, setOpen] = useState(false); const [editing, setEditing] = useState<Member | null>(null);
@@ -30,17 +34,20 @@ export default function TeamPage() {
   const load = useCallback(async () => { const r = await fetch("/api/users", { cache: "no-store" }); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "Unable to load team members."); setMembers(d.users); setError(""); }, []);
   useEffect(() => { void Promise.resolve().then(() => load()).catch(e => setError(e instanceof Error ? e.message : "Unable to load team members.")); }, [load]);
   useLiveRefresh(["team"], () => load().catch(() => {}));
-  const canManage = !!user && (isLeadership(user) || !!user.manageTeam || (!user.roleTitle && creatableRoles(user).length > 0));
+  const canManage = !!user && (isLeadership(user) || !!user.manageTeam || hasUserPermission(user, "users:manage") || (!user.roleTitle && creatableRoles(user).length > 0));
+  const plan = user?.organization?.subscriptionPlan ?? "starter";
+  const maxUsers = plan === "team" ? null : plan === "plus" ? planLimits.plus.User : planLimits.starter.User;
+  const atUserLimit = maxUsers !== null && members.length >= maxUsers;
   const eligiblePermissions = user ? assignableStaffPermissions(user) : [];
   const descendants = editing ? reportingBranchIds(editing.id, members) : [];
   const parents = members.filter(m => m.isActive && !descendants.includes(m.id));
   const start = useCallback((member?: Member) => {
     setEditing(member || null); setFormError(""); setInviteUrl("");
-    setForm(member ? { ...empty, name: member.name, email: member.email, roleTitle: label(member), departmentName: department(member), reportsToId: member.reportsToId || "", manageTeam: !!member.manageTeam, permissions: member.roleTitle ? member.permissions || [] : permissionsForRole(member.role), invite: false } : { ...empty, reportsToId: user?.id || "" });
+    setForm(member ? { ...empty, name: member.name, email: member.email, roleTitle: label(member), departmentName: department(member), reportsToId: member.reportsToId || "", manageTeam: !!member.manageTeam, permissions: member.roleTitle ? member.permissions || [] : permissionsForRole(member.role), hiddenSidebarItems: member.hiddenSidebarItems || [], invite: false } : { ...empty, reportsToId: user?.id || "", permissions: [], hiddenSidebarItems: SIDEBAR_VISIBILITY_FEATURES.map(feature => feature.id) });
     setOpen(true);
   }, [user?.id]);
   useEffect(() => {
-    if (!canManage || new URLSearchParams(window.location.search).get("action") !== "add") return;
+    if (!canManage || atUserLimit || new URLSearchParams(window.location.search).get("action") !== "add") return;
     let cancelled = false;
     void Promise.resolve().then(() => {
       if (cancelled) return;
@@ -50,7 +57,7 @@ export default function TeamPage() {
       window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
     });
     return () => { cancelled = true; };
-  }, [canManage, start]);
+  }, [canManage, atUserLimit, start]);
   async function invite(id: string) {
     const r = await fetch(`/api/users/${id}/invite`, { method: "POST" }); const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || "Unable to generate invitation."); setInviteUrl(d.inviteUrl);
@@ -58,8 +65,8 @@ export default function TeamPage() {
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setFormError("");
     try {
-      const payload = { name: form.name, email: form.email, roleTitle: form.roleTitle, departmentName: form.departmentName,
-        ...(!editing?.isOwner ? { reportsToId: form.reportsToId, manageTeam: form.manageTeam, permissions: form.permissions } : {}),
+      const payload = { name: form.name, email: form.email, roleTitle: form.roleTitle, ...(advanced ? { departmentName: form.departmentName } : {}),
+        ...(advanced && !editing?.isOwner ? { reportsToId: form.reportsToId, manageTeam: form.manageTeam, permissions: form.permissions, hiddenSidebarItems: form.hiddenSidebarItems } : {}),
         ...(!editing ? { invite: form.invite } : {}), password: form.password || (!editing ? crypto.randomUUID() : undefined) };
       const r = await fetch(editing ? `/api/users/${editing.id}` : "/api/users", { method: editing ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "Unable to save account.");
@@ -81,7 +88,13 @@ export default function TeamPage() {
     {isLeadership(user!) && !m.isOwner && m.id !== user?.id && <button onClick={() => setDeleting(m)} className="text-red-600 underline">Delete</button>}
   </span> : null;
   return <div className="space-y-5">
-    <header className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-bold">Team & Roles</h1>{canManage && <button className={button} onClick={() => start()}>Add Team Member</button>}</header>
+    <header className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-bold">Team & Roles</h1>{canManage && <button type="button" className={button} disabled={atUserLimit} title={atUserLimit ? `${plan === "plus" ? "Plus" : "Starter"} plan allows up to ${maxUsers} users. Upgrade to add more.` : undefined} onClick={() => start()}>Add Team Member</button>}</header>
+    {canManage && atUserLimit && (
+      <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/60 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        <span>{plan === "plus" ? "Plus" : "Starter"} plan limit reached ({members.length}/{maxUsers} users). Upgrade to {plan === "plus" ? "Team" : "Plus"} to add more team members.</span>
+        <Link href="/subscription" className="font-semibold underline">Upgrade plan</Link>
+      </div>
+    )}
     {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
     {inviteUrl && <div className="space-y-2 rounded-xl border border-border bg-card p-4"><p className="text-sm">Share this password setup link privately with your staff member. Valid for 7 days.</p><input readOnly aria-label="Staff invitation link" className={field} value={inviteUrl} /><button className={button} onClick={() => void navigator.clipboard.writeText(inviteUrl).catch(() => setError("Select and copy the invitation link."))}>Copy invitation</button></div>}
     <div className="flex gap-3"><div className="flex-1"><SearchBox value={search} onChange={setSearch} label="Search team" placeholder="Name, role or department…" /></div><button className={field + " w-auto"} onClick={() => setTree(!tree)}>{tree ? "List view" : "Tree view"}</button></div>
@@ -90,8 +103,8 @@ export default function TeamPage() {
       <label className="grid gap-1 text-sm">Name<input required maxLength={100} className={field} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
       <label className="grid gap-1 text-sm">Email<input required type="email" className={field} value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} /></label>
       <label className="grid gap-1 text-sm">Role<input required maxLength={100} placeholder="e.g. Creative Head" className={field} value={form.roleTitle} onChange={e => setForm({ ...form, roleTitle: e.target.value })} /></label>
-      <label className="grid gap-1 text-sm">Department<input maxLength={100} placeholder="e.g. Production" className={field} value={form.departmentName} onChange={e => setForm({ ...form, departmentName: e.target.value })} /></label>
-      {!editing?.isOwner && <><label className="grid gap-1 text-sm">Reports To<select required className={field} value={form.reportsToId} onChange={e => setForm({ ...form, reportsToId: e.target.value })}><option value="">Choose reporting person</option>{parents.map(m => <option key={m.id} value={m.id}>{m.name} · {label(m)}</option>)}</select></label><label className="flex gap-2 text-sm"><input type="checkbox" checked={form.manageTeam} onChange={e => setForm({ ...form, manageTeam: e.target.checked })} />Allow team management</label><ModulePermissions available={eligiblePermissions} selected={form.permissions} onChange={permissions => setForm(current => ({ ...current, permissions }))} /></>}
+      {advanced && <label className="grid gap-1 text-sm">Department<input maxLength={100} placeholder="e.g. Production" className={field} value={form.departmentName} onChange={e => setForm({ ...form, departmentName: e.target.value })} /></label>}
+      {advanced && !editing?.isOwner && <><label className="grid gap-1 text-sm">Reports To<select required className={field} value={form.reportsToId} onChange={e => setForm({ ...form, reportsToId: e.target.value })}><option value="">Choose reporting person</option>{parents.map(m => <option key={m.id} value={m.id}>{m.name} · {label(m)}</option>)}</select></label><label className="flex gap-2 text-sm"><input type="checkbox" checked={form.manageTeam} onChange={e => setForm({ ...form, manageTeam: e.target.checked })} />Allow team management</label><ModulePermissions available={eligiblePermissions} selected={form.permissions} onChange={permissions => setForm(current => ({ ...current, permissions }))} hiddenSidebarItems={form.hiddenSidebarItems} onHiddenSidebarChange={hiddenSidebarItems => setForm(current => ({ ...current, hiddenSidebarItems }))} /></>}
       {!editing && <label className="flex gap-2 text-sm"><input type="checkbox" checked={form.invite} onChange={e => setForm({ ...form, invite: e.target.checked })} />Invite staff to set their own password</label>}
       {(editing || !form.invite) && <label className="grid gap-1 text-sm">{editing ? "New password (optional)" : "Password"}<PasswordInput required={!editing} autoComplete="new-password" type="password" minLength={8} className={field} value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} /></label>}
       {formError && <p role="alert" className="text-sm text-red-600">{formError}</p>}

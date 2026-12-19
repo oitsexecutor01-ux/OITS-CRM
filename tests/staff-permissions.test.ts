@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { hasUserPermission, PERMISSION_KEYS } from "../src/lib/rbac";
+import { requestPermission } from "../src/lib/request-permission";
 import { createUserSchema, updateUserSchema } from "../src/lib/validators";
 
 test("staff creation and editing accept the complete permission list shown in the form", () => {
@@ -20,4 +21,9 @@ test("custom staff need explicit Companies delete access even with team manageme
   assert.equal(hasUserPermission(staff, "companies:delete"), false);
   staff.permissions.push("companies:delete");
   assert.equal(hasUserPermission(staff, "companies:delete"), true);
+});
+
+test("marking chat messages as read requires chat:read, not chat:write", () => {
+  assert.equal(requestPermission("/api/chat/read", "POST"), "chat:read");
+  assert.equal(requestPermission("/api/chat/messages", "POST"), "chat:write");
 });

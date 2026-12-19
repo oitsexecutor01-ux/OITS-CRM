@@ -8,6 +8,8 @@ import { matchesSearch } from "@/lib/search";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Clock3, MapPin } from "lucide-react";
+import { WorkSummaryModal } from "./WorkSummaryModal";
+import type { CheckoutReview } from "@/lib/attendance-review";
 import { useAuth } from "@/components/AppShell";
 import { attendanceDate, canReadTeamAttendance } from "@/lib/attendance";
 
@@ -74,13 +76,15 @@ export default function AttendancePage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [summaryDate, setSummaryDate] = useState<string | null>(null);
+  const [checkoutDate, setCheckoutDate] = useState<string | null>(null);
   const sequence = useRef(0);
   const inFlight = useRef(false);
   const lastRolloverDate = useRef("");
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (background = false) => {
     const requestId = ++sequence.current;
-    setLoading(true);
+    if (!background) setLoading(true);
     try {
       const query = new URLSearchParams({ month });
       if (teamAccess && scope === "team") {
@@ -92,10 +96,10 @@ export default function AttendancePage() {
       if (!res.ok) throw new Error(json.error || "Unable to load attendance.");
       if (requestId === sequence.current) { setData(json); setError(""); }
     } catch (err) {
-      if (requestId === sequence.current) { setData(null); setError(err instanceof Error ? err.message : "Unable to load attendance."); }
+      if (!background && requestId === sequence.current) { setData(null); setError(err instanceof Error ? err.message : "Unable to load attendance."); }
     } finally { if (requestId === sequence.current) setLoading(false); }
   }, [month, scope, staffId, teamAccess]);
-  useLiveRefresh(["attendance", "team"], () => load());
+  useLiveRefresh(["attendance", "team"], () => load(true), !busy && !checkoutDate && !summaryDate);
 
 
   useEffect(() => {
@@ -105,7 +109,7 @@ export default function AttendancePage() {
 
   useEffect(() => {
     if (!user) return;
-    const refresh = () => { if (!inFlight.current) void load(); };
+    const refresh = () => { if (!inFlight.current) void load(true); };
     const timer = window.setInterval(() => {
       const clientDate = attendanceDate();
       if (!loading && data && clientDate !== data.today && lastRolloverDate.current !== clientDate) {
@@ -120,7 +124,7 @@ export default function AttendancePage() {
     };
   }, [user, data, loading, load]);
 
-  const mark = async (action: "CHECK_IN" | "CHECK_OUT") => {
+  const mark = async (action: "CHECK_IN" | "CHECK_OUT", review?: CheckoutReview) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true); setError(""); setMessage("Finding your current location…");
@@ -131,11 +135,13 @@ export default function AttendancePage() {
       requestSent = true;
       const res = await fetch("/api/attendance", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy }),
+        body: JSON.stringify({ action, latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy, ...(review ? { review } : {}) }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Unable to save attendance. Refresh to check your status before retrying.");
       setMessage(`${action === "CHECK_IN" ? "Checked in" : "Checked out"} successfully with your location.`);
+      if (action === "CHECK_IN") setSummaryDate(json.record.workDate);
+      else setCheckoutDate(null);
       await load();
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : "Unable to save attendance. Refresh to check your status before retrying.";
@@ -153,6 +159,8 @@ export default function AttendancePage() {
 
   const visibleRecords = (data?.records || []).filter(record => matchesSearch(search, record.user?.name, record.workDate, time(record.checkInAt), record.checkOutAt ? time(record.checkOutAt) : record.workDate < (data?.today || "") ? "Missing checkout" : "Checked in"));
   return <div className="space-y-6">
+    {summaryDate && <WorkSummaryModal date={summaryDate} onClose={() => setSummaryDate(null)} />}
+    {checkoutDate && <WorkSummaryModal date={checkoutDate} onClose={() => setCheckoutDate(null)} onCheckout={review => void mark("CHECK_OUT", review)} busy={busy} saveError={error} />}
     <div><h1 className="text-2xl font-bold text-slate-900">Staff Attendance<PageHelp page="attendance" /></h1><p className="mt-1 text-sm text-slate-500">Check in and out with your current location. All times are in India Standard Time.</p></div>
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
@@ -161,7 +169,7 @@ export default function AttendancePage() {
         </div>
         <div className="flex gap-2">
           <button type="button" disabled={busy || loading || !data || !!current || !!today} onClick={() => void mark("CHECK_IN")} className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-40">Check In</button>
-          <button type="button" disabled={busy || loading || !current} onClick={() => void mark("CHECK_OUT")} className="rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-40">Check Out</button>
+          <button type="button" disabled={busy || loading || !current} onClick={() => { if (current) { setError(""); setCheckoutDate(current.workDate); } }} className="rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-40">Check Out</button>
         </div>
       </div>
       <p className="mt-4 text-xs text-slate-500">Allow location when prompted. Coordinates and GPS accuracy are saved only when you check in or out. One attendance record per IST day; worked hours include breaks. A missed checkout is marked in history and does not block the next day’s check-in.</p>

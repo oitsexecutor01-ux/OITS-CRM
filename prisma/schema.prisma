@@ -227,6 +227,7 @@ model User {
   isOwner      Boolean @default(false)
   manageTeam   Boolean @default(false)
   permissions  String[] @default([])
+  hiddenSidebarItems String[] @default([])
   passwordHash String
   role         UserRole @default(SALES_STAFF)
   orgRole      OrgRole?
@@ -273,6 +274,22 @@ model User {
   taskUpdates       TaskUpdate[]
 
   @@index([reportsToId])
+  featureLaunchAccesses FeatureLaunchAccess[]
+  announcementRecipients AnnouncementRecipient[]
+  inAppNotifications InAppNotification[]
+  productionOrders  ProductionOrder[]
+  financeCategories FinanceCategory[]
+  financeTransactions FinanceTransaction[]
+  financeGoals      FinanceGoal[]
+  financeSubscriptions FinanceSubscription[]
+  financeEvents     FinanceEvent[]
+  financeEventCategories FinanceEventCategory[]
+  financeEventTransactions FinanceEventTransaction[]
+  staffFinanceWallet      StaffFinanceWallet?
+  staffAllocationsReceived StaffAllocation[] @relation("StaffAllocationRecipient")
+  staffAllocationsGiven    StaffAllocation[] @relation("StaffAllocationGiver")
+  staffExpenses           StaffExpense[]
+  categoryChangeRequests CategoryChangeRequest[]
 }
 
 model ChatMessage {
@@ -460,6 +477,7 @@ model Company {
   @@index([industry])
   @@index([sheetOwnerId])
   @@index([assignedStaffId])
+  client360Visible Boolean @default(true)
 }
 
 model CompanyBranch {
@@ -1281,6 +1299,65 @@ model Organization {
   storageLimitBytes BigInt @default(100000000)
   storageUsedBytes BigInt @default(0)
   createdAt DateTime @default(now())
+  businessCategory String @default("")
+  companySize String @default("")
+  customBusinessCategory String @default("")
+  enabledFeatures String[] @default([])
+  disabledModules String[] @default([])
+  featuresConfigured Boolean @default(false)
+  onboardingCompleted Boolean @default(true)
+  categoryChangeApproved Boolean @default(false)
+  subscriptionPlan String @default("starter")
+  subscriptionBillingPeriod String?
+  subscriptionStartDate DateTime?
+  subscriptionEndDate DateTime?
+  subscriptionSource String @default("DEFAULT")
+  subscriptionPayments SubscriptionPayment[]
+  subscriptionAuditLogs SubscriptionAuditLog[]
+  categoryChangeRequests CategoryChangeRequest[]
+}
+
+model SubscriptionPayment {
+  id String @id @default(cuid())
+  organizationId String
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan String
+  billingPeriod String
+  amountPaise Int
+  currency String @default("INR")
+  status String
+  verified Boolean @default(false)
+  provider String @default("razorpay_test")
+  orderId String?
+  paymentId String?
+  invoiceRef String?
+  periodStart DateTime?
+  periodEnd DateTime?
+  verifiedAt DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, verified, status])
+  @@unique([provider, paymentId])
+}
+
+model SubscriptionAuditLog {
+  id String @id @default(cuid())
+  organizationId String
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  changeSource String
+  actorType String
+  actorEmail String
+  actorId String?
+  fieldChanged String
+  oldValue String
+  newValue String
+  reason String @default("")
+  paymentId String?
+  createdAt DateTime @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, changeSource])
 }
 
 model AccountToken {
@@ -1305,4 +1382,336 @@ model CalendarEntry {
   endsAt         DateTime
 
   @@index([organizationId, ownerId, startsAt])
+}
+
+enum FeatureLaunchMode {
+  DISABLED
+  SELECTED_USERS
+  ALL_USERS
+}
+
+enum AnnouncementCategory {
+  NEW_FEATURE
+  FESTIVAL_GREETING
+  GENERAL_UPDATE
+}
+
+enum AnnouncementAudience {
+  EVERYONE
+  SELECTED_USERS
+}
+
+enum ProductionStatus {
+  PLANNED
+  IN_PROGRESS
+  QUALITY_CHECK
+  COMPLETED
+}
+
+model FeatureLaunch {
+  id              String            @id @default(cuid())
+  key             String            @unique
+  mode            FeatureLaunchMode @default(DISABLED)
+  launchedAt      DateTime?
+  launchedByEmail String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  accesses        FeatureLaunchAccess[]
+}
+
+model FeatureLaunchAccess {
+  id             String        @id @default(cuid())
+  featureKey     String
+  feature        FeatureLaunch @relation(fields: [featureKey], references: [key], onDelete: Cascade)
+  userId         String
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organizationId String
+  grantedByEmail String?
+  grantedAt      DateTime      @default(now())
+
+  @@unique([featureKey, userId])
+  @@index([featureKey, organizationId])
+  @@index([userId])
+}
+
+model Announcement {
+  id               String               @id @default(cuid())
+  category         AnnouncementCategory
+  title            String
+  message          String
+  audience         AnnouncementAudience @default(EVERYONE)
+  publishedByEmail String
+  publishedAt      DateTime             @default(now())
+  createdAt        DateTime             @default(now())
+  recipients       AnnouncementRecipient[]
+
+  @@index([publishedAt])
+}
+
+model AnnouncementRecipient {
+  id             String       @id @default(cuid())
+  announcementId String
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organizationId String
+  readAt         DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@unique([announcementId, userId])
+  @@index([userId, readAt])
+}
+
+model InAppNotification {
+  id             String    @id @default(cuid())
+  organizationId String
+  userId         String
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title          String
+  message        String    @default("")
+  href           String    @default("/")
+  featureKey     String?
+  readAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([organizationId, userId, readAt])
+  @@index([userId, featureKey])
+}
+
+model ProductionOrder {
+  id             String           @id @default(cuid())
+  organizationId String
+  batchCode      String
+  productName    String
+  quantity       Int              @default(1)
+  unit           String           @default("units")
+  status         ProductionStatus @default(PLANNED)
+  assignedLine   String           @default("")
+  dueDate        DateTime?
+  notes          String           @default("")
+  createdById    String
+  createdBy      User             @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@unique([organizationId, batchCode])
+  @@index([organizationId, status, createdAt])
+}
+
+enum FinanceTransactionType {
+  INCOME
+  EXPENSE
+}
+
+enum FinanceBillingCycle {
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
+enum FinanceGoalStatus {
+  ACTIVE
+  COMPLETED
+}
+
+model FinanceCategory {
+  id             String                 @id @default(cuid())
+  organizationId String
+  name           String
+  type           FinanceTransactionType @default(EXPENSE)
+  color          String                 @default("#6366f1")
+  icon           String                 @default("tag")
+  budgetLimit    Float?
+  createdById    String
+  createdBy      User                   @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  transactions   FinanceTransaction[]
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+
+  @@unique([organizationId, name, type])
+  @@index([organizationId, type])
+}
+
+model FinanceTransaction {
+  id             String                 @id @default(cuid())
+  organizationId String
+  type           FinanceTransactionType
+  amount         Float
+  description    String
+  categoryId     String?
+  category       FinanceCategory?       @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  date           DateTime               @default(now())
+  paymentMethod  String                 @default("Bank Transfer")
+  notes          String                 @default("")
+  createdById    String
+  createdBy      User                   @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+
+  @@index([organizationId, date])
+  @@index([organizationId, type])
+}
+
+model FinanceGoal {
+  id             String            @id @default(cuid())
+  organizationId String
+  title          String
+  targetAmount   Float
+  currentAmount  Float             @default(0)
+  deadline       DateTime?
+  status         FinanceGoalStatus @default(ACTIVE)
+  createdById    String
+  createdBy      User              @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@index([organizationId, status])
+}
+
+model FinanceSubscription {
+  id              String              @id @default(cuid())
+  organizationId  String
+  name            String
+  amount          Float
+  billingCycle    FinanceBillingCycle @default(MONTHLY)
+  nextBillingDate DateTime
+  categoryName    String              @default("Software")
+  isActive        Boolean             @default(true)
+  createdById     String
+  createdBy       User                @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  @@index([organizationId, isActive])
+}
+
+model FinanceEvent {
+  id              String                    @id @default(cuid())
+  organizationId  String
+  name            String
+  description     String                    @default("")
+  allocatedBudget Float
+  eventDate       DateTime?
+  status          String                    @default("ACTIVE")
+  createdById     String
+  createdBy       User                      @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  categories      FinanceEventCategory[]
+  transactions    FinanceEventTransaction[]
+  createdAt       DateTime                  @default(now())
+  updatedAt       DateTime                  @updatedAt
+
+  @@index([organizationId, createdAt])
+}
+
+model FinanceEventCategory {
+  id             String                    @id @default(cuid())
+  organizationId String
+  eventId        String
+  event          FinanceEvent              @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  name           String
+  type           FinanceTransactionType    @default(EXPENSE)
+  color          String                    @default("#6366f1")
+  icon           String                    @default("tag")
+  budgetLimit    Float?
+  createdById    String
+  createdBy      User                      @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  transactions   FinanceEventTransaction[]
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @updatedAt
+
+  @@unique([eventId, name, type])
+  @@index([organizationId, eventId])
+}
+
+model FinanceEventTransaction {
+  id             String                 @id @default(cuid())
+  organizationId String
+  eventId        String
+  event          FinanceEvent           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  categoryId     String?
+  category       FinanceEventCategory?  @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  type           FinanceTransactionType
+  amount         Float
+  description    String
+  date           DateTime               @default(now())
+  paymentMethod  String                 @default("Bank Transfer")
+  notes          String                 @default("")
+  createdById    String
+  createdBy      User                   @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+
+  @@index([organizationId, eventId, date])
+}
+
+model CategoryChangeRequest {
+  id                String       @id @default(cuid())
+  organizationId    String
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  requestedById     String
+  requestedBy       User         @relation(fields: [requestedById], references: [id], onDelete: Cascade)
+  currentCategory   String       @default("")
+  requestedCategory String       @default("")
+  reason            String       @default("")
+  status            String       @default("PENDING")
+  reviewedByEmail   String?
+  reviewedAt        DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  @@index([organizationId, status])
+  @@index([status, createdAt])
+}
+
+model StaffFinanceWallet {
+  id             String   @id @default(cuid())
+  organizationId String
+  userId         String   @unique
+  user           User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  balance        Decimal  @default(0) @db.Decimal(14, 2)
+  totalAllocated Decimal  @default(0) @db.Decimal(14, 2)
+  totalSpent     Decimal  @default(0) @db.Decimal(14, 2)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId, userId])
+}
+
+model StaffAllocation {
+  id              String   @id @default(cuid())
+  organizationId  String
+  staffId         String
+  staff           User     @relation("StaffAllocationRecipient", fields: [staffId], references: [id], onDelete: Restrict)
+  allocatedById   String
+  allocatedBy     User     @relation("StaffAllocationGiver", fields: [allocatedById], references: [id], onDelete: Restrict)
+  amount          Decimal  @db.Decimal(14, 2)
+  purpose         String
+  allocationDate  DateTime
+  previousBalance Decimal  @db.Decimal(14, 2)
+  newBalance      Decimal  @db.Decimal(14, 2)
+  createdAt       DateTime @default(now())
+
+  @@index([organizationId, staffId, allocationDate])
+  @@index([organizationId, allocatedById, createdAt])
+}
+
+model StaffExpense {
+  id              String   @id @default(cuid())
+  organizationId  String
+  staffId         String
+  staff           User     @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  category        String
+  amount          Decimal  @db.Decimal(14, 2)
+  expenseDate     DateTime
+  note            String   @default("")
+  billFileName    String?
+  billMimeType    String?
+  billData        String?
+  previousBalance Decimal  @db.Decimal(14, 2)
+  newBalance      Decimal  @db.Decimal(14, 2)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([organizationId, staffId, expenseDate])
+  @@index([organizationId, category])
 }

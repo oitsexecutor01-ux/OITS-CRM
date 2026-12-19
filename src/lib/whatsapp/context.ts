@@ -14,7 +14,7 @@ export function inboxRoute<Args extends unknown[]>(
   adminOnly = false,
 ) {
   return async (request: Request, ...args: Args) => {
-    const { user, errorResponse } = await requireAuth();
+    const { user, errorResponse } = await requireAuth(undefined, "WhatsApp Shared Inbox");
     if (errorResponse) return errorResponse;
     const origin = request.headers.get("origin");
     if (request.method !== "GET" && origin && origin !== new URL(request.url).origin) {

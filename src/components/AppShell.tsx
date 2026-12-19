@@ -46,10 +46,21 @@ import {
   PlugZap,
   UserRound,
   Settings,
+  Sun,
+  Moon,
   CreditCard,
+  Factory,
+  Wallet,
+  ArrowLeftRight,
+  Tags,
+  Target,
+  Repeat,
+  PieChart,
 } from "lucide-react";
 import type { Department, OrgRole, UserRole } from "@prisma/client";
 import { isLeadership, ORG_LABELS } from "@/lib/organization";
+import { isModuleAllowed } from "@/lib/module-control";
+import { isSidebarRouteHidden } from "@/lib/sidebar-features";
 import { ROLE_LABELS } from "@/lib/rbac";
 import { cn } from "@/lib/utils";
 import {
@@ -57,10 +68,12 @@ import {
   MainQuickFlowPipeline,
 } from "@/components/SidebarQuickFlow";
 
+import { SubscriptionNotices } from "./SubscriptionNotices";
+import { toast } from "react-toastify";
 import { CompanyWorkspace } from "@/components/CompanyWorkspace";
 
 export interface AuthUser {
-  organizationId?: string; roleTitle?: string | null; departmentName?: string | null; isOwner?: boolean; manageTeam?: boolean; permissions?: string[];
+  organizationId?: string; roleTitle?: string | null; departmentName?: string | null; isOwner?: boolean; manageTeam?: boolean; permissions?: string[]; hiddenSidebarItems?: string[];
   id: string;
   name: string;
   email: string;
@@ -68,6 +81,17 @@ export interface AuthUser {
   orgRole?: OrgRole | null;
   department?: Department | null;
   reportsToId?: string | null;
+  organization?: {
+    id: string;
+    name: string;
+    subscriptionPlan?: string;
+    businessCategory: string;
+    customBusinessCategory: string;
+    enabledFeatures?: string[];
+    disabledModules?: string[];
+    featuresConfigured?: boolean;
+    onboardingCompleted: boolean;
+  } | null;
 }
 
 const AuthContext = createContext<{
@@ -92,7 +116,7 @@ const NAV_ITEMS = [
   { href: "/follow-ups", label: "Follow-ups", icon: CheckSquare },
   { href: "/leads", label: "Leads", icon: Sparkles },
   { href: "/enquiries", label: "Enquiry Pipeline", icon: Kanban },
-  { href: "/companies", label: "Companies", icon: Building2 },
+  { href: "/companies", label: "Client 360", icon: Building2 },
   { href: "/contacts", label: "Contacts", icon: Users },
   { href: "/clients", label: "Clients", icon: BriefcaseBusiness },
   { href: "/bulk-import", label: "Bulk Data Import", icon: FileSpreadsheet },
@@ -105,13 +129,22 @@ const NAV_ITEMS = [
   { href: "/reports", label: "Reports", icon: BarChart3 },
   { href: "/notes", label: "My Notes", icon: StickyNote },
   { href: "/handoffs", label: "Delivery Handoffs", icon: ClipboardCheck },
+  { href: "/production", label: "Production", icon: Factory },
+  { href: "/finance", label: "Finance Dashboard", icon: Wallet },
+  { href: "/finance/staff", label: "Staff Expenses", icon: Users },
+  { href: "/finance/transactions", label: "Transactions", icon: ArrowLeftRight },
+  { href: "/finance/categories", label: "Categories", icon: Tags },
+  { href: "/finance/events", label: "Events", icon: Sparkles },
+  { href: "/finance/goals", label: "Goals", icon: Target },
+  { href: "/finance/subscriptions", label: "Subscriptions", icon: Repeat },
+  { href: "/finance/analytics", label: "Analytics", icon: PieChart },
   { href: "/integrations", label: "Integrations", icon: PlugZap },
   { href: "/profile", label: "My Profile", icon: UserRound },
 ];
 
 const SIDEBAR_GROUPS = [
   { title: "My Workspace", icon: UserRound, routes: [
-    "/attendance", "/tasks", "/daily-logs", "/group-chat", "/whatsapp", "/notes", "/handoffs", "/profile",
+    "/attendance", "/tasks", "/daily-logs", "/group-chat", "/whatsapp", "/notes", "/handoffs", "/production", "/profile",
   ] },
   { title: "Sales Management", icon: BriefcaseBusiness, routes: [
     "/data", "/companies", "/leads", "/enquiries", "/clients",
@@ -119,19 +152,34 @@ const SIDEBAR_GROUPS = [
   { title: "Activities", icon: CalendarDays, routes: [
     "/follow-ups", "/campaigns", "/reminders", "/today-calendar",
   ] },
+  { title: "Finance", icon: Wallet, routes: [
+    "/finance", "/finance/staff", "/finance/transactions", "/finance/categories", "/finance/events", "/finance/goals", "/finance/subscriptions", "/finance/analytics",
+  ] },
   { title: "Control Center", icon: Settings, routes: [
     "/oculix", "/reports", "/team", "/services", "/integrations", "/subscription", "/settings",
   ] },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { setPreferenceUser } = useTheme();
+  const { theme, setTheme, setPreferenceUser } = useTheme();
   const pathname = usePathname();
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [productionAccess, setProductionAccess] = useState(false);
+  const [productionRefresh, setProductionRefresh] = useState(0);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    const controller = new AbortController();
+    void fetch("/api/production/status", { cache: "no-store", signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => { if (!controller.signal.aborted) setProductionAccess(data?.canAccess === true); })
+      .catch(() => { if (!controller.signal.aborted) setProductionAccess(false); });
+    return () => controller.abort();
+  }, [user?.id, productionRefresh]);
 
   useEffect(() => {
     setPreferenceUser(user?.id ?? null);
@@ -149,7 +197,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       if (!res.ok || !data?.user) {
         throw new Error(data?.error || "Unable to load your account. Please try again shortly.");
       }
-      setUser(data.user);
+      setUser(current => JSON.stringify(current) === JSON.stringify(data.user) ? current : data.user);
+      setProductionRefresh(value => value + 1);
       setAuthError(null);
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : "Unable to load your account.");
@@ -164,11 +213,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => { active = false; };
   }, [refreshUser]);
 
+  useEffect(() => {
+    if (user?.organization && !user.organization.onboardingCompleted && user.isOwner && pathname !== "/onboarding") {
+      router.replace("/onboarding");
+    }
+  }, [user, pathname, router]);
+
+  useEffect(() => {
+    const refresh = () => { void refreshUser(); };
+    window.addEventListener("oits:workspace-updated", refresh);
+    return () => window.removeEventListener("oits:workspace-updated", refresh);
+  }, [refreshUser]);
   useLiveRefresh(["team"], () => refreshUser());
 
   const handleLogout = async () => {
     try { await detachDevicePush(); } catch {
-      window.alert("Unable to disconnect device notifications. Please check your connection and try signing out again.");
+      toast.error("Unable to disconnect device notifications. Please check your connection and try signing out again.");
       return;
     }
     await fetch("/api/auth/logout", { method: "POST" });
@@ -183,7 +243,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ? [{ href: "/subscription", label: "Subscription", icon: CreditCard }]
       : []),
     ...(user && hasUserPermission(user, "clients:read") ? [{ href: "/client-map", label: "Client Map", icon: MapPinned }] : []),
-    ...(user?.role === "FOUNDER_ADMIN"
+    ...(user && hasUserPermission(user, "oculix:review")
       ? [
           { href: "/oculix", label: "Oculix AI", icon: Bot },
         ]
@@ -191,7 +251,45 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { href: "/settings", label: "Settings", icon: Settings },
   ];
 
-  const sidebarItems = new Map(navItems.map(item => [item.href, item]));
+  // Dashboard, Attendance, Staff Tasks, Daily Logs, OITS Chat, My Profile and Calendar are common for all team members.
+  // Optional features below appear only when the member has the matching permission.
+  const navPermissions: Partial<Record<string, import("@/lib/rbac").Permission>> = {
+    "/follow-ups": "followups:read",
+    "/leads": "leads:read",
+    "/enquiries": "enquiries:read",
+    "/companies": "companies:read",
+    "/contacts": "contacts:read",
+    "/clients": "clients:read",
+    "/bulk-import": "imports:read",
+    "/whatsapp": "integrations:read",
+    "/reminders": "reminders:read",
+    "/data": "leads:read",
+    "/campaigns": "leads:read",
+    "/import": "imports:read",
+    "/reports": "reports:read",
+    "/notes": "notes:read",
+    "/handoffs": "handoffs:read",
+    "/integrations": "integrations:read",
+    "/team": "users:read",
+  };
+  const companyOnlyFinanceRoutes = new Set([
+    "/finance/transactions", "/finance/categories", "/finance/events", "/finance/goals", "/finance/subscriptions", "/finance/analytics",
+  ]);
+  const isFinanceAdminUser = !!user && (isLeadership(user) || hasUserPermission(user, "finance:manage"));
+  const sidebarItems = new Map(
+    navItems
+      .filter(item => {
+        const requiredPermission = navPermissions[item.href];
+        if (user && requiredPermission && !hasUserPermission(user, requiredPermission)) return false;
+        return (
+          isModuleAllowed(item.href, user?.organization?.disabledModules) &&
+          !isSidebarRouteHidden(item.href, user?.hiddenSidebarItems) &&
+          (item.href !== "/production" || productionAccess) &&
+          (!companyOnlyFinanceRoutes.has(item.href) || isFinanceAdminUser)
+        );
+      })
+      .map(item => [item.href, item]),
+  );
   sidebarItems.set("/today-calendar", { href: "/today-calendar", label: "Calendar", icon: CalendarDays });
   const groups = SIDEBAR_GROUPS.map(group => ({
     ...group,
@@ -199,8 +297,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       const item = sidebarItems.get(route);
       return item ? [item] : [];
     }),
-  }));
-  const isActive = (href: string) => pathname === href || (href !== "/" && pathname.startsWith(href + "/"));
+  })).filter(group => group.items.length > 0);
+  const isActive = (href: string) => pathname === href || (href !== "/" && href !== "/finance" && pathname.startsWith(href + "/"));
   const renderLink = (item: typeof navItems[number]) => {
     const Icon = item.icon;
     const active = isActive(item.href);
@@ -300,6 +398,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider value={{ user, loading, refreshUser }}>
+      <SubscriptionNotices canUpgrade={!!user && isLeadership(user)} />
       <RealtimeProvider key={user?.id || "anonymous"} userId={user?.id}>
       <ChatCallProvider>
       <div className="relative isolate flex min-h-screen w-full overflow-x-clip bg-slate-50">
@@ -324,36 +423,52 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="flex min-w-0 flex-1 flex-col">
           <SyncDevicePush userId={user?.id} />
           <div className="sticky top-0 z-30">
-            <header className="relative z-10 flex items-center justify-between border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur-xs lg:justify-end lg:px-8">
-              <button
-                type="button"
-                onClick={() => setMobileOpen(true)}
-                className="rounded-lg border border-slate-200 p-2 text-slate-700 hover:bg-slate-100 lg:hidden"
-                aria-label="Open menu"
-              >
-                <Menu className="h-5 w-5" />
-              </button>
-              <Link href="/" className="flex items-center gap-2 text-sm font-bold text-slate-900 lg:hidden"><BrandLogo size={32} />OITS CRM</Link>
-              <div className="flex items-center gap-3">
+            <header className="relative z-10 flex items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-3 py-2.5 backdrop-blur-xs sm:px-4 sm:py-3 lg:justify-end lg:px-8">
+              <div className="flex min-w-0 items-center gap-2 lg:hidden">
+                <button
+                  type="button"
+                  onClick={() => setMobileOpen(true)}
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100"
+                  aria-label="Open menu"
+                >
+                  <Menu className="h-5 w-5" />
+                </button>
+                <Link href="/" className="flex min-w-0 items-center gap-1.5 text-sm font-bold text-slate-900">
+                  <BrandLogo size={28} />
+                  <span className="truncate">OITS CRM</span>
+                </Link>
+              </div>
+              <div className="flex shrink-0 items-center gap-2 sm:gap-3">
                 <span className="hidden text-xs font-medium text-slate-500 sm:block">
                   {user ? (user.roleTitle || (user.orgRole ? ORG_LABELS[user.orgRole] : ROLE_LABELS[user.role])) : ""}
                 </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={theme === "dark"}
+                  aria-label="Toggle dark mode"
+                  title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+                  onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 sm:h-10 sm:w-10"
+                >
+                  {theme === "dark" ? <Sun className="h-[18px] w-[18px]" aria-hidden="true" /> : <Moon className="h-[18px] w-[18px]" aria-hidden="true" />}
+                </button>
                 <Link
                   href="/settings"
                   aria-label="Open settings"
                   title="Settings"
                   aria-current={pathname === "/settings" ? "page" : undefined}
                   className={cn(
-                    "inline-flex h-10 w-10 items-center justify-center rounded-xl border transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500",
+                    "inline-flex h-9 w-9 items-center justify-center rounded-xl border transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 sm:h-10 sm:w-10",
                     pathname === "/settings"
                       ? "border-indigo-600 bg-indigo-600 text-white"
                       : "border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
                   )}
                 >
-                  <Settings className="h-5 w-5" aria-hidden="true" />
+                  <Settings className="h-[18px] w-[18px] sm:h-5 sm:w-5" aria-hidden="true" />
                 </Link>
+                <LiveNotifications />
               </div>
-              <LiveNotifications />
             </header>
 
             <MainQuickFlowPipeline />
@@ -368,7 +483,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </button>
               </div>
             ) : null}
-            <DataStatusProvider key={user?.id || "anonymous"}>{children}</DataStatusProvider>
+            {isModuleAllowed(pathname, user?.organization?.disabledModules)
+              ? <DataStatusProvider key={user?.id || "anonymous"}>{children}</DataStatusProvider>
+              : <div className="p-8 text-center">This module is disabled for your company.</div>}
           </SpotlightContainers>
 
           <MobileBottomNav groups={groups} onLogout={handleLogout} />

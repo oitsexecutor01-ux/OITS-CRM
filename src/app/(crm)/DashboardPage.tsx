@@ -4,8 +4,10 @@ import { useLiveRefresh } from "@/components/RealtimeProvider";
 
 import { DashboardLocationMap } from "@/components/DashboardLocationMap";
 import { PageHelp } from "@/components/PageHelp";
+import { DashboardPlanLimitsWarning } from "@/components/PlanLimitBanner";
 import { isLeadership, creatableRoles } from "@/lib/organization";
 import { canManageServiceCatalog } from "@/lib/service-catalog";
+import { displayBusinessCategory, getBusinessCategoryPreset } from "@/lib/business-categories";
 import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
 
@@ -219,6 +221,9 @@ export default function DashboardPage() {
   ];
 
   const visibleActivities = (data?.recentActivities || []).filter(activity => matchesSearch(search, activity.summary, activity.outcome, activity.type, activity.staff.name, activity.company?.name, activity.enquiry?.title, formatDateTime(activity.occurredAt)));
+  const orgCategory = user?.organization?.businessCategory;
+  const categoryPreset = getBusinessCategoryPreset(orgCategory);
+  const categoryLabel = displayBusinessCategory(orgCategory, user?.organization?.customBusinessCategory);
   return (
     <div className="min-w-0 space-y-6">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -257,6 +262,63 @@ export default function DashboardPage() {
         </div>
       )}
 
+      <DashboardPlanLimitsWarning />
+
+      {categoryPreset && (
+        <section className="rounded-2xl border border-indigo-200/80 bg-gradient-to-r from-indigo-50/80 via-white to-sky-50/70 p-4 sm:p-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded-full bg-indigo-600 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                  <Sparkles className="h-3 w-3" />
+                  {categoryLabel}
+                </span>
+                <h2 className="text-base font-bold text-slate-900">{categoryPreset.workspaceTitle}</h2>
+              </div>
+              <p className="text-xs text-slate-600 sm:text-sm">{categoryPreset.pipelineFocus}</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {canManageServiceCatalog(user) && (
+                <Link
+                  href="/services"
+                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 transition"
+                >
+                  View Pre-loaded Services
+                </Link>
+              )}
+              {user?.isOwner && (
+                <Link
+                  href="/onboarding?mode=features"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                >
+                  Change Modules
+                </Link>
+              )}
+            </div>
+          </div>
+          <div className="mt-3 grid gap-3 lg:grid-cols-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {categoryPreset.workflowSteps.map((step, index) => (
+                <span
+                  key={step}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
+                >
+                  <span className="font-bold text-indigo-600">{index + 1}.</span> {step}
+                </span>
+              ))}
+            </div>
+            <ul className="space-y-1 text-xs text-slate-600">
+              {categoryPreset.starterTips.map((tip) => (
+                <li key={tip} className="flex items-start gap-1.5">
+                  <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-500" />
+                  <span>{tip}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
+
       {loading ? (
         <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           {[1, 2, 3, 4].map((i) => (
@@ -279,16 +341,17 @@ export default function DashboardPage() {
                 </Link>
               </div>
               <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-                {dailyOpsCards.map((card) => {
+                {dailyOpsCards.map((card, index) => {
                   const Icon = card.icon;
+                  const isMobileOrphan = dailyOpsCards.length % 2 === 1 && index === dailyOpsCards.length - 1;
                   return (
                     <Link
                       key={card.label}
                       href={card.href}
-                      className="group rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 shadow-2xs hover:border-indigo-300 transition"
+                      className={`group rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 shadow-2xs hover:border-indigo-300 transition ${isMobileOrphan ? "col-span-2 md:col-span-1" : ""}`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <span className="text-xs font-semibold leading-snug text-slate-600">
+                        <span className="min-w-0 text-[11px] sm:text-xs font-semibold leading-snug text-slate-600">
                           {card.label}
                         </span>
                         <div className={`shrink-0 rounded-lg border p-1.5 ${card.color}`}>
