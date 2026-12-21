@@ -2,6 +2,7 @@ import { retryDatabaseRead } from "./database-read";
 import { SESSION_COOKIE_NAME, verifySessionToken, type SessionPayload } from "./session-token";
 import { requestPermission } from "./request-permission";
 import { withSystemAccess } from "./tenant-context";
+import { frontendBearer, isSplitFrontend } from "./split-hosting";
 import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { prisma } from "./prisma";
@@ -14,7 +15,11 @@ export type { SessionPayload } from "./session-token";
 
 export async function getSession(): Promise<SessionPayload | null> {
   const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  let token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  try {
+    const requestHeaders = await headers();
+    if (isSplitFrontend(requestHeaders)) token = frontendBearer(requestHeaders);
+  } catch { /* Cookie-only request contexts remain supported. */ }
   if (!token) return null;
   return verifySessionToken(token);
 }

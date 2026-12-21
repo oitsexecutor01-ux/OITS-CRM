@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { SignJWT, jwtVerify } from "jose";
-import { cookies } from "next/headers";
+import { frontendBearer, isSplitFrontend, permittedMutationOrigin } from "./split-hosting";
+import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
 
 export const PLATFORM_COOKIE = "oits_platform_admin";
@@ -49,21 +50,25 @@ export async function getPlatformAdmin(request?: Request) {
   let token: string | undefined;
   try {
     token = (await cookies()).get(PLATFORM_COOKIE)?.value;
+    try {
+      const requestHeaders = await headers();
+      if (isSplitFrontend(requestHeaders)) token = frontendBearer(requestHeaders);
+    } catch { /* Cookie-only request contexts remain supported. */ }
   } catch {
+    token = request ? frontendBearer(request.headers) : undefined;
     const cookieHeader = request?.headers.get("cookie") || "";
     const match = cookieHeader
       .split(";")
       .map((c) => c.trim())
       .find((c) => c.startsWith(`${PLATFORM_COOKIE}=`));
-    token = match ? decodeURIComponent(match.slice(PLATFORM_COOKIE.length + 1)) : undefined;
+    if (!request || !isSplitFrontend(request.headers)) token ??= match ? decodeURIComponent(match.slice(PLATFORM_COOKIE.length + 1)) : undefined;
   }
   return token && await verifyPlatformToken(token) ? { email: platformCredentials().email } : null;
 }
 export async function requirePlatformAdmin(request?: Request) {
   // SameSite cookies plus same-origin mutation checks protect administrative controls.
   if (request && request.method !== "GET") {
-    const origin = request.headers.get("origin");
-    if (request.headers.get("sec-fetch-site") === "cross-site" || (origin && origin !== new URL(request.url).origin)) {
+    if (!permittedMutationOrigin(request)) {
       return NextResponse.json({ error: "Cross-origin request denied." }, { status: 403 });
     }
   }

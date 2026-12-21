@@ -1,3 +1,4 @@
+import { attachFrontendSession } from "@/lib/split-hosting";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
@@ -84,6 +85,7 @@ export async function POST(request: Request) {
       maxAge: 60 * 60 * 24 * 7,
     });
 
+    attachFrontendSession(response, request, token);
     return response;
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2022") {

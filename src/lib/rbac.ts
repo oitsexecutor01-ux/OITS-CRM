@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import type { UserRole } from "@prisma/client";
 
 export type Permission =
@@ -225,7 +224,7 @@ export function hasPermission(role: UserRole, permission: Permission): boolean {
 }
 
 export function forbiddenResponse(message = "You do not have permission to perform this action.") {
-  return NextResponse.json({ error: message }, { status: 403 });
+  return Response.json({ error: message }, { status: 403 });
 }
 
 export const ROLE_LABELS: Record<UserRole, string> = {

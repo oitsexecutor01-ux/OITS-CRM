@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { allowedFrontend, frontendBearer, frontendCorsHeaders, isSplitFrontend } from "@/lib/split-hosting";
 import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/session-token";
 
 const PUBLIC_PATHS = ["/platform-admin", "/api/platform-admin", "/signup", "/verify", "/accept-invite", "/api/auth/signup", "/api/auth/verify", "/api/auth/accept-invite", "/login", "/api/auth/login", "/api/health", "/api/webhooks"];
@@ -22,7 +23,7 @@ const PUBLIC_ASSETS = new Set([
   "/branding/oits-crm-logo.png",
 ]);
 
-export async function proxy(request: NextRequest) {
+async function routeRequest(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   if (
@@ -34,7 +35,7 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+  const token = isSplitFrontend(request.headers) ? frontendBearer(request.headers) : request.cookies.get(SESSION_COOKIE_NAME)?.value;
   const session = token ? await verifySessionToken(token) : null;
 
   if (!session) {
@@ -50,6 +51,23 @@ export async function proxy(request: NextRequest) {
   requestHeaders.set("x-crm-path", pathname);
   requestHeaders.set("x-crm-method", request.method);
   return NextResponse.next({ request: { headers: requestHeaders } });
+}
+
+export async function proxy(request: NextRequest) {
+  const origin = request.headers.get("origin");
+  const api = request.nextUrl.pathname.startsWith("/api/");
+  const crossOrigin = api && Boolean(origin && origin !== request.nextUrl.origin);
+  if (!crossOrigin || !origin) return routeRequest(request);
+  if (!allowedFrontend(origin)) {
+    return NextResponse.json({ error: "Request origin is not allowed." }, { status: 403 });
+  }
+  const cors = frontendCorsHeaders(origin);
+  if (request.method === "OPTIONS") return new NextResponse(null, { status: 204, headers: cors });
+  if (!isSplitFrontend(request.headers)) return NextResponse.json({ error: "Invalid CRM frontend request." }, { status: 403, headers: cors });
+  // The statically hosted frontend uses an explicit bearer, never ambient cross-site cookies.
+  const response = await routeRequest(request);
+  for (const [name, value] of Object.entries(cors)) response.headers.set(name, value);
+  return response;
 }
 
 export const config = {

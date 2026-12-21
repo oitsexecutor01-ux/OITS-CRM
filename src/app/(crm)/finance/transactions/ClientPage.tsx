@@ -1,5 +1,7 @@
 "use client";
 
+import { useAuthenticatedFile } from "@/components/AuthenticatedFile";
+
 import { useEffect, useState } from "react";
 import { ArrowLeftRight, Plus, Trash2, Search, Image as ImageIcon, FileText } from "lucide-react";
 import { Modal } from "@/components/Modal";
@@ -39,6 +41,7 @@ export default function FinanceTransactionsPage() {
   const [filterType, setFilterType] = useState<"ALL" | "INCOME" | "EXPENSE">("ALL");
   const [filterSource, setFilterSource] = useState<"ALL" | TxSource>("ALL");
   const [billPreview, setBillPreview] = useState<Transaction | null>(null);
+  const billFile = useAuthenticatedFile(billPreview?.staffExpense?.billUrl);
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -374,25 +377,26 @@ export default function FinanceTransactionsPage() {
         }
         maxWidth="lg"
       >
-        {billPreview?.staffExpense?.billUrl && (
+        {billPreview?.staffExpense?.billUrl && !billFile.url && <p role="status">{billFile.error || "Loading bill…"}</p>}
+        {billPreview?.staffExpense?.billUrl && billFile.url && (
           <div className="space-y-3">
             {billPreview.staffExpense.billMimeType?.startsWith("image/") ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={billPreview.staffExpense.billUrl}
+                src={billFile.url}
                 alt={billPreview.staffExpense.billFileName || "Expense bill"}
                 className="max-h-[70vh] w-full rounded-xl border border-slate-200 bg-slate-50 object-contain"
               />
             ) : (
               <iframe
-                src={billPreview.staffExpense.billUrl}
+                src={billFile.url}
                 title={billPreview.staffExpense.billFileName || "Expense bill PDF"}
                 className="h-[65vh] w-full rounded-xl border border-slate-200"
               />
             )}
             <div className="flex justify-end">
               <a
-                href={billPreview.staffExpense.billUrl}
+                href={billFile.url}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-xs font-semibold text-indigo-600 hover:underline"

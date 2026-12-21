@@ -1,3 +1,4 @@
+import { attachFrontendSession, permittedMutationOrigin } from "@/lib/split-hosting";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { checkPlatformCredentials, signPlatformToken, PLATFORM_COOKIE, platformCookieOptions } from "@/lib/platform-admin-auth";
@@ -5,8 +6,7 @@ import { handleApiError } from "@/lib/api-helpers";
 
 const attempts = new Map<string, { count: number; until: number }>();
 export async function POST(request: Request) {
-  const origin = request.headers.get("origin");
-  if (request.headers.get("sec-fetch-site") === "cross-site" || (origin && origin !== new URL(request.url).origin)) return NextResponse.json({ error: "Cross-origin request denied." }, { status: 403 });
+  if (!permittedMutationOrigin(request, true)) return NextResponse.json({ error: "Cross-origin request denied." }, { status: 403 });
   try {
     const input = z.object({ email: z.string().email().max(254), password: z.string().min(1).max(128) }).parse(await request.json());
     const now = Date.now();
@@ -20,6 +20,7 @@ export async function POST(request: Request) {
     attempts.delete(ip);
     const response = NextResponse.json({ success: true }, { headers: { "Cache-Control": "no-store" } });
     response.cookies.set(PLATFORM_COOKIE, token, platformCookieOptions);
+    attachFrontendSession(response, request, token);
     return response;
   } catch (error) { return handleApiError(error); }
 }

@@ -1,4 +1,5 @@
 "use client";
+import { AuthenticatedFileLink } from "@/components/AuthenticatedFile";
 
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Check, CheckCheck, Clock3, FileText, Image as ImageIcon, MessageCircle, Send, TriangleAlert, UserRound } from "lucide-react";
@@ -22,10 +23,10 @@ function Bubble({ message, name }: { message: Message; name: string }) {
     {message.templateName && <span className="break-all text-xs text-muted-foreground">{message.templateName}</span>}
     {message.body && <p className="whitespace-pre-wrap break-words text-sm">{message.body}</p>}
     {message.mediaUrl && (message.mediaUrl.startsWith("/api/whatsapp/media/") || message.mediaUrl.startsWith("https://")) &&
-      <a href={message.mediaUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 break-all text-sm font-medium underline underline-offset-2">
+      <AuthenticatedFileLink href={message.mediaUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 break-all text-sm font-medium underline underline-offset-2">
         {message.messageType === "IMAGE" ? <ImageIcon size={15} aria-hidden="true" /> : <FileText size={15} />}
         {message.mediaFilename || (message.messageType === "IMAGE" ? "Open image" : "Open document")}
-      </a>}
+      </AuthenticatedFileLink>}
     {outbound && <div className={`flex items-center gap-1 text-[11px] ${message.status === "READ" ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}`}>
       <Icon size={13} aria-hidden="true" /><span>{status}</span>
     </div>}

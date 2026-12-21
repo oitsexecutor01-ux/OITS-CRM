@@ -1,3 +1,4 @@
+import { permittedMutationOrigin } from "@/lib/split-hosting";
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { ASSISTANT_INSTRUCTIONS, openRouterAssistantReply, assistantRequestSchema } from "@/lib/ai-assistant";
@@ -16,8 +17,7 @@ export async function GET() {
 export async function POST(request: Request) {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
-  const origin = request.headers.get("origin");
-  if (origin && origin !== new URL(request.url).origin) {
+  if (!permittedMutationOrigin(request)) {
     return NextResponse.json({ error: "Request origin is not allowed." }, { status: 403 });
   }
   const raw = await request.text();

@@ -1,3 +1,4 @@
+import { attachFrontendSession } from "@/lib/split-hosting";
 import { randomBytes, createHash } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
@@ -42,6 +43,7 @@ export async function POST(request: Request) {
     if (sessionToken) response.cookies.set(SESSION_COOKIE_NAME, sessionToken, {
       httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 7,
     });
+    attachFrontendSession(response, request, sessionToken);
     return response;
   } catch (error) { return handleApiError(error); }
 }

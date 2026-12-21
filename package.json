@@ -19,7 +19,10 @@
     "db:update:subscription": "node --import tsx scripts/prepare-subscription.ts",
     "db:update:sales-flow": "node --import tsx scripts/prepare-sales-flow.ts",
     "realtime": "tsx scripts/realtime-server.mjs",
-    "worker:whatsapp": "tsx scripts/whatsapp-outbox-worker.ts"
+    "worker:whatsapp": "tsx scripts/whatsapp-outbox-worker.ts",
+    "dev:frontend": "vite --config frontend/vite.config.ts",
+    "build:frontend": "vite build --config frontend/vite.config.ts",
+    "preview:frontend": "vite preview --config frontend/vite.config.ts"
   },
   "dependencies": {
     "@firebase/app": "0.14.6",
@@ -54,16 +57,19 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.4.3",
     "@tailwindcss/turbopack": "4.3.3",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/bcryptjs": "^2.4.6",
     "@types/leaflet": "^1.9.23",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/web-push": "^3.6.4",
+    "@vitejs/plugin-react": "^6.3.1",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vite": "^8.4.4"
   }
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { useAuthenticatedFile } from "@/components/AuthenticatedFile";
+
 import { useCallback, useEffect, useState } from "react";
 import {
   Wallet,
@@ -107,6 +109,7 @@ export function StaffFinanceSection() {
 
   // Bill viewer modal
   const [billPreview, setBillPreview] = useState<StaffExpenseItem | null>(null);
+  const billFile = useAuthenticatedFile(billPreview?.billUrl);
 
   const loadOverview = useCallback(
     async (staffFilter = filterStaffId, categoryFilter = filterCategory, signal?: AbortSignal) => {
@@ -882,25 +885,26 @@ export function StaffFinanceSection() {
         }
         maxWidth="lg"
       >
-        {billPreview?.billUrl && (
+        {billPreview?.billUrl && !billFile.url && <p role="status">{billFile.error || "Loading bill…"}</p>}
+        {billPreview?.billUrl && billFile.url && (
           <div className="space-y-3">
             {billPreview.billMimeType?.startsWith("image/") ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={billPreview.billUrl}
+                src={billFile.url}
                 alt={billPreview.billFileName || "Expense bill"}
                 className="max-h-[70vh] w-full rounded-xl border border-slate-200 object-contain bg-slate-50"
               />
             ) : (
               <iframe
-                src={billPreview.billUrl}
+                src={billFile.url}
                 title={billPreview.billFileName || "Expense bill PDF"}
                 className="h-[65vh] w-full rounded-xl border border-slate-200"
               />
             )}
             <div className="flex justify-end">
               <a
-                href={billPreview.billUrl}
+                href={billFile.url}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-xs font-semibold text-indigo-600 hover:underline"

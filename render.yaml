@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: oits-crm-backend
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start -- --hostname 0.0.0.0
+    healthCheckPath: /api/health/connection
+    envVars:
+      - key: NODE_VERSION
+        value: 22.16.0
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: APP_URL
+        value: https://oits-crm.web.app
+      - key: CRM_FRONTEND_ORIGINS
+        value: https://oits-crm.web.app,https://oits-crm.firebaseapp.com

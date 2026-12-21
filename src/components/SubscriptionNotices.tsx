@@ -105,8 +105,11 @@ export function SubscriptionNotices({ canUpgrade }: { canUpgrade: boolean }) {
     void checkUsageToast();
 
     const observe: typeof fetch = async (...args) => {
+      const request = args[0];
+      const url = new URL(request instanceof Request ? request.url : String(request), window.location.href);
+      const isCrmApi = url.origin === window.location.origin && url.pathname.startsWith("/api/");
       const response = await original.apply(window, args);
-      if (response.status === 402 && response.url.startsWith(window.location.origin + "/api/")) {
+      if (response.status === 402 && isCrmApi) {
         void response.clone().json().then(data => {
           if (data.code !== "SUBSCRIPTION_LIMIT" || !["Plus", "Team"].includes(data.nextPlan)) return;
           toast.warning(<div>{data.error}
@@ -114,11 +117,11 @@ export function SubscriptionNotices({ canUpgrade }: { canUpgrade: boolean }) {
               : <p className="mt-2">Ask your company administrator to upgrade.</p>}
           </div>, { toastId: data.error });
         }).catch(() => {});
-      } else if (response.ok && response.url.startsWith(window.location.origin + "/api/")) {
+      } else if (response.ok && isCrmApi) {
         const init = args[1];
         const method = (init?.method || (args[0] instanceof Request ? args[0].method : "GET")).toUpperCase();
         if (method === "POST" || method === "DELETE" || method === "PATCH") {
-          const pathname = new URL(response.url).pathname;
+          const pathname = url.pathname;
           const matched = PATH_RESOURCE_MAP.find(entry => pathname.startsWith(entry.prefix));
           if (matched) {
             void checkUsageToast(matched.resource);

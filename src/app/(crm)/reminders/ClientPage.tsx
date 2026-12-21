@@ -1,4 +1,5 @@
 "use client";
+import { AuthenticatedFileLink } from "@/components/AuthenticatedFile";
 
 import { CollapsibleFilters } from "@/components/CollapsibleFilters";
 
@@ -330,13 +331,13 @@ export default function RemindersPage() {
                     Call
                   </a>
                 )}
-                <a
+                <AuthenticatedFileLink
                   href={`/api/reminders/${r.id}/ics`}
                   className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   <Download className="h-3.5 w-3.5" />
                   .ics
-                </a>
+                </AuthenticatedFileLink>
                 {r.status !== "COMPLETED" && canEditWork(user, r.user.id) && (
                   <>
                     <button

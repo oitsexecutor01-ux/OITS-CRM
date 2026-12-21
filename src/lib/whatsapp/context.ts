@@ -1,3 +1,4 @@
+import { permittedMutationOrigin } from "@/lib/split-hosting";
 import type { Prisma } from "@prisma/client";
 import { requireAuth } from "../auth";
 import { ApiError, handleApiError } from "../api-helpers";
@@ -16,8 +17,7 @@ export function inboxRoute<Args extends unknown[]>(
   return async (request: Request, ...args: Args) => {
     const { user, errorResponse } = await requireAuth(undefined, "WhatsApp Shared Inbox");
     if (errorResponse) return errorResponse;
-    const origin = request.headers.get("origin");
-    if (request.method !== "GET" && origin && origin !== new URL(request.url).origin) {
+    if (request.method !== "GET" && !permittedMutationOrigin(request)) {
       return Response.json({ error: "Cross-origin inbox requests are not allowed." }, { status: 403 });
     }
     if (adminOnly && !isInboxAdmin(user)) return Response.json({ error: "Workspace admin access required." }, { status: 403 });
