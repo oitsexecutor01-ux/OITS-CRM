@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
-import { importRowSchema, normalizeCompanyName, normalizePhone } from "@/lib/validators";
+import { hasImportRowData, importRowSchema, normalizeCompanyName, normalizePhone } from "@/lib/validators";
 import { handleApiError } from "@/lib/api-helpers";
 
 const checkSchema = z.object({
@@ -62,8 +62,11 @@ export async function POST(request: Request) {
 
     const analyzed = parsed.rows.map((row) => {
       const validationErrors: string[] = [];
-      if (!row.companyName || row.companyName.trim().length < 2) {
-        validationErrors.push("Company Name is required (min 2 chars).");
+      if (!hasImportRowData(row)) {
+        validationErrors.push("This row has no data.");
+      }
+      if (row.companyName && row.companyName.trim().length < 2) {
+        validationErrors.push("Company Name must have at least 2 characters when provided.");
       }
       if (row.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email)) {
         validationErrors.push("Invalid email format.");
@@ -74,7 +77,7 @@ export async function POST(request: Request) {
       const normPhone = normalizePhone(row.phone);
       const normEmail = row.email ? row.email.trim().toLowerCase() : "";
 
-      const matchedCompany = normName ? companyByNorm.get(normName) : undefined;
+      const matchedCompany = nameKey ? companyByNorm.get(normName) : undefined;
       const matchedContactPhone = normPhone ? contactByPhone.get(normPhone) : undefined;
       const matchedContactEmail = normEmail ? contactByEmail.get(normEmail) : undefined;
       const matchedLeadPhone = normPhone ? leadByPhone.get(normPhone) : undefined;

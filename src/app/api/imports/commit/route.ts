@@ -1,10 +1,12 @@
 import type { Prisma } from "@prisma/client";
+import { randomUUID } from "node:crypto";
 import { withRealtime } from "@/lib/realtime/publish";
 import { assertLinkedWork } from "@/lib/work-access";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
-import { importCommitSchema, normalizeCompanyName } from "@/lib/validators";
+import { hasImportRowData, importCommitSchema, normalizeCompanyName } from "@/lib/validators";
+import { MISSING_COMPANY_NAME, MISSING_CONTACT_NAME } from "@/lib/bulk-data-import";
 import { handleApiError } from "@/lib/api-helpers";
 import { validateCompanyLinks } from "@/lib/record-links";
 
@@ -46,7 +48,7 @@ async function POSTHandler(request: Request) {
         skippedCount += 1;
         rowResults.push({
           rowNumber: row.rowNumber,
-          companyName: row.companyName,
+          companyName: row.companyName || MISSING_COMPANY_NAME,
           outcome: "SKIPPED",
           reason: "Skipped during duplicate review",
         });
@@ -55,23 +57,23 @@ async function POSTHandler(request: Request) {
 
       if (
         action === "REJECT" ||
-        !row.companyName ||
-        row.companyName.trim().length < 2 ||
+        !hasImportRowData(row) ||
+        (row.companyName.length > 0 && row.companyName.trim().length < 2) ||
         (row.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email))
       ) {
         rejectedCount += 1;
         rowResults.push({
           rowNumber: row.rowNumber,
-          companyName: row.companyName || "(empty)",
+          companyName: row.companyName || MISSING_COMPANY_NAME,
           outcome: "REJECTED",
-          reason: "Validation failed (invalid company name or email)",
+          reason: "Validation failed (empty row, invalid company name or email)",
         });
         continue;
       }
 
       const consentStatus = row.consentStatus ?? "UNKNOWN";
       const nameKey = normalizeCompanyName(row.companyName);
-      const normName = user.orgRole ? `sheet:${user.id}:${nameKey}` : nameKey;
+      const normName = nameKey ? user.orgRole ? `sheet:${user.id}:${nameKey}` : nameKey : `missing-company:${randomUUID()}`;
 
       try {
         if (action === "UPDATE" && (row.matchedCompanyId || row.matchedContactId)) {
@@ -104,7 +106,7 @@ async function POSTHandler(request: Request) {
               await tx.contact.create({
                 data: {
                   companyId: row.matchedCompanyId,
-                  name: row.contactName || row.companyName,
+                  name: row.contactName || MISSING_CONTACT_NAME,
                   phone: row.phone || null,
                   email: row.email || null,
                   preferredChannel: row.phone ? "PHONE" : "EMAIL",
@@ -127,7 +129,7 @@ async function POSTHandler(request: Request) {
             if (!company) {
               company = await tx.company.create({
                 data: {
-                  name: row.companyName,
+                  name: row.companyName || MISSING_COMPANY_NAME,
                   normalizedName: normName,
                   city: row.city || null,
                   industry: row.industry || null,
@@ -144,7 +146,7 @@ async function POSTHandler(request: Request) {
               await tx.contact.create({
                 data: {
                   companyId: company.id,
-                  name: row.contactName || `${row.companyName} Contact`,
+                  name: row.contactName || MISSING_CONTACT_NAME,
                   phone: row.phone || null,
                   email: row.email || null,
                   preferredChannel: row.phone ? "PHONE" : "EMAIL",
@@ -155,8 +157,8 @@ async function POSTHandler(request: Request) {
 
             await tx.lead.create({
               data: {
-                companyName: row.companyName,
-                contactName: row.contactName || `${row.companyName} Contact`,
+                companyName: row.companyName || MISSING_COMPANY_NAME,
+                contactName: row.contactName || MISSING_CONTACT_NAME,
                 phone: row.phone || null,
                 email: row.email || null,
                 city: row.city || null,
@@ -172,7 +174,7 @@ async function POSTHandler(request: Request) {
           addedCount += 1;
           rowResults.push({
             rowNumber: row.rowNumber,
-            companyName: row.companyName,
+            companyName: row.companyName || MISSING_COMPANY_NAME,
             outcome: "ADDED",
           });
         }
@@ -181,7 +183,7 @@ async function POSTHandler(request: Request) {
         rejectedCount += 1;
         rowResults.push({
           rowNumber: row.rowNumber,
-          companyName: row.companyName,
+          companyName: row.companyName || MISSING_COMPANY_NAME,
           outcome: "REJECTED",
           reason: err instanceof Error ? err.message : "Database error",
         });

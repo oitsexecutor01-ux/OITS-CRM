@@ -44,3 +44,28 @@ export function toggleService(value: string, choice: string, checked: boolean) {
   const selected = selectedServices(value);
   return (checked ? [...new Set([...selected, choice])] : selected.filter(item => item !== choice)).join("\n");
 }
+export function matchCategoryIds(serviceText: string | null | undefined, categories: ServiceCategory[]): string[] {
+  if (!serviceText) return [];
+  const entries = selectedServices(serviceText);
+  if (!entries.length) return [];
+  const byName = new Map(categories.map((cat) => [cat.name.trim().toLowerCase(), cat.id]));
+  const matched = new Set<string>();
+  for (const entry of entries) {
+    const colonIndex = entry.indexOf(":");
+    if (colonIndex > 0) {
+      const prefix = entry.slice(0, colonIndex).trim().toLowerCase();
+      const catId = byName.get(prefix);
+      if (catId) {
+        matched.add(catId);
+        continue;
+      }
+    }
+    const lower = entry.toLowerCase();
+    for (const cat of categories) {
+      if (cat.name.trim().toLowerCase() === lower || cat.services.some((s) => s.name.trim().toLowerCase() === lower)) {
+        matched.add(cat.id);
+      }
+    }
+  }
+  return [...matched];
+}

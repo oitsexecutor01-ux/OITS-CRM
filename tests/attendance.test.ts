@@ -2,7 +2,7 @@ import "./helpers/next-request-context";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
-import { attendanceActionSchema, attendanceDate } from "../src/lib/attendance";
+import { attendanceActionSchema, attendanceDate, distanceMeters, earlyCheckoutMinutes, earlyCheckoutNoteId, isEarlyCheckOut, isLateCheckIn, isWithinOfficeGeofence, lateMinutes, lateReasonNoteId, lateReasonSchema, officeGeofenceNoteId, officeGeofenceSchema, parseOfficeGeofence, resolveUserGeofence } from "../src/lib/attendance";
 import { nextWorkDate, priorityNoteId } from "../src/lib/attendance-review";
 
 test("attendance validates GPS and uses IST at midnight", () => {
@@ -81,7 +81,20 @@ test("attendance API enforces identity, read access and check-in/out transitions
         Object.assign(reminder, data); return { count: 1 };
       },
     },
-    personalNote: { create: async ({ data }: { data: { id: string; ownerId: string; content: string } }) => { notes.set(data.id, data); return data; } },
+    personalNote: {
+      findFirst: async ({ where }: { where: { id: string; ownerId?: string } }) => {
+        const note = notes.get(where.id);
+        if (!note) return null;
+        return !where.ownerId || note.ownerId === where.ownerId ? note : null;
+      },
+      create: async ({ data }: { data: { id: string; ownerId: string; content: string } }) => { notes.set(data.id, data); return data; },
+      upsert: async ({ where, create, update }: { where: { id: string }; create: { id: string; ownerId: string; content: string }; update: { content: string } }) => {
+        const existing = notes.get(where.id);
+        const saved = existing ? { ...existing, content: update.content } : create;
+        notes.set(where.id, saved);
+        return saved;
+      },
+    },
     attendance: {
       findFirst: async ({ where }: { where: Record<string, unknown> }) => [...history, ...(record ? [record] : [])].find((row) => row.userId === where.userId && row.workDate === where.workDate && !row.checkOutAt) ?? null,
       findUnique: async () => record?.workDate === attendanceDate() ? record : null,
@@ -125,7 +138,9 @@ test("attendance API enforces identity, read access and check-in/out transitions
     assert.equal(record!.checkInAccuracy, 12);
     assert(record!.checkInAt instanceof Date);
     assert.equal((await post("CHECK_IN")).status, 409);
-    assert.equal((await post("CHECK_OUT", { latitude: 13.1, accuracy: 20 })).status, 200);
+    const earlyExtra = isEarlyCheckOut(new Date()) ? { earlyCheckoutReason: "Personal appointment" } : {};
+    if (isEarlyCheckOut(new Date())) assert.equal((await post("CHECK_OUT", { latitude: 13.1, accuracy: 20 })).status, 400);
+    assert.equal((await post("CHECK_OUT", { latitude: 13.1, accuracy: 20, ...earlyExtra })).status, 200);
     assert.equal(record!.checkOutLatitude, 13.1);
     assert.equal(record!.checkOutAccuracy, 20);
     assert.equal((await post("CHECK_OUT")).status, 409);
@@ -178,11 +193,11 @@ test("attendance API enforces identity, read access and check-in/out transitions
       ],
       tomorrowPriority: "Call the customer",
     };
-    assert.equal((await post("CHECK_OUT", { review: { ...review, items: [{ ...review.items[0], id: "other-task" }] } })).status, 409);
-    assert.equal((await post("CHECK_OUT", { review: { ...review, items: [{ ...review.items[0], version: 99 }] } })).status, 409);
+    assert.equal((await post("CHECK_OUT", { review: { ...review, items: [{ ...review.items[0], id: "other-task" }] }, ...earlyExtra })).status, 409);
+    assert.equal((await post("CHECK_OUT", { review: { ...review, items: [{ ...review.items[0], version: 99 }] }, ...earlyExtra })).status, 409);
     assert.equal(record!.checkOutAt, null);
     assert.equal(task.status, "TODO");
-    assert.equal((await post("CHECK_OUT", { review })).status, 200);
+    assert.equal((await post("CHECK_OUT", { review, ...earlyExtra })).status, 200);
     assert.equal(task.status, "COMPLETED");
     assert.equal(task.version, 2);
     assert.equal(taskUpdates.length, 1);
@@ -211,4 +226,55 @@ test("attendance API enforces identity, read access and check-in/out transitions
     person.isActive = false;
     assert.equal((await post("CHECK_IN")).status, 401);
   } finally { restores.reverse().forEach((restore) => restore()); }
+});
+
+test("late check-in helpers detect after 10:00 AM IST and validate reason", () => {
+  // 10:00 AM IST = 04:30 UTC
+  assert.equal(isLateCheckIn("2026-12-01T04:29:00Z"), false);
+  assert.equal(isLateCheckIn("2026-12-01T04:30:00Z"), false);
+  assert.equal(lateMinutes("2026-12-01T04:30:00Z"), 0);
+  // 10:01 AM IST = 04:31 UTC
+  assert.equal(isLateCheckIn("2026-12-01T04:31:00Z"), true);
+  assert.equal(lateMinutes("2026-12-01T04:31:00Z"), 1);
+  // 11:15 AM IST = 05:45 UTC
+  assert.equal(lateMinutes("2026-12-01T05:45:00Z"), 75);
+  assert.equal(lateReasonNoteId("u1", "2026-12-01"), "attendance-late-reason:u1:2026-12-01");
+  assert.equal(lateReasonSchema.safeParse({ date: "2026-12-01", reason: "   " }).success, false);
+  assert.equal(lateReasonSchema.safeParse({ date: "2026-12-01", reason: "Traffic delay" }).success, true);
+  // 7:00 PM IST = 13:30 UTC
+  assert.equal(isEarlyCheckOut("2026-12-01T13:29:00Z"), true);
+  assert.equal(earlyCheckoutMinutes("2026-12-01T13:29:00Z"), 1);
+  assert.equal(isEarlyCheckOut("2026-12-01T13:30:00Z"), false);
+  assert.equal(earlyCheckoutMinutes("2026-12-01T13:30:00Z"), 0);
+  assert.equal(earlyCheckoutNoteId("u1", "2026-12-01"), "attendance-early-checkout:u1:2026-12-01");
+  assert.equal(attendanceActionSchema.safeParse({ action: "CHECK_IN", latitude: 0, longitude: 0, accuracy: 10, earlyCheckoutReason: "Early" }).success, false);
+  assert.equal(attendanceActionSchema.safeParse({ action: "CHECK_OUT", latitude: 0, longitude: 0, accuracy: 10, earlyCheckoutReason: "Doctor visit" }).success, true);
+});
+
+test("office geofence calculates distance and respects radius and exemptions", () => {
+  const office = officeGeofenceSchema.parse({
+    enabled: true,
+    latitude: 13.0827,
+    longitude: 80.2707,
+    radiusMeters: 50,
+    exemptUserIds: ["field-1"],
+    userLocations: {
+      "branch-1": { latitude: 13.05, longitude: 80.25, radiusMeters: 100 },
+    },
+  });
+  assert.equal(office.exemptUserIds.length, 1);
+  assert.equal(resolveUserGeofence("staff-1", office)?.mode, "office");
+  assert.equal(resolveUserGeofence("field-1", office)?.mode, "exempt");
+  assert.deepEqual(resolveUserGeofence("branch-1", office), { mode: "custom", latitude: 13.05, longitude: 80.25, radiusMeters: 100 });
+  assert.equal(distanceMeters(13.0827, 80.2707, 13.0827, 80.2707), 0);
+  // ~22m north (inside 50m radius)
+  assert.equal(isWithinOfficeGeofence(13.0829, 80.2707, office).allowed, true);
+  // ~222m north (outside 50m radius)
+  const outside = isWithinOfficeGeofence(13.0847, 80.2707, office);
+  assert.equal(outside.allowed, false);
+  assert(outside.distanceMeters > 200);
+  assert.deepEqual(parseOfficeGeofence(JSON.stringify(office)), office);
+  assert.equal(parseOfficeGeofence("invalid-json"), null);
+  assert.equal(officeGeofenceNoteId("org-1"), "attendance-office-geofence:org-1");
+  assert.equal(officeGeofenceSchema.safeParse({ ...office, radiusMeters: 5 }).success, false);
 });

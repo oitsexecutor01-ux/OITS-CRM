@@ -35,6 +35,7 @@ import {
 import { ENQUIRY_STAGES, formatCurrency, formatDateTime } from "@/lib/utils";
 import { DashboardCalendar } from "@/components/DashboardCalendar";
 import { useAuth } from "@/components/AppShell";
+import { DashboardAttendanceButton } from "@/components/DashboardAttendanceButton";
 
 interface DashboardData {
   dailyOps: {
@@ -236,6 +237,7 @@ export default function DashboardPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <DashboardAttendanceButton />
           <Link href="/today-calendar" className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-90">
             <CalendarDays size={15} /> Today Calendar
           </Link>
@@ -320,7 +322,7 @@ export default function DashboardPage() {
       )}
 
       {loading ? (
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <div data-dashboard-loading="" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           {[1, 2, 3, 4].map((i) => (
             <div key={i} className="h-28 animate-pulse rounded-2xl bg-white border border-slate-200" />
           ))}

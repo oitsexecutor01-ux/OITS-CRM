@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronDown, LoaderCircle, Send, Sparkles, Trash2, X } from "lucide-react";
-import { AiRobotAvatar } from "./AiRobotAvatar";
+import { ChevronDown, LoaderCircle, Send, Settings, Sparkles, Trash2, X } from "lucide-react";
+import { AiRobotAvatar, type RobotMood, type RobotStyle } from "./AiRobotAvatar";
+import { isLateCheckIn, OFFICE_END_HOUR, OFFICE_END_MINUTE } from "@/lib/attendance";
 import { useLiveRefresh } from "./RealtimeProvider";
 import type { AiWorkContext } from "@/lib/ai-work-context";
 import { formatInTimezone } from "@/lib/timezone";
@@ -13,31 +14,86 @@ import { clampAiLauncher } from "@/lib/ai-launcher-position";
 type Message = { role: "user" | "assistant"; content: string };
 const suggestions = ["Innaiku enna work pending?", "Which follow-ups need attention first?", "Summarize my team's tasks and daily logs"];
 
+const ROBOT_STYLE_KEY = "oits-ai-robot-style";
+const ROBOT_THEME_SYNC_KEY = "oits-ai-robot-theme-sync";
+
 export function AiAssistant() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [hint, setHint] = useState(true);
+  const [showSettings, setShowSettings] = useState(false);
+  const [robotStyle, setRobotStyle] = useState<RobotStyle>("sprout");
+  const [themeSync, setThemeSync] = useState(true);
+  const [celebrateText, setCelebrateText] = useState("");
+  const prevPendingTasks = useRef<number | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [work, setWork] = useState<AiWorkContext | null>(null);
   const [workError, setWorkError] = useState("");
+  const [isLateToday, setIsLateToday] = useState(false);
+  const [nowMs, setNowMs] = useState<number>(() => 0);
   const launcher = useRef<HTMLButtonElement>(null);
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
+  const [roaming, setRoaming] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const isDraggingRef = useRef(false);
   const drag = useRef<{ pointerId: number; x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const pending = useRef<AbortController | null>(null);
   const sending = useRef(false);
+  useEffect(() => {
+    void Promise.resolve().then(() => {
+      try {
+        const savedStyle = window.localStorage.getItem(ROBOT_STYLE_KEY);
+        if (savedStyle === "sprout" || savedStyle === "oits") setRobotStyle(savedStyle);
+        const savedSync = window.localStorage.getItem(ROBOT_THEME_SYNC_KEY);
+        if (savedSync === "0") setThemeSync(false);
+      } catch {
+        // Ignore storage access errors.
+      }
+    });
+  }, []);
+
+  const updateRobotStyle = (next: RobotStyle) => {
+    setRobotStyle(next);
+    try {
+      window.localStorage.setItem(ROBOT_STYLE_KEY, next);
+    } catch {
+      // Ignore storage access errors.
+    }
+  };
+
+  const toggleThemeSync = (checked: boolean) => {
+    setThemeSync(checked);
+    try {
+      window.localStorage.setItem(ROBOT_THEME_SYNC_KEY, checked ? "1" : "0");
+    } catch {
+      // Ignore storage access errors.
+    }
+  };
+
   const loadWork = useCallback(async (signal: AbortSignal) => {
     try {
       const response = await fetch("/api/ai-assistant", { cache: "no-store", signal });
       const data = await response.json();
       if (response.status === 403) throw new Error("AI summary access is disabled. Ask your company owner to enable assistant · read in Team & Roles.");
       if (!response.ok) throw new Error(data.error || "Could not read your work summary.");
-      if (!signal.aborted) { setWork(data); setWorkError(""); }
+      if (!signal.aborted) {
+        const nextPending = typeof data?.counts?.taskPending === "number" ? data.counts.taskPending : null;
+        if (prevPendingTasks.current !== null && nextPending !== null && nextPending < prevPendingTasks.current) {
+          const finished = prevPendingTasks.current - nextPending;
+          setCelebrateText(`Super! 🎉 ${finished} task${finished > 1 ? "s" : ""} finished!`);
+          setHint(true);
+          window.setTimeout(() => setCelebrateText(""), 7000);
+        }
+        if (nextPending !== null) prevPendingTasks.current = nextPending;
+        setWork(data);
+        setWorkError("");
+      }
     } catch (failure) {
       if (!signal.aborted) setWorkError(failure instanceof Error ? failure.message : "Could not read your work summary.");
     }
@@ -47,7 +103,78 @@ export function AiAssistant() {
     void Promise.resolve().then(() => { if (!controller.signal.aborted) return loadWork(controller.signal); });
     return () => controller.abort();
   }, [loadWork]);
+  const loadAttendanceMood = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const response = await fetch("/api/attendance", { cache: "no-store", signal });
+      if (!response.ok) return;
+      const data = await response.json();
+      const checkInAt = data?.todayRecord?.checkInAt;
+      if (!signal?.aborted) {
+        setIsLateToday(typeof checkInAt === "string" && isLateCheckIn(checkInAt));
+      }
+    } catch {
+      // Keep default robot mood if attendance cannot be read.
+    }
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    void Promise.resolve().then(() => { if (!controller.signal.aborted) return loadAttendanceMood(controller.signal); });
+    return () => controller.abort();
+  }, [loadAttendanceMood]);
+  useLiveRefresh(["attendance"], () => loadAttendanceMood());
   useLiveRefresh(["follow-ups", "tasks", "daily-logs", "team"], loadWork);
+
+  useEffect(() => {
+    const tick = () => setNowMs(Date.now());
+    void Promise.resolve().then(tick);
+    const id = window.setInterval(tick, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const dueSoonAlert = (() => {
+    if (!work || !nowMs) return null;
+    // 1. Check upcoming follow-ups due within the next 60 minutes.
+    const soonFollowUp = work.records.upcomingFollowUps.find((f) => {
+      const dueMs = new Date(f.dueAt).getTime();
+      return Number.isFinite(dueMs) && dueMs > nowMs && dueMs - nowMs <= 60 * 60_000;
+    });
+    if (soonFollowUp) {
+      const minsLeft = Math.max(1, Math.round((new Date(soonFollowUp.dueAt).getTime() - nowMs) / 60_000));
+      return {
+        title: "Due within 1 hour!",
+        text: `${soonFollowUp.title} is due in ${minsLeft}m.`,
+      };
+    }
+    // 2. Check pending tasks due today within 1 hour of office end time (6:00 PM - 7:00 PM IST).
+    const todayTasks = work.records.pendingTasks.filter((t) => t.dueDate === work.today);
+    if (todayTasks.length > 0) {
+      const officeEndMs = new Date(
+        `${work.today}T${String(OFFICE_END_HOUR).padStart(2, "0")}:${String(OFFICE_END_MINUTE).padStart(2, "0")}:00+05:30`,
+      ).getTime();
+      const diffMs = officeEndMs - nowMs;
+      if (diffMs > 0 && diffMs <= 60 * 60_000) {
+        const minsLeft = Math.max(1, Math.round(diffMs / 60_000));
+        return {
+          title: "1 hour left today!",
+          text: `${todayTasks.length} task${todayTasks.length > 1 ? "s" : ""} due today (${minsLeft}m left before 7:00 PM).`,
+        };
+      }
+    }
+    return null;
+  })();
+
+  const isBeforeNoonIst = (() => {
+    if (!nowMs) return false;
+    const hourStr = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kolkata",
+      hour: "2-digit",
+      hourCycle: "h23",
+    }).format(new Date(nowMs));
+    return Number(hourStr) < 12;
+  })();
+
+  const showLateMood = isLateToday && isBeforeNoonIst;
+  const robotMood: RobotMood = dueSoonAlert ? "urgent" : showLateMood ? "late" : "default";
 
   useEffect(() => () => pending.current?.abort(), []);
   useEffect(() => {
@@ -55,6 +182,32 @@ export function AiAssistant() {
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
   }, []);
+  useEffect(() => {
+    if (open || hovered) return;
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced) return;
+
+    const roamOnce = () => {
+      if (document.hidden || isDraggingRef.current) return;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const btnSize = 96;
+      const minX = vw >= 1024 ? 276 : 16;
+      const maxX = Math.max(minX, vw - btnSize - 24);
+      const minY = 96;
+      const maxY = Math.max(minY, vh - btnSize - (vw >= 1024 ? 48 : 112));
+      const nextX = Math.round(minX + Math.random() * (maxX - minX));
+      const nextY = Math.round(minY + Math.random() * (maxY - minY));
+      setRoaming(true);
+      setPosition(clampAiLauncher({ x: nextX, y: nextY }, vw, vh));
+    };
+
+    const id = window.setInterval(roamOnce, 22_000);
+    return () => window.clearInterval(id);
+  }, [open, hovered]);
+
   useEffect(() => {
     if (open) input.current?.focus();
   }, [open]);
@@ -93,18 +246,94 @@ export function AiAssistant() {
   }
 
   return (
-    <div className="fixed bottom-[calc(104px+env(safe-area-inset-bottom,0px))] right-4 z-40 sm:right-6 lg:bottom-16"
-      style={!open && position ? { left: position.x, top: position.y, right: "auto", bottom: "auto" } : undefined}>
+    <div
+      className="fixed bottom-[calc(104px+env(safe-area-inset-bottom,0px))] right-4 z-40 sm:right-6 lg:bottom-16"
+      style={
+        !open && position
+          ? {
+              left: position.x,
+              top: position.y,
+              right: "auto",
+              bottom: "auto",
+              transition: roaming
+                ? "left 3.2s ease-in-out, top 3.2s ease-in-out"
+                : "none",
+            }
+          : undefined
+      }
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
       {open && (
         <section id="oits-ai-chat" role="dialog" aria-modal="false" aria-labelledby="oits-ai-title"
           onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}
           className="absolute bottom-0 right-0 flex h-[min(560px,calc(100dvh-220px))] min-h-0 w-[min(380px,calc(100vw-32px))] flex-col overflow-hidden rounded-3xl border border-border bg-card text-card-foreground shadow-2xl lg:h-[min(560px,calc(100dvh-100px))]">
           <header className="flex shrink-0 items-center gap-3 border-b border-border bg-muted/50 px-4 py-3">
-            <AiRobotAvatar className="h-11 w-11 shrink-0" />
+            <AiRobotAvatar className="h-11 w-11 shrink-0" mood={robotMood} style={robotStyle} themeSync={themeSync} />
             <div className="flex-1"><h2 id="oits-ai-title" className="text-sm font-bold">OITS AI</h2><p className="text-[11px] text-muted-foreground">Your work & team · Tamil / English</p></div>
+            <button
+              type="button"
+              onClick={() => setShowSettings((prev) => !prev)}
+              aria-label="Robot settings"
+              aria-pressed={showSettings}
+              title="Robot settings"
+              className={`rounded-lg p-2 transition hover:bg-muted ${showSettings ? "bg-muted text-primary" : ""}`}
+            >
+              <Settings size={16} />
+            </button>
             <button type="button" disabled={busy || !messages.length} onClick={() => { setMessages([]); setError(""); setDraft(""); input.current?.focus(); }} aria-label="New AI chat" title="New chat" className="rounded-lg p-2 hover:bg-muted disabled:opacity-30"><Trash2 size={16} /></button>
             <button type="button" onClick={close} aria-label="Minimize AI chat" className="rounded-lg p-2 hover:bg-muted"><ChevronDown size={19} /></button>
           </header>
+          {showSettings && (
+            <div className="shrink-0 space-y-3 border-b border-border bg-background/95 px-4 py-3 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-foreground">Choose Robot Style</span>
+                <button
+                  type="button"
+                  onClick={() => setShowSettings(false)}
+                  aria-label="Close robot settings"
+                  className="rounded p-1 text-muted-foreground hover:bg-muted"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => updateRobotStyle("sprout")}
+                  className={`flex flex-col items-center gap-1 rounded-xl border p-2.5 transition ${
+                    robotStyle === "sprout"
+                      ? "border-primary bg-primary/10 ring-1 ring-primary"
+                      : "border-border hover:bg-muted"
+                  }`}
+                >
+                  <AiRobotAvatar className="h-12 w-12" style="sprout" themeSync={themeSync} />
+                  <span className="font-semibold">Sprout Bot</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateRobotStyle("oits")}
+                  className={`flex flex-col items-center gap-1 rounded-xl border p-2.5 transition ${
+                    robotStyle === "oits"
+                      ? "border-primary bg-primary/10 ring-1 ring-primary"
+                      : "border-border hover:bg-muted"
+                  }`}
+                >
+                  <AiRobotAvatar className="h-12 w-12" style="oits" themeSync={themeSync} />
+                  <span className="font-semibold">OITS Bot</span>
+                </button>
+              </div>
+              <label className="flex cursor-pointer items-center justify-between gap-2 pt-0.5 text-[11px] text-muted-foreground">
+                <span>Match robot glow to CRM theme</span>
+                <input
+                  type="checkbox"
+                  checked={themeSync}
+                  onChange={(e) => toggleThemeSync(e.target.checked)}
+                  className="h-4 w-4 accent-primary"
+                />
+              </label>
+            </div>
+          )}
           <div role="log" aria-label="AI conversation" aria-live="polite" className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4">
             <div className="space-y-3 rounded-2xl rounded-tl-sm bg-muted p-3 text-sm leading-relaxed">
               <p className="font-semibold">Your work at a glance</p>
@@ -138,16 +367,23 @@ export function AiAssistant() {
         </section>
       )}
       {!open && <>
-        {hint && <div className="hidden sm:block absolute bottom-[76px] right-0 w-60 rounded-2xl rounded-br-sm border border-border bg-card p-3 pr-7 text-sm text-card-foreground shadow-lg">
-          <button type="button" onClick={() => setHint(false)} aria-label="Dismiss AI greeting" className="absolute right-2 top-2 rounded p-1 text-muted-foreground hover:bg-muted"><X size={12} /></button>
-          <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-primary"><Sparkles size={13} /> Your work update</p>
-          <button type="button" onClick={() => { setOpen(true); setHint(false); }} className="text-left text-xs leading-relaxed">{workError || summary}<span className="mt-1 block text-[10px] text-muted-foreground">Your accessible team · Tap to review</span></button>
+        {hint && <div className="hidden sm:block absolute bottom-[106px] right-0 w-60 rounded-2xl rounded-br-sm border border-border bg-card p-3 pr-7 text-sm text-card-foreground shadow-lg">
+          <button type="button" onClick={() => { setHint(false); setCelebrateText(""); }} aria-label="Dismiss AI greeting" className="absolute right-2 top-2 rounded p-1 text-muted-foreground hover:bg-muted"><X size={12} /></button>
+          <p className={`mb-1 flex items-center gap-1.5 text-xs font-semibold ${celebrateText ? "text-emerald-600" : dueSoonAlert ? "text-amber-600" : isLateToday ? "text-rose-600" : "text-primary"}`}>
+            <Sparkles size={13} /> {celebrateText ? "Awesome work!" : dueSoonAlert ? dueSoonAlert.title : isLateToday ? "Late entry noted" : "Your work update"}
+          </p>
+          <button type="button" onClick={() => { setOpen(true); setHint(false); setCelebrateText(""); }} className="text-left text-xs leading-relaxed">
+            {celebrateText || (dueSoonAlert ? dueSoonAlert.text : workError || summary)}
+            <span className="mt-1 block text-[10px] text-muted-foreground">Your accessible team · Tap to review</span>
+          </button>
         </div>}
         <button ref={launcher} type="button"
           onPointerDown={event => {
             if (!event.isPrimary || event.button !== 0) return;
             const rect = event.currentTarget.getBoundingClientRect();
             suppressClick.current = false;
+            isDraggingRef.current = true;
+            setRoaming(false);
             drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, left: rect.left, top: rect.top, moved: false };
             event.currentTarget.setPointerCapture(event.pointerId);
           }}
@@ -163,10 +399,11 @@ export function AiAssistant() {
           onPointerUp={event => {
             if (drag.current?.pointerId !== event.pointerId) return;
             drag.current = null;
+            isDraggingRef.current = false;
             if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
           }}
-          onPointerCancel={() => { drag.current = null; }}
-          onLostPointerCapture={() => { drag.current = null; }}
+          onPointerCancel={() => { drag.current = null; isDraggingRef.current = false; }}
+          onLostPointerCapture={() => { drag.current = null; isDraggingRef.current = false; }}
           onKeyDown={event => {
             const steps: Record<string, [number, number]> = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] };
             const step = steps[event.key];
@@ -179,9 +416,8 @@ export function AiAssistant() {
           onClick={event => {
             if (suppressClick.current && event.detail !== 0) { suppressClick.current = false; return; }
             setOpen(true); setHint(false);
-          }} aria-label="Open OITS AI assistant" aria-describedby="ai-move-help" aria-expanded={open} aria-controls="oits-ai-chat" title="Drag to move · Click to chat" className="group relative flex h-16 w-16 touch-none select-none cursor-grab items-center justify-center rounded-full bg-transparent active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
-          <AiRobotAvatar className="h-[60px] w-[60px]" />
-          <span className="absolute bottom-0 right-0 rounded-full border-2 border-card bg-primary px-1.5 py-0.5 text-[9px] font-bold text-primary-foreground">AI</span>
+          }} aria-label="Open OITS AI assistant" aria-describedby="ai-move-help" aria-expanded={open} aria-controls="oits-ai-chat" title="Drag to move · Click to chat" className="group relative flex h-24 w-24 touch-none select-none cursor-grab items-center justify-center bg-transparent active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
+          <AiRobotAvatar className="h-[92px] w-[92px]" mood={robotMood} style={robotStyle} themeSync={themeSync} />
         </button>
         <span id="ai-move-help" className="sr-only">Drag to move, or use arrow keys when focused. Click or press Enter to open chat.</span>
       </>}

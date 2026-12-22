@@ -342,6 +342,12 @@ export const importRowSchema = z.object({
   matchedContactId: z.string().optional().nullable(),
 });
 
+export function hasImportRowData(row: z.infer<typeof importRowSchema>) {
+  return [row.companyName, row.contactName, row.phone, row.email, row.city, row.industry, row.notes]
+    .some(value => value.trim()) || (row.source !== "Excel Import" && Boolean(row.source.trim())) ||
+    Boolean(row.consentStatus && row.consentStatus !== "UNKNOWN");
+}
+
 export const importCommitSchema = z.object({
   fileName: z.string().trim().min(1),
   rows: z.array(importRowSchema).min(1).max(2000),

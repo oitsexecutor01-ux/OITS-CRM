@@ -127,5 +127,26 @@ html .crm-sidebar :is(.text-white, .text-slate-100, .text-slate-300) { color: va
 html .crm-sidebar :is(.text-slate-400, .text-indigo-300, .text-indigo-400) { color: var(--muted-foreground); }
 html .crm-sidebar :is(.border-slate-800, .border-slate-700) { border-color: var(--sidebar-border); }
 html .crm-sidebar :is(.bg-slate-800, .bg-slate-800\/80, .bg-slate-900\/70) { background: var(--sidebar-accent); }
+
+@keyframes sprout-robot-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+@keyframes sprout-robot-shadow {
+  0%, 100% { transform: scaleX(1); opacity: 0.22; }
+  50% { transform: scaleX(0.76); opacity: 0.12; }
+}
+.sprout-robot-float {
+  animation: sprout-robot-float 2.6s ease-in-out infinite;
+}
+.sprout-robot-shadow {
+  animation: sprout-robot-shadow 2.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sprout-robot-float,
+  .sprout-robot-shadow {
+    animation: none;
+  }
+}
 html .crm-sidebar :is(.hover\:bg-slate-800, .hover\:bg-slate-800\/80, .hover\:bg-slate-700):hover { background: var(--sidebar-accent); color: var(--sidebar-foreground); }
 html .crm-sidebar .bg-indigo-600, html .crm-sidebar .bg-indigo-600 .text-white { color: var(--primary-foreground); }

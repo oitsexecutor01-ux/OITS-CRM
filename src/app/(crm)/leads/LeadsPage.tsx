@@ -7,6 +7,8 @@ import { RecordDataStatus } from "@/components/RecordDataStatus";
 import { PageHelp } from "@/components/PageHelp";
 import { PlanLimitBanner, usePlanLimit } from "@/components/PlanLimitBanner";
 import { ServicePicker } from "@/components/ServicePicker";
+import { CategoryPipelineTabs, UNCATEGORIZED_PIPELINE, useServiceCategories } from "@/components/CategoryPipelineTabs";
+import { matchCategoryIds } from "@/lib/service-catalog";
 import { DashboardCalendar } from "@/components/DashboardCalendar";
 import { PipelineRemoveButton } from "@/components/PipelineRemoveButton";
 import { WorkflowActions } from "@/components/WorkflowActions";
@@ -77,6 +79,8 @@ export default function LeadsPage() {
   const canWriteActivity = user ? hasUserPermission(user, "activities:write") : false;
 
   const [viewMode, setViewMode] = useState<"pipeline" | "list">("pipeline");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const catalogCategories = useServiceCategories();
   const [movingId, setMovingId] = useState<string | null>(null);
   const [leads, setLeads] = useState<LeadRow[]>([]);
   const [staff, setStaff] = useState<{ id: string; name: string }[]>([]);
@@ -329,6 +333,39 @@ export default function LeadsPage() {
 
   const limit = usePlanLimit("Lead");
 
+  const countBaseLeads = viewMode === "pipeline"
+    ? leads.filter(lead => lead.status !== "CONVERTED" && (!statusFilter || leadPipelineStage(lead.status) === statusFilter))
+    : leads;
+  const leadCategoryCounts: Record<string, number> = {};
+  let leadUncategorizedCount = 0;
+  const leadCategoryMap = new Map<string, string[]>();
+  for (const lead of leads) {
+    const serviceText = savedSalesProfile(lead.profile)?.service || "";
+    const matched = matchCategoryIds(serviceText, catalogCategories);
+    leadCategoryMap.set(lead.id, matched);
+  }
+  for (const lead of countBaseLeads) {
+    const matched = leadCategoryMap.get(lead.id) ?? [];
+    if (matched.length === 0) leadUncategorizedCount++;
+    else for (const cid of matched) leadCategoryCounts[cid] = (leadCategoryCounts[cid] ?? 0) + 1;
+  }
+  const effectiveLeadCategory =
+    categoryFilter !== "all" && categoryFilter !== UNCATEGORIZED_PIPELINE && !catalogCategories.some(c => c.id === categoryFilter)
+      ? "all"
+      : categoryFilter;
+  const filterLeadByCategory = (lead: LeadRow, target: string) => {
+    if (target === "all") return true;
+    const matched = leadCategoryMap.get(lead.id) ?? [];
+    return target === UNCATEGORIZED_PIPELINE ? matched.length === 0 : matched.includes(target);
+  };
+  const visibleLeads = leads.filter(lead => filterLeadByCategory(lead, effectiveLeadCategory));
+  const leadSections = catalogCategories.length > 0 && effectiveLeadCategory === "all"
+    ? [
+        ...catalogCategories.map(cat => ({ id: cat.id, name: cat.name, items: countBaseLeads.filter(l => filterLeadByCategory(l, cat.id)) })),
+        ...(leadUncategorizedCount > 0 ? [{ id: UNCATEGORIZED_PIPELINE, name: "Uncategorized", items: countBaseLeads.filter(l => filterLeadByCategory(l, UNCATEGORIZED_PIPELINE)) }] : []),
+      ]
+    : null;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -391,27 +428,77 @@ export default function LeadsPage() {
         <button type="button" onClick={() => setViewMode("pipeline")} className={`rounded-lg px-4 py-2 text-xs font-semibold ${viewMode === "pipeline" ? "bg-indigo-600 text-white" : "bg-white text-slate-600"}`}>Pipeline</button>
         <button type="button" onClick={() => setViewMode("list")} className={`rounded-lg px-4 py-2 text-xs font-semibold ${viewMode === "list" ? "bg-indigo-600 text-white" : "bg-white text-slate-600"}`}>List & History</button>
       </div>
+      <CategoryPipelineTabs
+        categories={catalogCategories}
+        activeId={effectiveLeadCategory}
+        onChange={setCategoryFilter}
+        counts={leadCategoryCounts}
+        totalCount={countBaseLeads.length}
+        uncategorizedCount={leadUncategorizedCount}
+      />
       {viewMode === "pipeline" ? <>
         {loadError && <p role="alert" className="text-sm text-rose-600">{loadError}</p>}
-        {loading ? <p className="text-sm text-slate-500">Loading leads…</p> : <div className="flex gap-4 overflow-x-auto pb-4">
-          {LEAD_PIPELINE.filter((column) => !statusFilter || column.key === statusFilter).map((column) => {
-            const items = leads.filter((lead) => leadPipelineStage(lead.status) === column.key);
-            return <section key={column.key} className="w-72 shrink-0 space-y-3 rounded-2xl border border-slate-200 bg-slate-100/70 p-3">
-              <h2 className="flex justify-between px-1 text-sm font-bold text-slate-700"><span>{column.label}</span><span>{items.length}</span></h2>
-              {items.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-400">No leads</p>}
-              {items.map((lead) => <article key={lead.id} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-                <div><h3 className="text-sm font-bold text-slate-900">{lead.companyName}</h3><RecordDataStatus step="LEADS" recordId={lead.id} /><p className="text-xs text-slate-500">{lead.contactName}</p></div>
-                <p className="text-xs text-slate-600">{[lead.phone, lead.email].filter(Boolean).join(" · ")}</p>
-                <p className="text-xs text-slate-500">{lead.source} · {lead.assignedStaff?.name || "Unassigned"}</p>
-                {canWrite && canEditWork(user, lead.assignedStaffId) && <select aria-label={`Stage for ${lead.companyName}`} value={leadPipelineStage(lead.status)} disabled={movingId !== null} onChange={(event) => { void moveLead(lead, event.target.value as LeadRow["status"]); }} className="w-full rounded-lg border border-slate-200 p-2 text-xs">{LEAD_PIPELINE.map((stage) => <option key={stage.key} value={stage.key}>{stage.label}</option>)}</select>}
-                <div className="flex flex-wrap gap-2">
-                  <WorkflowActions step="LEADS" recordId={lead.id} />
-                  <PipelineRemoveButton resource="leads" id={lead.id} name={lead.companyName} onRemoved={() => setLeads(rows => rows.filter(row => row.id !== lead.id))} />
-                  <button type="button" onClick={() => { void openOutreach(lead); }} className="text-xs font-semibold text-slate-600">Outreach</button>
-                  {canWrite && canEditWork(user, lead.assignedStaffId) && <button type="button" onClick={() => openEdit(lead)} className="text-xs font-semibold text-indigo-600">Edit</button>}
-                  {canConvert && canEditWork(user, lead.assignedStaffId) && <button type="button" onClick={() => openConvert(lead)} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white">Go to Enquiry →</button>}
+        {loading ? <p className="text-sm text-slate-500">Loading leads…</p> : leadSections ? (
+          <div className="space-y-6">
+            {leadSections.map(sec => (
+              <div key={sec.id} className="space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-bold text-slate-800">{sec.name}</h2>
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">{sec.items.length}</span>
                 </div>
-              </article>)}
+                <div className="flex gap-4 overflow-x-auto pb-4">
+                  {LEAD_PIPELINE.filter((column) => !statusFilter || column.key === statusFilter).map((column) => {
+                    const items = sec.items.filter((lead) => leadPipelineStage(lead.status) === column.key);
+                    return <section key={`${sec.id}-${column.key}`} className="w-72 shrink-0 space-y-3 rounded-2xl border border-slate-200 bg-slate-100/70 p-3">
+                      <h3 className="flex justify-between px-1 text-sm font-bold text-slate-700"><span>{column.label}</span><span>{items.length}</span></h3>
+                      {items.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-400">No leads</p>}
+                      {items.map((lead) => {
+                        const matchedNames = (leadCategoryMap.get(lead.id) ?? []).map(id => catalogCategories.find(c => c.id === id)?.name).filter(Boolean) as string[];
+                        return <article key={lead.id} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+                          <div><h4 className="text-sm font-bold text-slate-900">{lead.companyName}</h4><RecordDataStatus step="LEADS" recordId={lead.id} /><p className="text-xs text-slate-500">{lead.contactName}</p></div>
+                          {matchedNames.length > 0 && <div className="flex flex-wrap gap-1">{matchedNames.map(name => <span key={name} className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">{name}</span>)}</div>}
+                          <p className="text-xs text-slate-600">{[lead.phone, lead.email].filter(Boolean).join(" · ")}</p>
+                          <p className="text-xs text-slate-500">{lead.source} · {lead.assignedStaff?.name || "Unassigned"}</p>
+                          {canWrite && canEditWork(user, lead.assignedStaffId) && <select aria-label={`Stage for ${lead.companyName}`} value={leadPipelineStage(lead.status)} disabled={movingId !== null} onChange={(event) => { void moveLead(lead, event.target.value as LeadRow["status"]); }} className="w-full rounded-lg border border-slate-200 p-2 text-xs">{LEAD_PIPELINE.map((stage) => <option key={stage.key} value={stage.key}>{stage.label}</option>)}</select>}
+                          <div className="flex flex-wrap gap-2">
+                            <WorkflowActions step="LEADS" recordId={lead.id} />
+                            <PipelineRemoveButton resource="leads" id={lead.id} name={lead.companyName} onRemoved={() => setLeads(rows => rows.filter(row => row.id !== lead.id))} />
+                            <button type="button" onClick={() => { void openOutreach(lead); }} className="text-xs font-semibold text-slate-600">Outreach</button>
+                            {canWrite && canEditWork(user, lead.assignedStaffId) && <button type="button" onClick={() => openEdit(lead)} className="text-xs font-semibold text-indigo-600">Edit</button>}
+                            {canConvert && canEditWork(user, lead.assignedStaffId) && <button type="button" onClick={() => openConvert(lead)} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white">Go to Enquiry →</button>}
+                          </div>
+                        </article>;
+                      })}
+                    </section>;
+                  })}
+                  {statusFilter === "CONVERTED" && <p className="text-sm text-slate-500">Converted leads are available in List & History.</p>}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : <div className="flex gap-4 overflow-x-auto pb-4">
+          {LEAD_PIPELINE.filter((column) => !statusFilter || column.key === statusFilter).map((column) => {
+            const items = visibleLeads.filter((lead) => leadPipelineStage(lead.status) === column.key);
+            return <section key={`${effectiveLeadCategory}-${column.key}`} className="w-72 shrink-0 space-y-3 rounded-2xl border border-slate-200 bg-slate-100/70 p-3">
+              <h3 className="flex justify-between px-1 text-sm font-bold text-slate-700"><span>{column.label}</span><span>{items.length}</span></h3>
+              {items.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-400">No leads</p>}
+              {items.map((lead) => {
+                const matchedNames = (leadCategoryMap.get(lead.id) ?? []).map(id => catalogCategories.find(c => c.id === id)?.name).filter(Boolean) as string[];
+                return <article key={lead.id} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+                  <div><h4 className="text-sm font-bold text-slate-900">{lead.companyName}</h4><RecordDataStatus step="LEADS" recordId={lead.id} /><p className="text-xs text-slate-500">{lead.contactName}</p></div>
+                  {matchedNames.length > 0 && <div className="flex flex-wrap gap-1">{matchedNames.map(name => <span key={name} className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">{name}</span>)}</div>}
+                  <p className="text-xs text-slate-600">{[lead.phone, lead.email].filter(Boolean).join(" · ")}</p>
+                  <p className="text-xs text-slate-500">{lead.source} · {lead.assignedStaff?.name || "Unassigned"}</p>
+                  {canWrite && canEditWork(user, lead.assignedStaffId) && <select aria-label={`Stage for ${lead.companyName}`} value={leadPipelineStage(lead.status)} disabled={movingId !== null} onChange={(event) => { void moveLead(lead, event.target.value as LeadRow["status"]); }} className="w-full rounded-lg border border-slate-200 p-2 text-xs">{LEAD_PIPELINE.map((stage) => <option key={stage.key} value={stage.key}>{stage.label}</option>)}</select>}
+                  <div className="flex flex-wrap gap-2">
+                    <WorkflowActions step="LEADS" recordId={lead.id} />
+                    <PipelineRemoveButton resource="leads" id={lead.id} name={lead.companyName} onRemoved={() => setLeads(rows => rows.filter(row => row.id !== lead.id))} />
+                    <button type="button" onClick={() => { void openOutreach(lead); }} className="text-xs font-semibold text-slate-600">Outreach</button>
+                    {canWrite && canEditWork(user, lead.assignedStaffId) && <button type="button" onClick={() => openEdit(lead)} className="text-xs font-semibold text-indigo-600">Edit</button>}
+                    {canConvert && canEditWork(user, lead.assignedStaffId) && <button type="button" onClick={() => openConvert(lead)} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white">Go to Enquiry →</button>}
+                  </div>
+                </article>;
+              })}
             </section>;
           })}
           {statusFilter === "CONVERTED" && <p className="text-sm text-slate-500">Converted leads are available in List & History.</p>}
@@ -461,7 +548,7 @@ export default function LeadsPage() {
                     </button>
                   </td>
                 </tr>
-              ) : leads.length === 0 ? (
+              ) : visibleLeads.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-5 py-12 text-center text-slate-500">
                     <Sparkles className="mx-auto mb-2 h-8 w-8 text-slate-300" />
@@ -469,7 +556,7 @@ export default function LeadsPage() {
                   </td>
                 </tr>
               ) : (
-                leads.map((lead) => (
+                visibleLeads.map((lead) => (
                   <tr key={lead.id} className="hover:bg-slate-50/70">
                     <td className="px-5 py-3.5">
                       <div className="font-semibold text-slate-900">{lead.companyName}</div><RecordDataStatus step="LEADS" recordId={lead.id} />

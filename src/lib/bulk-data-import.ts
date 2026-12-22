@@ -44,6 +44,9 @@ export type BulkField = typeof BULK_FIELDS[number]["key"];
 export type BulkRow = { rowNumber: number } & Record<BulkField, string>;
 export type BulkPreviewRow = BulkRow & { errors: string[]; duplicateReasons: string[] };
 export type BulkResult = BulkRow & { outcome: "IMPORTED" | "SKIPPED" | "FAILED"; reason: string };
+export const MISSING_COMPANY_NAME = "Company not provided";
+export const MISSING_CONTACT_NAME = "Name not provided";
+export const bulkCompanyName = (row: BulkRow) => row.companyName.trim() || MISSING_COMPANY_NAME;
 
 const headerKey = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
 export function suggestBulkMapping(headers: string[]) {
@@ -129,12 +132,12 @@ export const bulkRequestSchema = z.object({
 export function bulkProfile(row: BulkRow) {
   const hasContact = Boolean(row.contactName || row.phone || row.email || row.whatsappNumber || row.jobTitle);
   const contact = hasContact ? {
-    name: row.contactName || row.companyName,
+    name: row.contactName || MISSING_CONTACT_NAME,
     phone: row.phone || null, email: row.email.toLowerCase() || null,
     whatsappNumber: row.whatsappNumber.trim() || row.phone || null, jobTitle: row.jobTitle || null,
   } : null;
   return {
-    mode: "NEW_COMPANY" as const, companyName: row.companyName, industry: row.industry, city: row.city,
+    mode: "NEW_COMPANY" as const, companyName: bulkCompanyName(row), industry: row.industry, city: row.city,
     website: row.website, service: row.service || "General enquiry", preservedNotes: row.notes,
     contact, contacts: contact ? [contact] : [], primaryContactIndex: contact ? 0 : undefined,
   };
@@ -142,7 +145,8 @@ export function bulkProfile(row: BulkRow) {
 
 export function validateBulkRow(row: BulkRow) {
   const errors: string[] = [];
-  if (row.companyName.length < 2) errors.push("Company Name is required (at least 2 characters).");
+  if (!BULK_FIELDS.some(field => row[field.key].trim())) errors.push("This row has no data. Add at least one value.");
+  if (row.companyName && row.companyName.length < 2) errors.push("Company Name must have at least 2 characters when provided.");
   const profile = createClientSchema.safeParse(bulkProfile(row));
   if (!profile.success) errors.push(...profile.error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`));
   for (const field of ["phone", "whatsappNumber"] as const) {
@@ -168,7 +172,7 @@ export type DuplicateIndex = {
   folderCompanies?: Set<string>;
 };
 export function rememberBulkRow(index: DuplicateIndex, row: BulkRow) {
-  index.companies.add(bulkCompanyKey(row.companyName));
+  if (row.companyName.trim()) index.companies.add(bulkCompanyKey(row.companyName));
   for (const phone of [row.phone, row.whatsappNumber]) if (phone) index.phones.add(normalizePhone(phone));
   if (row.email) index.emails.add(row.email.toLowerCase());
 }
@@ -179,10 +183,10 @@ export function analyzeBulkRows(rows: BulkRow[], existing: DuplicateIndex): Bulk
     const errors = validateBulkRow(row);
     const duplicateReasons: string[] = [];
     const companyKey = bulkCompanyKey(row.companyName);
-    if (existing.folderCompanies?.has(companyKey)) duplicateReasons.push("Company data already exists in the selected folder.");
+    if (row.companyName.trim() && existing.folderCompanies?.has(companyKey)) duplicateReasons.push("Company data already exists in the selected folder.");
     for (const [index, label] of [[existing, "CRM"], [seen, "this upload"]] as const) {
-      if (label === "CRM" && existing.reusableCompanies?.has(companyKey)) continue;
-      if (index.companies.has(bulkCompanyKey(row.companyName))) duplicateReasons.push(`Company name already exists in ${label}.`);
+      if (label === "CRM" && row.companyName.trim() && existing.reusableCompanies?.has(companyKey)) continue;
+      if (row.companyName.trim() && index.companies.has(companyKey)) duplicateReasons.push(`Company name already exists in ${label}.`);
       if ([row.phone, row.whatsappNumber].some(phone => phone && index.phones.has(normalizePhone(phone)))) duplicateReasons.push(`Phone number already exists in ${label}.`);
       if (row.email && index.emails.has(row.email.toLowerCase())) duplicateReasons.push(`Email already exists in ${label}.`);
     }

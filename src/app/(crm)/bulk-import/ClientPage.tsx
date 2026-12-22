@@ -99,7 +99,9 @@ function BulkDataImportPageContent() {
         rowNumber: raw.rowNumber,
         ...Object.fromEntries(BULK_FIELDS.map(field => [field.key, mapping[field.key] ? raw.cells[mapping[field.key]!] || "" : ""])),
       })) as BulkRow[];
-      for (const row of rows) row.service ||= defaultService.trim();
+      for (const row of rows) {
+        if (BULK_FIELDS.some(field => field.key !== "service" && row[field.key].trim())) row.service ||= defaultService.trim();
+      }
       const data = await requestBulkImport({ action: "PREVIEW", reuseExisting: reuse, folderId: folderId || undefined, ...(campaignId ? { campaignId } : {}), fileName: parsed.fileName, rows });
       setReuseExisting(reuse); setPreview(data.rows); setStep(3); setPage(1); setSearch(""); setFilter("all");
     } catch (error) { setError(error instanceof Error ? error.message : "Unable to validate this upload."); }
@@ -197,7 +199,7 @@ function BulkDataImportPageContent() {
       </form>
       {!!parsed.warnings?.length && <div role="status" className="space-y-1 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{parsed.warnings.map((warning, index) => <p key={index}>{warning}</p>)}</div>}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{BULK_FIELDS.map(field => <label key={field.key} className="block text-xs font-semibold text-slate-700">
-        {field.label}{field.key === "companyName" ? " *" : ""}
+        {field.label}
         <select aria-label={`Map ${field.label}`} className={`${inputClass} mt-1`} disabled={busy} value={mapping[field.key] || ""} onChange={event => setMapping(current => ({ ...current, [field.key]: event.target.value }))}>
           <option value="">— Not mapped —</option>
           {parsed.headers.map(header => <option key={header} value={header} disabled={Object.entries(mapping).some(([key, value]) => key !== field.key && value === header)}>{header}</option>)}
@@ -211,7 +213,7 @@ function BulkDataImportPageContent() {
       </label>
       {unused.length > 0 && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">These columns will not be imported: {unused.join(", ")}. Choose a field above if they contain information you need.</p>}
       <div className="flex flex-wrap justify-end gap-2"><button className={secondaryClass} disabled={busy} onClick={() => { setStep(1); setError(""); }}>Choose another file</button>
-        <button className={buttonClass} disabled={busy || !mapping.companyName || !defaultService.trim()} onClick={() => void makePreview()}>{busy ? "Validating…" : "Preview & check duplicates"}</button></div>
+        <button className={buttonClass} disabled={busy || !defaultService.trim()} onClick={() => void makePreview()}>{busy ? "Validating…" : "Preview & check duplicates"}</button></div>
     </section>}
 
     {step >= 3 && <>
@@ -257,7 +259,7 @@ function BulkDataImportPageContent() {
             const reason = "reason" in row ? row.reason : [...row.errors, ...row.duplicateReasons].join(" ");
             return <tr key={row.rowNumber} className="align-top hover:bg-slate-50"><td className="px-3 py-3">{row.rowNumber}</td>
               <td className="min-w-64 px-3 py-3"><span className={`font-semibold ${status === "FAILED" ? "text-rose-700" : status === "SKIPPED" ? "text-amber-700" : "text-emerald-700"}`}>{status === "FAILED" && step === 3 ? "INVALID" : status}</span><p className="mt-1 text-slate-500">{reason}</p></td>
-              {BULK_FIELDS.map(field => <td key={field.key} className="min-w-40 max-w-xs whitespace-pre-wrap break-words px-3 py-3">{row[field.key] || "—"}</td>)}
+              {BULK_FIELDS.map(field => <td key={field.key} className="min-w-40 max-w-xs whitespace-pre-wrap break-words px-3 py-3">{row[field.key] || (field.key === "companyName" ? "Company not provided" : field.key === "contactName" ? "Name not provided" : field.key === "phone" ? "Phone number not provided" : "—")}</td>)}
             </tr>;
           })}
           {!filtered.length && <tr><td colSpan={BULK_FIELDS.length + 2} className="p-6 text-center text-slate-500">No matching records.</td></tr>}

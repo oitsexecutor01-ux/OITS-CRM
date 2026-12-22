@@ -40,7 +40,7 @@ export function DataRecordCard({
         <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo-600 group-open:rounded-b-none sm:px-5 [&::-webkit-details-marker]:hidden">
           <span className="min-w-0">
             <span className="block wrap-break-word font-semibold text-slate-900">{company.name}</span>
-            <span className="mt-0.5 block wrap-break-word text-sm text-slate-600">{primaryContact?.name || "No contact name"}</span>
+            <span className="mt-0.5 block wrap-break-word text-sm text-slate-600">{primaryContact?.name || "Name not provided"}</span>
           </span>
           <ChevronDown aria-hidden="true" className="h-5 w-5 shrink-0 text-slate-500 transition-transform duration-300 motion-reduce:transition-none group-open:rotate-180" />
         </summary>
@@ -59,14 +59,14 @@ export function DataRecordCard({
                     <select id={contactSelectId} value={people[contactIndex] ? contactIndex : primaryIndex} onChange={event => onContactChange(Number(event.target.value))} className="w-full rounded-lg border border-slate-200 bg-white p-2 text-xs">
                       {people.map((person, index) => <option key={index} value={index}>{person.name}{person.jobTitle ? ` · ${person.jobTitle}` : ""}{index === primaryIndex ? " · Primary" : ""}</option>)}
                     </select>
-                  ) : [contact?.name, contact?.jobTitle].filter(Boolean).join(" · ") || "—"}
+                  ) : [contact?.name, contact?.jobTitle].filter(Boolean).join(" · ") || "Name not provided"}
                 </dd>
               </div>
               <div className="min-w-0">
                 <dt>Phone / Email</dt>
-                <dd>{contact?.phone || contact?.whatsappNumber || "—"}</dd>
+                <dd>{contact?.phone || contact?.whatsappNumber || "Phone number not provided"}</dd>
                 {contact?.whatsappNumber && contact.whatsappNumber !== contact.phone && <dd>WhatsApp {contact.whatsappNumber}</dd>}
-                <dd>{contact?.email?.trim() || "—"}</dd>
+                <dd>{contact?.email?.trim() || "Email not provided"}</dd>
               </div>
               <div className="min-w-0">
                 <dt>Service / Quote</dt>

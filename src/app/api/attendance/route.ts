@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
-import { attendanceActionSchema, attendanceDate, attendanceMonthSchema, canReadTeamAttendance } from "@/lib/attendance";
+import { attendanceActionSchema, attendanceDate, attendanceMonthSchema, canReadTeamAttendance, distanceMeters, earlyCheckoutNoteId, isEarlyCheckOut, officeGeofenceNoteId, parseOfficeGeofence, resolveUserGeofence } from "@/lib/attendance";
 import { crmReadScopes } from "@/lib/org-access";
 import { saveCheckoutReview } from "@/lib/attendance-review-server";
 import { notifyRealtimeOwners } from "@/lib/realtime/publish";
@@ -57,6 +57,19 @@ async function POSTHandler(request: Request) {
         if (open) throw new ApiError("You are already checked in today.", 409);
         const existing = await tx.attendance.findUnique({ where: { userId_workDate: { userId: user.id, workDate } } });
         if (existing) throw new ApiError("Attendance is already completed for today.", 409);
+        const geofenceNote = await tx.personalNote.findFirst({ where: { id: officeGeofenceNoteId(user.organizationId) }, select: { content: true } });
+        const geofence = parseOfficeGeofence(geofenceNote?.content);
+        const rule = resolveUserGeofence(user.id, geofence);
+        if (rule && rule.mode !== "exempt") {
+          const dist = distanceMeters(input.latitude, input.longitude, rule.latitude, rule.longitude);
+          if (dist > rule.radiusMeters) {
+            const label = rule.mode === "custom" ? "your assigned location" : "the office";
+            throw new ApiError(
+              `You must be within ${rule.radiusMeters}m of ${label} to check in (currently ${Math.round(dist)}m away).`,
+              403
+            );
+          }
+        }
         return tx.attendance.create({ data: {
           userId: user.id, workDate, checkInAt: now,
           checkInLatitude: input.latitude, checkInLongitude: input.longitude, checkInAccuracy: input.accuracy,
@@ -64,9 +77,28 @@ async function POSTHandler(request: Request) {
       }
       if (!open) throw new ApiError("Check in today before checking out.", 409);
       if (now < open.checkInAt) throw new ApiError("Server time is earlier than your check-in. Please try again.", 409);
+      if (isEarlyCheckOut(now) && !input.earlyCheckoutReason) {
+        throw new ApiError("Please enter why you are leaving early before 7:00 PM IST.", 400);
+      }
       if (input.review) {
         if (input.review.workDate !== workDate) throw new ApiError("The attendance date changed. Refresh and try again.", 409);
         taskCreators = await saveCheckoutReview(tx, user, input.review, now);
+      }
+      if (input.earlyCheckoutReason) {
+        const noteId = earlyCheckoutNoteId(user.id, workDate);
+        await tx.personalNote.upsert({
+          where: { id: noteId },
+          create: {
+            id: noteId,
+            ownerId: user.id,
+            title: `Early check-out reason for ${workDate}`,
+            content: input.earlyCheckoutReason,
+            color: "YELLOW",
+          },
+          update: {
+            content: input.earlyCheckoutReason,
+          },
+        });
       }
       return tx.attendance.update({ where: { id: open.id }, data: {
         checkOutAt: now, checkOutLatitude: input.latitude,

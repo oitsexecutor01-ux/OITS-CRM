@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-helpers";
-import { attendanceDate } from "@/lib/attendance";
+import { attendanceDate, isLateCheckIn, lateMinutes, lateReasonNoteId } from "@/lib/attendance";
 import { logDateSchema, DAILY_LOG_STATUSES } from "@/lib/daily-logs";
 import { TASK_STATUSES, TASK_PRIORITIES } from "@/lib/staff-tasks";
 import { crmReadScopes, dailyLogAuthorScope } from "@/lib/org-access";
@@ -19,7 +19,7 @@ export async function GET(request: Request) {
     const date = logDateSchema.parse(params.get("date") ?? attendanceDate());
     const end = new Date(new Date(`${date}T00:00:00+05:30`).getTime() + 86400000);
     const [scope, authors] = await Promise.all([crmReadScopes(user), dailyLogAuthorScope(user)]);
-    const [logs, tasks, followUps, reminders, handoffs, priority] = await Promise.all([
+    const [logs, tasks, followUps, reminders, handoffs, priority, attendance, lateReasonNote] = await Promise.all([
       prisma.dailyLog.findMany({
         where: { author: authors, authorId: user.id, OR: [{ workDate: date }, { workDate: { lt: date }, status: { not: "COMPLETED" } }] },
         select: { id: true, title: true, project: true, workDate: true, status: true, pendingWork: true, blockers: true, nextPlan: true, version: true },
@@ -46,6 +46,8 @@ export async function GET(request: Request) {
         orderBy: { targetDeliveryDate: { sort: "asc", nulls: "last" } },
       }) : [],
       prisma.personalNote.findFirst({ where: { id: priorityNoteId(user.id, date), ownerId: user.id }, select: { content: true } }),
+      prisma.attendance.findUnique({ where: { userId_workDate: { userId: user.id, workDate: date } }, select: { checkInAt: true } }),
+      prisma.personalNote.findFirst({ where: { id: lateReasonNoteId(user.id, date), ownerId: user.id }, select: { content: true } }),
     ]);
     const statusLabel = (status: string, labels: Readonly<Record<string, string>> = {}) =>
       labels[status] ?? status.toLowerCase().replaceAll("_", " ");
@@ -58,6 +60,10 @@ export async function GET(request: Request) {
     });
     return NextResponse.json({
       priority: priority?.content ?? "",
+      checkInAt: attendance?.checkInAt ? attendance.checkInAt.toISOString() : null,
+      isLate: attendance?.checkInAt ? isLateCheckIn(attendance.checkInAt) : false,
+      lateMinutes: attendance?.checkInAt ? lateMinutes(attendance.checkInAt) : 0,
+      lateReason: lateReasonNote?.content ?? "",
       sections: [
         { title: "Today's Daily Logs", href: "/daily-logs", items: logs.filter(log => log.workDate === date).map(logItem) },
         { title: "My assigned Staff Tasks", href: "/tasks", items: tasks.map(task => ({

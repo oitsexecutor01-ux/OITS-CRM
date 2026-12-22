@@ -7,6 +7,8 @@ import { RecordDataStatus } from "@/components/RecordDataStatus";
 import { PageHelp } from "@/components/PageHelp";
 import { PlanLimitBanner, usePlanLimit } from "@/components/PlanLimitBanner";
 import { ServicePicker } from "@/components/ServicePicker";
+import { CategoryPipelineTabs, UNCATEGORIZED_PIPELINE, useServiceCategories } from "@/components/CategoryPipelineTabs";
+import { matchCategoryIds } from "@/lib/service-catalog";
 import { DashboardCalendar } from "@/components/DashboardCalendar";
 import { PipelineRemoveButton } from "@/components/PipelineRemoveButton";
 import { WorkflowActions } from "@/components/WorkflowActions";
@@ -82,6 +84,8 @@ function EnquiriesPageContent() {
   const canWrite = user ? hasUserPermission(user, "enquiries:write") : false;
 
   const [viewMode, setViewMode] = useState<"kanban" | "list">("kanban");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const catalogCategories = useServiceCategories();
   const [enquiries, setEnquiries] = useState<EnquiryRow[]>([]);
   const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
   const [staff, setStaff] = useState<{ id: string; name: string }[]>([]);
@@ -257,6 +261,32 @@ function EnquiriesPageContent() {
     finally { clientConversionPending.current = false; setConvertingId(null); }
   };
 
+  const enquiryCategoryCounts: Record<string, number> = {};
+  let enquiryUncategorizedCount = 0;
+  const enquiryCategoryMap = new Map<string, string[]>();
+  for (const enq of enquiries) {
+    const matched = matchCategoryIds(enq.service, catalogCategories);
+    enquiryCategoryMap.set(enq.id, matched);
+    if (matched.length === 0) enquiryUncategorizedCount++;
+    else for (const cid of matched) enquiryCategoryCounts[cid] = (enquiryCategoryCounts[cid] ?? 0) + 1;
+  }
+  const effectiveEnquiryCategory =
+    categoryFilter !== "all" && categoryFilter !== UNCATEGORIZED_PIPELINE && !catalogCategories.some(c => c.id === categoryFilter)
+      ? "all"
+      : categoryFilter;
+  const filterEnquiryByCategory = (enq: EnquiryRow, target: string) => {
+    if (target === "all") return true;
+    const matched = enquiryCategoryMap.get(enq.id) ?? [];
+    return target === UNCATEGORIZED_PIPELINE ? matched.length === 0 : matched.includes(target);
+  };
+  const visibleEnquiries = enquiries.filter(enq => filterEnquiryByCategory(enq, effectiveEnquiryCategory));
+  const enquirySections = catalogCategories.length > 0 && effectiveEnquiryCategory === "all"
+    ? [
+        ...catalogCategories.map(cat => ({ id: cat.id, name: cat.name, items: enquiries.filter(e => filterEnquiryByCategory(e, cat.id)) })),
+        ...(enquiryUncategorizedCount > 0 ? [{ id: UNCATEGORIZED_PIPELINE, name: "Uncategorized", items: enquiries.filter(e => filterEnquiryByCategory(e, UNCATEGORIZED_PIPELINE)) }] : []),
+      ]
+    : null;
+
   return (
     <div className="space-y-6">
       {actionError && <p role="alert" className="text-sm text-rose-600">{actionError}</p>}
@@ -356,130 +386,110 @@ function EnquiriesPageContent() {
 
       {loading ? (
         <div className="h-72 animate-pulse rounded-2xl border border-slate-200 bg-white" />
-      ) : viewMode === "kanban" ? (
-        <div className="flex gap-4 overflow-x-auto pb-4">
-          {[...ENQUIRY_STAGES, ...(enquiries.some((e) => e.stage === "LOST") ? [{ key: "LOST" as const, label: "Lost (History)", color: "bg-rose-50 text-rose-700 border-rose-200" }] : [])].filter((s) => !stageFilter || s.key === stageFilter).map((col) => {
-            const items = enquiries.filter((e) => e.stage === col.key);
-            const total = items.reduce(
-              (sum, e) => sum + (e.quotedAmount ? Number(e.quotedAmount) : 0),
-              0
-            );
-
-            return (
-              <div
-                key={col.key}
-                onDragOver={(e) => {
-                  if (draggedId && canWrite && !updatingStage) e.preventDefault();
-                }}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  if (draggedId && canWrite && !updatingStage) {
-                    handleStageChange(draggedId, col.key);
-                    setDraggedId(null);
-                  }
-                }}
-                className="flex w-72 shrink-0 flex-col rounded-2xl border border-slate-200 bg-slate-100/70 p-3"
-              >
-                <div className="mb-3 flex items-center justify-between px-1">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`rounded-md border px-2 py-0.5 text-xs font-semibold ${col.color}`}
-                    >
-                      {col.label}
-                    </span>
-                    <span className="text-xs font-semibold text-slate-500">{items.length}</span>
-                  </div>
-                  <span className="text-xs font-semibold text-slate-700">
-                    {formatCurrency(total)}
-                  </span>
-                </div>
-
-                <div className="space-y-2.5">
-                  {items.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-300 py-8 text-center text-xs text-slate-400">
-                      Drop enquiry here
+      ) : (
+        <div className="space-y-4">
+          <CategoryPipelineTabs
+            categories={catalogCategories}
+            activeId={effectiveEnquiryCategory}
+            onChange={setCategoryFilter}
+            counts={enquiryCategoryCounts}
+            totalCount={enquiries.length}
+            uncategorizedCount={enquiryUncategorizedCount}
+          />
+          {viewMode === "kanban" ? (
+            <div className="space-y-6">
+              {(enquirySections ?? [{ id: effectiveEnquiryCategory, name: "", items: visibleEnquiries }]).map((sec) => (
+                <div key={sec.id} className="space-y-2.5">
+                  {sec.name && (
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-base font-bold text-slate-800">{sec.name}</h2>
+                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">{sec.items.length}</span>
                     </div>
-                  ) : (
-                    items.map((enq) => (
-                      <div
-                        key={enq.id}
-                        draggable={!updatingStage && canWrite && canEditWork(user, enq.ownerId)}
-                        onDragStart={(event) => {
-                          event.dataTransfer.setData("text/plain", enq.id);
-                          event.dataTransfer.effectAllowed = "move";
-                          setDraggedId(enq.id);
-                        }}
-                        onDragEnd={() => setDraggedId(null)}
-                        className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs hover:border-indigo-300 transition"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <Link
-                            href={`/enquiries/${enq.id}`}
-                            className="text-sm font-semibold text-slate-900 hover:text-indigo-600"
-                          >
-                            {enq.title}
-                          </Link>
-                          {canWrite && canEditWork(user, enq.ownerId) && (
-                            <GripVertical className="h-4 w-4 shrink-0 text-slate-300 cursor-grab" />
-                          )}
-                        </div>
-
-                        <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
-                          <Building2 className="h-3.5 w-3.5 shrink-0" />
-                          <span className="truncate">{enq.company.name}</span><RecordDataStatus step="ENQUIRY" recordId={enq.id} />
-                        </div>
-
-                        <div className="mt-2 flex items-center justify-between text-xs">
-                          <span className="rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
-                            {enq.service}
-                          </span>
-                          <span className="font-bold text-slate-900">
-                            {formatCurrency(enq.quotedAmount, enq.currency)}
-                          </span>
-                        </div>
-
-                        <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2 text-[11px] text-slate-500">
-                          <span className="inline-flex items-center gap-1">
-                            <User className="h-3 w-3" />
-                            {enq.owner?.name || "Unassigned"}
-                          </span>
-                          {enq.expectedDecisionDate && (
-                            <span className="inline-flex items-center gap-1">
-                              <Calendar className="h-3 w-3" />
-                              {formatDate(enq.expectedDecisionDate)}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="mt-2 flex flex-wrap items-center gap-2">
-                          {!enq.client && enq.stage !== "REPEAT" && <WorkflowActions step="ENQUIRY" recordId={enq.id} />}
-                          <PipelineRemoveButton resource="enquiries" id={enq.id} name={enq.title} onRemoved={() => setEnquiries(rows => rows.filter(row => row.id !== enq.id))} />
-                        </div>
-                        {enq.stage === "REPEAT" && <Link href="/leads" className="mt-2 block text-xs font-semibold text-indigo-600">Repeat sent to Leads →</Link>}
-                        {enq.stage === "WON" && (
-                          <div className="mt-2">
-                            {enq.client ? (
-                              <Link
-                                href={`/clients/${enq.client.id}`}
-                                className="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-emerald-50 py-1 text-[11px] font-semibold text-emerald-700"
-                              >
-                                <BriefcaseBusiness className="h-3 w-3" />
-                                Client {enq.client.clientCode}
-                              </Link>
+                  )}
+                  <div className="flex gap-4 overflow-x-auto pb-4">
+                    {[...ENQUIRY_STAGES, ...(sec.items.some((e) => e.stage === "LOST") ? [{ key: "LOST" as const, label: "Lost (History)", color: "bg-rose-50 text-rose-700 border-rose-200" }] : [])].filter((s) => !stageFilter || s.key === stageFilter).map((col) => {
+                      const items = sec.items.filter((e) => e.stage === col.key);
+                      const total = items.reduce((sum, e) => sum + (e.quotedAmount ? Number(e.quotedAmount) : 0), 0);
+                      return (
+                        <div
+                          key={`${sec.id}-${col.key}`}
+                          onDragOver={(e) => { if (draggedId && canWrite && !updatingStage) e.preventDefault(); }}
+                          onDrop={(event) => {
+                            event.preventDefault();
+                            if (draggedId && canWrite && !updatingStage) {
+                              handleStageChange(draggedId, col.key);
+                              setDraggedId(null);
+                            }
+                          }}
+                          className="flex w-72 shrink-0 flex-col rounded-2xl border border-slate-200 bg-slate-100/70 p-3"
+                        >
+                          <div className="mb-3 flex items-center justify-between px-1">
+                            <div className="flex items-center gap-2">
+                              <span className={`rounded-md border px-2 py-0.5 text-xs font-semibold ${col.color}`}>{col.label}</span>
+                              <span className="text-xs font-semibold text-slate-500">{items.length}</span>
+                            </div>
+                            <span className="text-xs font-semibold text-slate-700">{formatCurrency(total)}</span>
+                          </div>
+                          <div className="space-y-2.5">
+                            {items.length === 0 ? (
+                              <div className="rounded-xl border border-dashed border-slate-300 py-8 text-center text-xs text-slate-400">Drop enquiry here</div>
                             ) : (
-                              canEditWork(user, enq.ownerId) && user && hasUserPermission(user, "enquiries:convert_client") && <button type="button" disabled={convertingId !== null} onClick={() => { void goToClient(enq.id); }} className="w-full rounded-lg bg-emerald-600 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50">{convertingId === enq.id ? "Moving…" : "Go to Client →"}</button>
+                              items.map((enq) => (
+                                <div
+                                  key={enq.id}
+                                  draggable={!updatingStage && canWrite && canEditWork(user, enq.ownerId)}
+                                  onDragStart={(event) => {
+                                    event.dataTransfer.setData("text/plain", enq.id);
+                                    event.dataTransfer.effectAllowed = "move";
+                                    setDraggedId(enq.id);
+                                  }}
+                                  onDragEnd={() => setDraggedId(null)}
+                                  className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs hover:border-indigo-300 transition"
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <Link href={`/enquiries/${enq.id}`} className="text-sm font-semibold text-slate-900 hover:text-indigo-600">{enq.title}</Link>
+                                    {canWrite && canEditWork(user, enq.ownerId) && <GripVertical className="h-4 w-4 shrink-0 text-slate-300 cursor-grab" />}
+                                  </div>
+                                  <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
+                                    <Building2 className="h-3.5 w-3.5 shrink-0" />
+                                    <span className="truncate">{enq.company.name}</span><RecordDataStatus step="ENQUIRY" recordId={enq.id} />
+                                  </div>
+                                  <div className="mt-2 flex items-center justify-between text-xs">
+                                    <span className="rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-700">{enq.service}</span>
+                                    <span className="font-bold text-slate-900">{formatCurrency(enq.quotedAmount, enq.currency)}</span>
+                                  </div>
+                                  <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2 text-[11px] text-slate-500">
+                                    <span className="inline-flex items-center gap-1"><User className="h-3 w-3" />{enq.owner?.name || "Unassigned"}</span>
+                                    {enq.expectedDecisionDate && <span className="inline-flex items-center gap-1"><Calendar className="h-3 w-3" />{formatDate(enq.expectedDecisionDate)}</span>}
+                                  </div>
+                                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                                    {!enq.client && enq.stage !== "REPEAT" && <WorkflowActions step="ENQUIRY" recordId={enq.id} />}
+                                    <PipelineRemoveButton resource="enquiries" id={enq.id} name={enq.title} onRemoved={() => setEnquiries(rows => rows.filter(row => row.id !== enq.id))} />
+                                  </div>
+                                  {enq.stage === "REPEAT" && <Link href="/leads" className="mt-2 block text-xs font-semibold text-indigo-600">Repeat sent to Leads →</Link>}
+                                  {enq.stage === "WON" && (
+                                    <div className="mt-2">
+                                      {enq.client ? (
+                                        <Link href={`/clients/${enq.client.id}`} className="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-emerald-50 py-1 text-[11px] font-semibold text-emerald-700">
+                                          <BriefcaseBusiness className="h-3 w-3" />Client {enq.client.clientCode}
+                                        </Link>
+                                      ) : (
+                                        canEditWork(user, enq.ownerId) && user && hasUserPermission(user, "enquiries:convert_client") && <button type="button" disabled={convertingId !== null} onClick={() => { void goToClient(enq.id); }} className="w-full rounded-lg bg-emerald-600 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50">{convertingId === enq.id ? "Moving…" : "Go to Client →"}</button>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              ))
                             )}
                           </div>
-                        )}
-                      </div>
-                    ))
-                  )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
+              ))}
+            </div>
+          ) : (
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -494,14 +504,14 @@ function EnquiriesPageContent() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {enquiries.length === 0 ? (
+                {visibleEnquiries.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-5 py-12 text-center text-slate-500">
                       No enquiries found.
                     </td>
                   </tr>
                 ) : (
-                  enquiries.map((enq) => (
+                  visibleEnquiries.map((enq) => (
                     <tr key={enq.id} className="hover:bg-slate-50/70">
                       <td className="px-5 py-3.5">
                         <Link
@@ -564,6 +574,7 @@ function EnquiriesPageContent() {
             </table>
           </div>
         </div>
+      )}</div>
       )}
 
       <DashboardCalendar step="ENQUIRY" />

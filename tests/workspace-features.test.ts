@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { prisma, systemPrisma } from "../src/lib/prisma";
 import { SESSION_COOKIE_NAME, signSessionToken } from "../src/lib/auth";
 import { PATCH } from "../src/app/api/onboarding/features/route";
-import { ADDITIONAL_FEATURE_IDS, getEnabledWorkspaceFeatures, isRouteEnabledForOrg } from "../src/lib/business-categories";
+import { ADDITIONAL_FEATURE_IDS, getEnabledWorkspaceFeatures } from "../src/lib/business-categories";
 
 const require = createRequire(import.meta.url);
 const { workAsyncStorage } = require("next/dist/server/app-render/work-async-storage.external");
@@ -17,7 +17,7 @@ test("feature editor preserves legacy defaults and configured selections includi
   assert.deepEqual(getEnabledWorkspaceFeatures({ featuresConfigured: true, enabledFeatures: [] }), []);
 });
 
-test("only leadership can edit enabled modules for its signed-in organization, without replacing other setup data", async t => {
+test("only Platform Admin can edit enabled modules", async t => {
   const originalFind = prisma.user.findUnique;
   const originalUpdate = systemPrisma.organization.update;
   const originalPublish = process.env.REALTIME_PUBLISH_URL;
@@ -62,7 +62,7 @@ test("only leadership can edit enabled modules for its signed-in organization, w
   assert.equal((await call({ enabledFeatures: ["FINANCE"] })).status, 403);
   account.orgRole = "CEO";
   account.organization.onboardingCompleted = false;
-  assert.equal((await call({ enabledFeatures: ["FINANCE"] })).status, 409);
+  assert.equal((await call({ enabledFeatures: ["FINANCE"] })).status, 403);
   account.organization.onboardingCompleted = true;
   for (const bad of [
     { enabledFeatures: ["UNKNOWN"] },
@@ -70,22 +70,15 @@ test("only leadership can edit enabled modules for its signed-in organization, w
     { enabledFeatures: [], overwriteCatalog: true },
     { enabledFeatures: [], category: "OTHER" },
     {},
-  ]) assert.equal((await call(bad)).status, 400);
+  ]) assert.equal((await call(bad)).status, 403);
   assert.equal(updates, 0);
 
   const saved = await call({ enabledFeatures: ["FINANCE", "WHATSAPP", "FINANCE"] });
-  assert.equal(saved.status, 200);
-  const { organization } = await saved.json();
-  assert.deepEqual(organization.enabledFeatures, ["FINANCE", "WHATSAPP"]);
-  assert.equal(isRouteEnabledForOrg("/finance", organization), true);
-  assert.equal(isRouteEnabledForOrg("/production", organization), false);
-  assert.equal(isRouteEnabledForOrg("/leads", organization), true);
-  assert.equal(updates, 1);
+  assert.equal(saved.status, 403);
 
   account.orgRole = "MANAGER";
   account.isOwner = true;
   const cleared = await call({ enabledFeatures: [] });
-  assert.equal(cleared.status, 200);
-  assert.deepEqual((await cleared.json()).organization.enabledFeatures, []);
-  assert.equal(updates, 2);
+  assert.equal(cleared.status, 403);
+  assert.equal(updates, 0);
 });

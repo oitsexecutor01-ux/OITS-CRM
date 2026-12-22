@@ -7,7 +7,7 @@ import { prisma } from "./prisma";
 import { crmReadScopes } from "./org-access";
 import type { OrgAccount } from "./organization";
 import { normalizePhone } from "./validators";
-import { analyzeBulkRows, bulkCompanyKey, bulkProfile, type BulkResult, type BulkRow, type DuplicateIndex } from "./bulk-data-import";
+import { analyzeBulkRows, bulkCompanyKey, bulkCompanyName, bulkProfile, type BulkResult, type BulkRow, type DuplicateIndex } from "./bulk-data-import";
 
 export async function bulkDuplicateIndex(user: OrgAccount, db: Prisma.TransactionClient = prisma, reuseExisting = false, folderId?: string): Promise<DuplicateIndex> {
   const scope = await crmReadScopes(user, db);
@@ -73,14 +73,16 @@ export async function commitBulkData(user: OrgAccount, fileName: string, rows: B
       reason: [...row.errors, ...row.duplicateReasons].join(" "),
     }));
     const accepted = results.filter(row => row.outcome === "IMPORTED").map(row => {
-      const existingId = index.reusableCompanies?.get(bulkCompanyKey(row.companyName));
+      const existingId = row.companyName.trim() ? index.reusableCompanies?.get(bulkCompanyKey(row.companyName)) : undefined;
       return { row, companyId: existingId || randomUUID(), dataRecordId: randomUUID(), isNew: !existingId };
     });
     if (accepted.length) {
       const newCompanies = accepted.filter(item => item.isNew);
       if (newCompanies.length) await tx.company.createMany({ data: newCompanies.map(({ row, companyId }) => ({
-        id: companyId, name: row.companyName,
-        normalizedName: user.orgRole ? `sheet:${user.id}:${bulkCompanyKey(row.companyName)}` : bulkCompanyKey(row.companyName),
+        id: companyId, name: bulkCompanyName(row),
+        normalizedName: row.companyName.trim()
+          ? user.orgRole ? `sheet:${user.id}:${bulkCompanyKey(row.companyName)}` : bulkCompanyKey(row.companyName)
+          : `missing-company:${companyId}`,
         sheetOwnerId: user.orgRole ? user.id : null, assignedStaffId: user.id,
         industry: row.industry || null, city: row.city || null, website: row.website || null,
         address: row.address || null, state: row.state || null, postalCode: row.postalCode || null, country: row.country || null,
@@ -107,7 +109,7 @@ export async function commitBulkData(user: OrgAccount, fileName: string, rows: B
       fileName, importedById: user.id, totalRows: results.length,
       addedCount: accepted.length, skippedCount: results.filter(row => row.outcome === "SKIPPED").length,
       rejectedCount: results.filter(row => row.outcome === "FAILED").length,
-      reportDetails: results.map(row => ({ rowNumber: row.rowNumber, companyName: row.companyName, outcome: row.outcome, reason: row.reason })),
+      reportDetails: results.map(row => ({ rowNumber: row.rowNumber, companyName: bulkCompanyName(row), outcome: row.outcome, reason: row.reason })),
     } });
     return { batchId: batch.id, results };
   }, { maxWait: 10000, timeout: 60000 });

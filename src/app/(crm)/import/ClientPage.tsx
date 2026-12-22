@@ -18,7 +18,7 @@ import {
 import { formatDateTime } from "@/lib/utils";
 
 const CRM_FIELDS = [
-  { key: "companyName", label: "Company Name *" },
+  { key: "companyName", label: "Company Name" },
   { key: "contactName", label: "Contact Name" },
   { key: "phone", label: "Phone" },
   { key: "email", label: "Email" },
@@ -331,7 +331,7 @@ export default function ImportPage() {
             <button
               type="button"
               onClick={() => runDuplicateCheck()}
-              disabled={loading || !mapping.companyName}
+              disabled={loading}
               className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
             >
               {loading ? "Checking..." : "Preview & Check Duplicates"}
@@ -400,6 +400,7 @@ export default function ImportPage() {
                       <input
                         type="text"
                         value={row.companyName}
+                        placeholder="Company not provided"
                         onChange={(e) => updatePreviewCell(idx, "companyName", e.target.value)}
                         className="w-36 rounded-lg border border-slate-200 px-2 py-1 text-xs"
                       />
@@ -408,6 +409,7 @@ export default function ImportPage() {
                       <input
                         type="text"
                         value={row.contactName}
+                        placeholder="Name not provided"
                         onChange={(e) => updatePreviewCell(idx, "contactName", e.target.value)}
                         className="w-32 rounded-lg border border-slate-200 px-2 py-1 text-xs"
                       />
@@ -416,6 +418,7 @@ export default function ImportPage() {
                       <input
                         type="text"
                         value={row.phone}
+                        placeholder="Phone number not provided"
                         onChange={(e) => updatePreviewCell(idx, "phone", e.target.value)}
                         className="w-28 rounded-lg border border-slate-200 px-2 py-1 text-xs"
                       />

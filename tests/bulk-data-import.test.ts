@@ -104,7 +104,11 @@ test("server row validation rejects bad email/mobile and preserves valid Data pr
   assert(savedSalesProfile(bulkProfile(valid)), "Imported profile can use the existing Data → Leads promotion");
   assert(validateBulkRow(row({ phone: "123", email: "bad-email" })).some(error => error.includes("Mobile")));
   assert(validateBulkRow(row({ phone: "9999999999abc" })).some(error => error.includes("Mobile")));
-  assert(validateBulkRow(row({ companyName: "" })).some(error => error.includes("required")));
+  const missingCompany = row({ companyName: "", contactName: "Kumar", phone: "9876543210" });
+  assert.deepEqual(validateBulkRow(missingCompany), []);
+  assert.equal(bulkProfile(missingCompany).companyName, "Company not provided");
+  assert.equal(bulkProfile(row({ companyName: "", phone: "9876543210" })).contact?.name, "Name not provided");
+  assert.deepEqual(validateBulkRow(row({ companyName: "" })), ["This row has no data. Add at least one value."]);
   assert(validateBulkRow(row({ notes: "x".repeat(2001) })).length > 0);
 });
 
@@ -278,6 +282,20 @@ test("bulk APIs parse XLSX/XLS/CSV and batch insert only new valid Data without 
   assert.equal(landlineImport.status, 201);
   assert.equal((await landlineImport.json()).results[0].outcome, "IMPORTED");
   assert.equal(contacts.at(-1)?.phone, landline.phone);
+  const missingNames = [
+    row({ rowNumber: 30, companyName: "", contactName: "", phone: "9123456701" }),
+    row({ rowNumber: 31, companyName: "", city: "Salem" }),
+    row({ rowNumber: 32, companyName: "" }),
+  ];
+  const missingPreview = await call(uploadData, request({ action: "PREVIEW", fileName: "missing.xlsx", rows: missingNames }));
+  assert.deepEqual((await missingPreview.json()).rows.map((entry: { errors: string[] }) => entry.errors.length), [0, 0, 1]);
+  const missingImport = await call(uploadData, request({ action: "COMMIT", fileName: "missing.xlsx", rows: missingNames }));
+  assert.deepEqual((await missingImport.json()).results.map((entry: { outcome: string }) => entry.outcome), ["IMPORTED", "IMPORTED", "FAILED"]);
+  const unnamed = companies.filter(company => company.name === "Company not provided");
+  assert.equal(unnamed.length, 2);
+  assert.notEqual(unnamed[0].normalizedName, unnamed[1].normalizedName, "Unnamed rows remain separate companies");
+  assert.equal(contacts.at(-1)?.name, "Name not provided");
+  assert.equal(records.at(-1)?.payload.companyName, "Company not provided");
   assert.equal((await call(uploadData, request({ action: "COMMIT", fileName: "large.csv", rows: badRows }))).status, 400);
   signedIn = false;
   assert.equal((await call(uploadData, request({ action: "PREVIEW", fileName: "x.csv", rows: [row()] }))).status, 401);

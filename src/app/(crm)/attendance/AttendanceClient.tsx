@@ -11,7 +11,7 @@ import { Clock3, MapPin } from "lucide-react";
 import { WorkSummaryModal } from "./WorkSummaryModal";
 import type { CheckoutReview } from "@/lib/attendance-review";
 import { useAuth } from "@/components/AppShell";
-import { attendanceDate, canReadTeamAttendance } from "@/lib/attendance";
+import { attendanceDate, canReadTeamAttendance, resolveUserGeofence, type OfficeGeofence } from "@/lib/attendance";
 
 interface Attendance {
   id: string;
@@ -77,7 +77,9 @@ export default function AttendancePage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [summaryDate, setSummaryDate] = useState<string | null>(null);
+  const [summaryCheckInAt, setSummaryCheckInAt] = useState<string | null>(null);
   const [checkoutDate, setCheckoutDate] = useState<string | null>(null);
+  const [geofence, setGeofence] = useState<OfficeGeofence | null>(null);
   const sequence = useRef(0);
   const inFlight = useRef(false);
   const lastRolloverDate = useRef("");
@@ -109,6 +111,19 @@ export default function AttendancePage() {
 
   useEffect(() => {
     if (!user) return;
+    let active = true;
+    fetch("/api/attendance/geofence", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!active || !json) return;
+        setGeofence(json.geofence ?? null);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
     const refresh = () => { if (!inFlight.current) void load(true); };
     const timer = window.setInterval(() => {
       const clientDate = attendanceDate();
@@ -124,7 +139,7 @@ export default function AttendancePage() {
     };
   }, [user, data, loading, load]);
 
-  const mark = async (action: "CHECK_IN" | "CHECK_OUT", review?: CheckoutReview) => {
+  const mark = async (action: "CHECK_IN" | "CHECK_OUT", review?: CheckoutReview, earlyCheckoutReason?: string) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true); setError(""); setMessage("Finding your current location…");
@@ -135,12 +150,19 @@ export default function AttendancePage() {
       requestSent = true;
       const res = await fetch("/api/attendance", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy, ...(review ? { review } : {}) }),
+        body: JSON.stringify({
+          action,
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+          accuracy: position.coords.accuracy,
+          ...(review ? { review } : {}),
+          ...(earlyCheckoutReason ? { earlyCheckoutReason } : {}),
+        }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Unable to save attendance. Refresh to check your status before retrying.");
       setMessage(`${action === "CHECK_IN" ? "Checked in" : "Checked out"} successfully with your location.`);
-      if (action === "CHECK_IN") setSummaryDate(json.record.workDate);
+      if (action === "CHECK_IN") { setSummaryDate(json.record.workDate); setSummaryCheckInAt(json.record.checkInAt ?? null); }
       else setCheckoutDate(null);
       await load();
     } catch (err) {
@@ -159,13 +181,23 @@ export default function AttendancePage() {
 
   const visibleRecords = (data?.records || []).filter(record => matchesSearch(search, record.user?.name, record.workDate, time(record.checkInAt), record.checkOutAt ? time(record.checkOutAt) : record.workDate < (data?.today || "") ? "Missing checkout" : "Checked in"));
   return <div className="space-y-6">
-    {summaryDate && <WorkSummaryModal date={summaryDate} onClose={() => setSummaryDate(null)} />}
-    {checkoutDate && <WorkSummaryModal date={checkoutDate} onClose={() => setCheckoutDate(null)} onCheckout={review => void mark("CHECK_OUT", review)} busy={busy} saveError={error} />}
+    {summaryDate && <WorkSummaryModal date={summaryDate} checkInAt={summaryCheckInAt} onClose={() => { setSummaryDate(null); setSummaryCheckInAt(null); }} />}
+    {checkoutDate && <WorkSummaryModal date={checkoutDate} onClose={() => setCheckoutDate(null)} onCheckout={(review, earlyCheckoutReason) => void mark("CHECK_OUT", review, earlyCheckoutReason)} busy={busy} saveError={error} />}
     <div><h1 className="text-2xl font-bold text-slate-900">Staff Attendance<PageHelp page="attendance" /></h1><p className="mt-1 text-sm text-slate-500">Check in and out with your current location. All times are in India Standard Time.</p></div>
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div><h2 className="flex items-center gap-2 font-semibold text-slate-900"><Clock3 className="h-5 w-5 text-indigo-600" />My attendance today</h2>
           <p className="mt-2 text-sm text-slate-600">{loading ? "Loading attendance…" : !data ? "Attendance unavailable. Refresh to retry." : current ? `Checked in: ${time(current.checkInAt)}` : today ? `Completed · ${duration(today, data.today)}` : "Ready to check in"}</p>
+          {(() => {
+            const rule = user ? resolveUserGeofence(user.id, geofence) : null;
+            if (!rule) return null;
+            return (
+              <p className={`mt-1.5 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${rule.mode === "exempt" ? "bg-emerald-50 text-emerald-700" : "bg-indigo-50 text-indigo-700"}`}>
+                <MapPin className="h-3 w-3" />
+                {rule.mode === "exempt" ? "Field work · check in from anywhere" : `Restricted attendance · within ${rule.radiusMeters}m`}
+              </p>
+            );
+          })()}
         </div>
         <div className="flex gap-2">
           <button type="button" disabled={busy || loading || !data || !!current || !!today} onClick={() => void mark("CHECK_IN")} className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-40">Check In</button>

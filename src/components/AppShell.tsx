@@ -13,7 +13,7 @@ import { canManageServiceCatalog } from "@/lib/service-catalog";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { ParallaxBackground } from "@/components/ParallaxBackground";
 import { SpotlightContainers } from "@/components/SpotlightContainers";
-import { BrandLogo } from "@/components/BrandLogo";
+import { CrmMark } from "@/components/CrmMark";
 import { useTheme } from "@/components/ThemeProvider";
 import { LogoLoader } from "@/components/LogoLoader";
 import { useState, createContext, useContext, useEffect, useCallback } from "react";
@@ -42,6 +42,7 @@ import {
   FileText,
   BarChart3,
   ClipboardCheck,
+  ClipboardList,
   Bot,
   PlugZap,
   UserRound,
@@ -59,6 +60,7 @@ import {
 } from "lucide-react";
 import type { Department, OrgRole, UserRole } from "@prisma/client";
 import { isLeadership, ORG_LABELS } from "@/lib/organization";
+import { canReadTeamAttendance } from "@/lib/attendance";
 import { isModuleAllowed } from "@/lib/module-control";
 import { isSidebarRouteHidden } from "@/lib/sidebar-features";
 import { ROLE_LABELS } from "@/lib/rbac";
@@ -156,7 +158,7 @@ const SIDEBAR_GROUPS = [
     "/finance", "/finance/staff", "/finance/transactions", "/finance/categories", "/finance/events", "/finance/goals", "/finance/subscriptions", "/finance/analytics",
   ] },
   { title: "Control Center", icon: Settings, routes: [
-    "/oculix", "/reports", "/team", "/services", "/integrations", "/subscription", "/settings",
+    "/office-log", "/staff-profile", "/oculix", "/reports", "/team", "/services", "/integrations", "/subscription", "/settings",
   ] },
 ];
 
@@ -237,6 +239,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const navItems = [
     ...NAV_ITEMS,
+    ...(user && canReadTeamAttendance(user)
+      ? [
+          { href: "/office-log", label: "Office Log", icon: ClipboardList },
+          { href: "/staff-profile", label: "Staff Profile", icon: UserRound },
+        ]
+      : []),
     ...(canManageServiceCatalog(user) ? [{ href: "/services", label: "Categories & Services", icon: FileText }] : []),
     { href: "/team", label: "Team & Roles", icon: ShieldCheck },
     ...(user && isLeadership(user)
@@ -325,7 +333,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="crm-sidebar flex h-full flex-col bg-slate-900 text-slate-100">
       <div className="flex shrink-0 items-center justify-between border-b border-slate-800 px-5 py-4">
         <Link href="/" className="flex items-center gap-2.5">
-          <BrandLogo />
+          <CrmMark />
           <div>
             <div className="text-sm font-bold tracking-tight text-white">OITS CRM</div>
             <div className="text-[11px] text-slate-400">Sales & Client Ops</div>
@@ -434,7 +442,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <Menu className="h-5 w-5" />
                 </button>
                 <Link href="/" className="flex min-w-0 items-center gap-1.5 text-sm font-bold text-slate-900">
-                  <BrandLogo size={28} />
+                  <CrmMark size={28} />
                   <span className="truncate">OITS CRM</span>
                 </Link>
               </div>

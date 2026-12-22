@@ -1,0 +1,65 @@
+.crm-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.crm-intro + div {
+  opacity: 0;
+}
+
+.crm-intro + div [data-brand-logo] {
+  visibility: hidden;
+}
+
+/* Preserve the original entrance and hold the assembled mark for the flight. */
+.crm-intro .oits-logo-animation,
+.crm-intro .oits-logo-animation > * {
+  animation-iteration-count: 1;
+  animation-fill-mode: both;
+}
+
+.crm-intro .oits-logo-animation {
+  animation-name: crm-appear;
+}
+
+.crm-intro svg {
+  animation: crm-spin 1400ms linear 1680ms infinite;
+  will-change: transform;
+}
+
+.crm-intro > div:not([data-playing]) :is(svg, g, path, circle) {
+  animation-play-state: paused;
+}
+
+@keyframes crm-appear {
+  0% { opacity: 0; }
+  7%, 100% { opacity: 1; }
+}
+
+@keyframes crm-spin {
+  to { transform: rotate(1turn); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crm-intro svg { animation: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-crm-ready] [data-brand-logo] {
+    transform-origin: center;
+    animation: crm-navbar-spin 30s cubic-bezier(0.22, 1, 0.36, 1) 30s infinite;
+  }
+}
+
+/* Each 4% of the 30s cycle is one 1.2s turn. Hold upright for 25.2s. */
+@keyframes crm-navbar-spin {
+  0% { transform: rotate(0turn); }
+  4% { transform: rotate(1turn); }
+  8% { transform: rotate(2turn); }
+  12% { transform: rotate(3turn); }
+  16%, 100% { transform: rotate(4turn); }
+}

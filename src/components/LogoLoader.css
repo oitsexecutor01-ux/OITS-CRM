@@ -27,12 +27,12 @@ html[data-theme="dark"] .oits-logo-fullScreen { background: var(--background); }
 
 .oits-logo-animation { animation: oits-logo-cycle 3s linear infinite; }
 
-.oits-logo-hexagon {
+:where(.oits-logo-animation) .oits-logo-hexagon {
   transform-origin: 627px 540px;
   animation: oits-logo-rotateIn 3s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
-.oits-logo-connection {
+:where(.oits-logo-animation) .oits-logo-connection {
   fill: none;
   stroke: currentColor;
   stroke-width: 43;
@@ -41,21 +41,11 @@ html[data-theme="dark"] .oits-logo-fullScreen { background: var(--background); }
   animation: oits-logo-connect 3s ease-out infinite;
 }
 
-.oits-logo-secondConnection { animation-name: oits-logo-connectSecond; }
-.oits-logo-dot { fill: currentColor; transform-box: fill-box; transform-origin: center; }
-.oits-logo-firstDot { animation: oits-logo-firstOrbit 3s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
-.oits-logo-secondDot { animation: oits-logo-secondOrbit 3s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
-.oits-logo-thirdDot { animation: oits-logo-thirdOrbit 3s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
-
-/* Pause server-rendered artwork until hydration, then play one complete cycle. */
-.oits-logo-reload :is(.oits-logo-animation, .oits-logo-hexagon, .oits-logo-dot, .oits-logo-connection) {
-  animation-iteration-count: 1;
-  animation-fill-mode: forwards;
-}
-
-.oits-logo-reload[data-playing="false"] :is(.oits-logo-animation, .oits-logo-hexagon, .oits-logo-dot, .oits-logo-connection) {
-  animation-play-state: paused;
-}
+:where(.oits-logo-animation) .oits-logo-secondConnection { animation-name: oits-logo-connectSecond; }
+:where(.oits-logo-animation) .oits-logo-dot { fill: currentColor; transform-box: fill-box; transform-origin: center; }
+:where(.oits-logo-animation) .oits-logo-firstDot { animation: oits-logo-firstOrbit 3s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+:where(.oits-logo-animation) .oits-logo-secondDot { animation: oits-logo-secondOrbit 3s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+:where(.oits-logo-animation) .oits-logo-thirdDot { animation: oits-logo-thirdOrbit 3s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
 
 @keyframes oits-logo-cycle {
   0%, 100% { opacity: 0; }
