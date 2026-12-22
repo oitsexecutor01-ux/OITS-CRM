@@ -9,7 +9,7 @@ export type RobotStyle = "sprout" | "oits";
 export function AiRobotAvatar({
   className = "",
   mood = "default",
-  style = "sprout",
+  style = "oits",
   themeSync = false,
 }: {
   className?: string;

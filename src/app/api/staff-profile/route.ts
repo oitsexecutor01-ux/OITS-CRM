@@ -3,7 +3,6 @@ import { requireAuth } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 import {
   attendanceDate,
-  canReadTeamAttendance,
   distanceMeters,
   earlyCheckoutMinutes,
   earlyCheckoutNoteId,
@@ -15,6 +14,7 @@ import {
   parseOfficeGeofence,
   resolveUserGeofence,
 } from "@/lib/attendance";
+import { canAccessAdminPage } from "@/lib/admin-page-access-server";
 import { logDateSchema } from "@/lib/daily-logs";
 import { crmReadScopes, dailyLogAuthorScope } from "@/lib/org-access";
 import { prisma } from "@/lib/prisma";
@@ -38,8 +38,8 @@ export async function GET(request: Request) {
   if (errorResponse) return errorResponse;
 
   try {
-    if (!canReadTeamAttendance(user)) {
-      throw new ApiError("Only admins and managers can view Staff Profile.", 403);
+    if (!(await canAccessAdminPage(user, "staff-profile"))) {
+      throw new ApiError("You are not access this page", 403);
     }
 
     const { searchParams } = new URL(request.url);

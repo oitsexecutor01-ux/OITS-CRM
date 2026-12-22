@@ -172,6 +172,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
   const [productionAccess, setProductionAccess] = useState(false);
   const [productionRefresh, setProductionRefresh] = useState(0);
+  const [adminPageAccess, setAdminPageAccess] = useState<{ officeLog: boolean; staffProfile: boolean }>({
+    officeLog: false,
+    staffProfile: false,
+  });
 
   useEffect(() => {
     if (!user?.id) return;
@@ -180,6 +184,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       .then(response => response.ok ? response.json() : null)
       .then(data => { if (!controller.signal.aborted) setProductionAccess(data?.canAccess === true); })
       .catch(() => { if (!controller.signal.aborted) setProductionAccess(false); });
+    void fetch("/api/admin-page-access", { cache: "no-store", signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => {
+        if (!controller.signal.aborted) {
+          setAdminPageAccess({
+            officeLog: data?.access?.officeLog === true,
+            staffProfile: data?.access?.staffProfile === true,
+          });
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setAdminPageAccess({ officeLog: false, staffProfile: false });
+      });
     return () => controller.abort();
   }, [user?.id, productionRefresh]);
 
@@ -223,8 +240,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const refresh = () => { void refreshUser(); };
+    const refreshPageAccess = () => setProductionRefresh(value => value + 1);
     window.addEventListener("oits:workspace-updated", refresh);
-    return () => window.removeEventListener("oits:workspace-updated", refresh);
+    window.addEventListener("oits:admin-page-access-updated", refreshPageAccess);
+    return () => {
+      window.removeEventListener("oits:workspace-updated", refresh);
+      window.removeEventListener("oits:admin-page-access-updated", refreshPageAccess);
+    };
   }, [refreshUser]);
   useLiveRefresh(["team"], () => refreshUser());
 
@@ -239,11 +261,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const navItems = [
     ...NAV_ITEMS,
-    ...(user && canReadTeamAttendance(user)
-      ? [
-          { href: "/office-log", label: "Office Log", icon: ClipboardList },
-          { href: "/staff-profile", label: "Staff Profile", icon: UserRound },
-        ]
+    ...(user && (isLeadership(user) || adminPageAccess.officeLog)
+      ? [{ href: "/office-log", label: "Office Log", icon: ClipboardList }]
+      : []),
+    ...(user && (isLeadership(user) || adminPageAccess.staffProfile)
+      ? [{ href: "/staff-profile", label: "Staff Profile", icon: UserRound }]
       : []),
     ...(canManageServiceCatalog(user) ? [{ href: "/services", label: "Categories & Services", icon: FileText }] : []),
     { href: "/team", label: "Team & Roles", icon: ShieldCheck },

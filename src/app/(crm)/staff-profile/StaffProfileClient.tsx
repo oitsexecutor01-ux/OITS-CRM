@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/AppShell";
 import { useLiveRefresh } from "@/components/RealtimeProvider";
-import { attendanceDate, canReadTeamAttendance } from "@/lib/attendance";
+import { attendanceDate } from "@/lib/attendance";
 import { cn } from "@/lib/utils";
 
 type TabId = "attendance" | "tasks" | "sales" | "finance";
@@ -221,7 +221,7 @@ export default function StaffProfileClient() {
   const { user } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const canView = !!user && canReadTeamAttendance(user);
+  const canView = !!user;
 
   const todayDefault = useMemo(() => attendanceDate(), []);
   const urlUserId = searchParams.get("userId") ?? "";

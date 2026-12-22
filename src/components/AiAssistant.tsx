@@ -22,7 +22,7 @@ export function AiAssistant() {
   const [open, setOpen] = useState(false);
   const [hint, setHint] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
-  const [robotStyle, setRobotStyle] = useState<RobotStyle>("sprout");
+  const [robotStyle, setRobotStyle] = useState<RobotStyle>("oits");
   const [themeSync, setThemeSync] = useState(true);
   const [celebrateText, setCelebrateText] = useState("");
   const prevPendingTasks = useRef<number | null>(null);

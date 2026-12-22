@@ -27,7 +27,13 @@ const geistMono = localFont({
 export const metadata: Metadata = {
   title: "OITS CRM — Sales & Client Foundation",
   description: "OITS CRM Step 1: Leads, Companies, Contacts, Enquiry Pipeline & Client Conversion",
-  icons: { icon: "/favicon.ico", apple: "/pwa/oits-crm-apple-touch.png" },
+  icons: {
+    icon: [
+      { url: "/favicon.svg", type: "image/svg+xml" },
+      { url: "/favicon.ico", sizes: "any" },
+    ],
+    apple: "/pwa/oits-crm-apple-touch.png",
+  },
 };
 
 export const viewport: Viewport = { themeColor: "#ffcc6b" };

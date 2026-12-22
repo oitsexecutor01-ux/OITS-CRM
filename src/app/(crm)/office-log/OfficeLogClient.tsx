@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/AppShell";
 import { useLiveRefresh } from "@/components/RealtimeProvider";
-import { attendanceDate, canReadTeamAttendance } from "@/lib/attendance";
+import { attendanceDate } from "@/lib/attendance";
 import { cn } from "@/lib/utils";
 
 type DayStatus = "complete" | "in_progress" | "attention" | "absent";
@@ -284,7 +284,7 @@ function geofenceBadge(status: NonNullable<StaffRow["attendance"]>["geofenceStat
 
 export default function OfficeLogClient() {
   const { user } = useAuth();
-  const canView = !!user && canReadTeamAttendance(user);
+  const canView = !!user;
   const todayDefault = useMemo(() => attendanceDate(), []);
   const [date, setDate] = useState(todayDefault);
   const [data, setData] = useState<OfficeLogData | null>(null);

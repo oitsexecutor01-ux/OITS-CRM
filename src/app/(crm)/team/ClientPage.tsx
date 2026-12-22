@@ -9,6 +9,8 @@ import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { TeamOrganizationChart } from "@/components/TeamOrganizationChart";
 import { Modal } from "@/components/Modal";
 import { TeamAttendanceLocationModal } from "./TeamAttendanceLocationModal";
+import { TeamPageAccessModal } from "./TeamPageAccessModal";
+import type { AdminPageAccessMap } from "@/lib/admin-page-access";
 import { ModulePermissions } from "@/components/ModulePermissions";
 import { ORG_LABELS, DEPARTMENT_LABELS, isLeadership, creatableRoles, reportingBranchIds } from "@/lib/organization";
 import { resolveUserGeofence, type OfficeGeofence } from "@/lib/attendance";
@@ -41,6 +43,8 @@ export default function TeamPage() {
   const [manageableIds, setManageableIds] = useState<string[] | null>([]);
   const [canEditGeofence, setCanEditGeofence] = useState(false);
   const [locationTarget, setLocationTarget] = useState<Member | null>(null);
+  const [pageAccessGrants, setPageAccessGrants] = useState<AdminPageAccessMap>({});
+  const [pageAccessTarget, setPageAccessTarget] = useState<Member | null>(null);
   const [attMode, setAttMode] = useState<AttendanceMode>("none");
   const [attLat, setAttLat] = useState("");
   const [attLng, setAttLng] = useState("");
@@ -61,6 +65,15 @@ export default function TeamPage() {
         setManageableIds(d.manageableIds === null ? null : Array.isArray(d.manageableIds) ? d.manageableIds : []);
       })
       .catch(() => {});
+    if (isLeadership(user)) {
+      fetch("/api/admin-page-access", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!active || !d?.grants) return;
+          setPageAccessGrants(d.grants);
+        })
+        .catch(() => {});
+    }
     return () => { active = false; };
   }, [user]);
   useLiveRefresh(["team"], () => load().catch(() => {}));
@@ -193,6 +206,7 @@ export default function TeamPage() {
   const actions = (m: Member) => (canManage && (!m.isOwner || m.id === user?.id)) || canSetMemberLocation(m) ? <span className="inline-flex flex-wrap gap-3 text-xs">
     {canManage && (!m.isOwner || m.id === user?.id) && <button onClick={() => start(m)} className="underline">Edit</button>}
     {canSetMemberLocation(m) && <button onClick={() => setLocationTarget(m)} className="underline">Location</button>}
+    {user && isLeadership(user) && !m.isOwner && m.id !== user.id && <button onClick={() => setPageAccessTarget(m)} className="underline">Page Access</button>}
     {canManage && !m.isOwner && <button onClick={() => void invite(m.id).catch(e => setError(e.message))} className="underline">{m.isActive ? "Reset password link" : "Invitation link"}</button>}
     {canManage && isLeadership(user!) && !m.isOwner && m.id !== user?.id && <button onClick={() => setDeleting(m)} className="text-red-600 underline">Delete</button>}
   </span> : null;
@@ -254,6 +268,14 @@ export default function TeamPage() {
         geofence={geofence}
         onClose={() => setLocationTarget(null)}
         onSaved={(next) => setGeofence(next)}
+      />
+    )}
+    {pageAccessTarget && (
+      <TeamPageAccessModal
+        member={pageAccessTarget}
+        grants={pageAccessGrants}
+        onClose={() => setPageAccessTarget(null)}
+        onSaved={(next) => setPageAccessGrants(next)}
       />
     )}
   </div>;

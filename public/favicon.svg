@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="100 0 1054 1080">
+  <g color="#ffffff">
+    <path
+      fill="currentColor"
+      fill-rule="evenodd"
+      d="M627 78 1018 313 1018 772 627 1003 237 773 237 316Z M627 158 308 352 308 730 627 920 945 729 945 352Z"
+    />
+    <path fill="none" stroke="currentColor" stroke-width="43" stroke-linecap="round" d="M427 679 624 553" />
+    <path fill="none" stroke="currentColor" stroke-width="43" stroke-linecap="round" d="M624 553 825 425" />
+    <circle fill="currentColor" cx="427" cy="679" r="75" />
+    <circle fill="currentColor" cx="624" cy="553" r="75" />
+    <circle fill="currentColor" cx="825" cy="425" r="75" />
+  </g>
+</svg>

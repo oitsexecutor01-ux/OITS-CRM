@@ -4,7 +4,6 @@ import { PasswordInput } from "@/components/PasswordInput";
 
 import Link from "next/link";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Lock, Mail, ArrowRight } from "lucide-react";
 import { InstallApp } from "@/components/Pwa";
 import { BrandLogo } from "@/components/BrandLogo";
@@ -12,7 +11,6 @@ import { LoginBirdsBackground } from "@/components/LoginBirdsBackground";
 import { LogoLoader } from "@/components/LogoLoader";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -34,8 +32,9 @@ export default function LoginPage() {
         setLoading(false);
         return;
       }
-      router.push("/");
-      router.refresh();
+      // Full document navigation restarts ReloadAnimation so the intro logo
+      // flies cleanly into the navbar brand mark after first-time login.
+      window.location.assign("/");
     } catch {
       setError("Unable to reach server. Please try again.");
       setLoading(false);
