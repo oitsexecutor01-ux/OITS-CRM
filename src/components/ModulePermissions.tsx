@@ -31,7 +31,7 @@ const MODULE_LABELS: Record<string, string> = {
   services: "Services",
   assistant: "AI Assistant",
   users: "Team & Users",
-  companies: "Client 360",
+  companies: "Campaign",
   contacts: "Contacts",
   leads: "Leads & Data",
   enquiries: "Enquiries",

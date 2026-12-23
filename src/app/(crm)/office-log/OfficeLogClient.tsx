@@ -7,7 +7,9 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Bell,
   CheckCircle2,
+  CheckSquare,
   ClipboardList,
   Clock,
   FileText,
@@ -16,20 +18,107 @@ import {
   MapPin,
   MessageSquare,
   PhoneCall,
+  Plus,
   RefreshCw,
   Search,
   Sparkles,
+  Trash2,
   Users,
   Wallet,
   X,
 } from "lucide-react";
 import { useAuth } from "@/components/AppShell";
+import { Modal } from "@/components/Modal";
 import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { attendanceDate } from "@/lib/attendance";
 import { cn } from "@/lib/utils";
 
 type DayStatus = "complete" | "in_progress" | "attention" | "absent";
-type TabId = "staff" | "sales" | "ops" | "finance";
+type TabId = "overview" | "staff" | "sales" | "ops" | "finance";
+type OverviewCategory = "log" | "todo" | "attendance" | "task" | "sales" | "ops" | "finance";
+type OverviewFilter = "all" | OverviewCategory;
+
+interface DailyLogTodoView {
+  id: string;
+  text: string;
+  originalDate: string;
+  dueDate: string;
+  reminderTime?: string | null;
+  done: boolean;
+  completedAt: string | null;
+  completedDate: string | null;
+  logId: string | null;
+  logTitle: string | null;
+  createdAt: string;
+  updatedAt: string;
+  ownerId: string;
+  ownerName: string;
+  isShifted: boolean;
+  shiftedFromDate: string | null;
+}
+
+interface ModalTodoDraft {
+  text: string;
+  reminderTime: string;
+}
+
+function formatReminderLabel(time: string | null | undefined): string {
+  if (!time) return "";
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(time);
+  if (!match) return time;
+  const h = Number(match[1]);
+  const m = match[2];
+  const suffix = h >= 12 ? "pm" : "am";
+  const hour12 = h % 12 === 0 ? 12 : h % 12;
+  return `${hour12}:${m} ${suffix}`;
+}
+
+function currentIstHHMM(): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(new Date());
+}
+
+interface OverviewFeedItem {
+  id: string;
+  category: OverviewCategory;
+  actorId: string | null;
+  actorName: string;
+  title: string;
+  subtitle: string;
+  details: string;
+  status: string;
+  badgeText?: string;
+  timestamp: string;
+  href: string;
+  meta?: string[];
+}
+
+interface AddLogForm {
+  workDate: string;
+  title: string;
+  project: string;
+  details: string;
+  pendingWork: string;
+  blockers: string;
+  nextPlan: string;
+}
+
+const inputClass =
+  "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none";
+
+const blankAddLogForm = (workDate: string): AddLogForm => ({
+  workDate,
+  title: "",
+  project: "",
+  details: "",
+  pendingWork: "",
+  blockers: "",
+  nextPlan: "",
+});
 type StaffFilter =
   | "all"
   | "complete"
@@ -108,6 +197,7 @@ interface StaffRow {
       reviewRemark: string;
       startedAt: string | null;
       approvedAt: string | null;
+      createdAt?: string;
       updatedAt: string;
     }>;
   };
@@ -170,6 +260,8 @@ interface OfficeLogData {
     expensesTotal: number;
     allocationsTotal: number;
   };
+  overviewFeed: OverviewFeedItem[];
+  todos: DailyLogTodoView[];
   staffRows: StaffRow[];
   salesActivity: {
     followUps: Array<{ id: string; title: string; companyName: string; status: string; dueAt: string; assignedTo: string }>;
@@ -291,11 +383,27 @@ export default function OfficeLogClient() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<TabId>("staff");
+  const [activeTab, setActiveTab] = useState<TabId>("overview");
+  const [overviewFilter, setOverviewFilter] = useState<OverviewFilter>("all");
+  const [overviewQuery, setOverviewQuery] = useState("");
   const [staffFilter, setStaffFilter] = useState<StaffFilter>("all");
   const [query, setQuery] = useState("");
   const [selectedStaffId, setSelectedStaffId] = useState<string | null>(null);
+  const [addLogOpen, setAddLogOpen] = useState(false);
+  const [addLogForm, setAddLogForm] = useState<AddLogForm>(() => blankAddLogForm(todayDefault));
+  const [modalTodos, setModalTodos] = useState<ModalTodoDraft[]>([]);
+  const [modalTodoDraft, setModalTodoDraft] = useState("");
+  const [modalTodoTime, setModalTodoTime] = useState("");
+  const [quickTodoText, setQuickTodoText] = useState("");
+  const [quickTodoTime, setQuickTodoTime] = useState("");
+  const [editingReminderId, setEditingReminderId] = useState<string | null>(null);
+  const [editingReminderTime, setEditingReminderTime] = useState("");
+  const [busyTodoId, setBusyTodoId] = useState<string | null>(null);
+  const [savingLog, setSavingLog] = useState(false);
+  const [addLogError, setAddLogError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const seqRef = useRef(0);
+  const submittingLogRef = useRef(false);
 
   const load = useCallback(
     async (background = false) => {
@@ -390,6 +498,270 @@ export default function OfficeLogClient() {
     if (!data || !selectedStaffId) return null;
     return data.staffRows.find((r) => r.user.id === selectedStaffId) ?? null;
   }, [data, selectedStaffId]);
+
+  const overviewCounts = useMemo(() => {
+    const counts: Record<OverviewFilter, number> = {
+      all: 0,
+      log: 0,
+      todo: 0,
+      attendance: 0,
+      task: 0,
+      sales: 0,
+      ops: 0,
+      finance: 0,
+    };
+    if (!data?.overviewFeed) return counts;
+    counts.all = data.overviewFeed.length;
+    for (const item of data.overviewFeed) {
+      counts[item.category] += 1;
+    }
+    return counts;
+  }, [data]);
+
+  const filteredOverview = useMemo(() => {
+    if (!data?.overviewFeed) return [];
+    const q = overviewQuery.trim().toLowerCase();
+    return data.overviewFeed.filter((item) => {
+      if (overviewFilter !== "all" && item.category !== overviewFilter) return false;
+      if (q) {
+        const hay = [
+          item.title,
+          item.actorName,
+          item.subtitle,
+          item.details,
+          ...(item.meta ?? []),
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [data, overviewFilter, overviewQuery]);
+
+  const openAddLogModal = () => {
+    setAddLogForm(blankAddLogForm(date));
+    setModalTodos([]);
+    setModalTodoDraft("");
+    setModalTodoTime("");
+    setAddLogError(null);
+    setAddLogOpen(true);
+  };
+
+  const addModalTodo = () => {
+    const trimmed = modalTodoDraft.trim();
+    if (!trimmed) return;
+    setModalTodos((prev) => [...prev, { text: trimmed, reminderTime: modalTodoTime }]);
+    setModalTodoDraft("");
+    setModalTodoTime("");
+  };
+
+  const removeModalTodo = (index: number) => {
+    setModalTodos((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const closeAddLogModal = () => {
+    if (!submittingLogRef.current) setAddLogOpen(false);
+  };
+
+  const submitAddLog = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (submittingLogRef.current) return;
+    submittingLogRef.current = true;
+    setSavingLog(true);
+    setAddLogError(null);
+    try {
+      const pendingDraft = modalTodoDraft.trim();
+      const todosToSave: ModalTodoDraft[] = pendingDraft
+        ? [...modalTodos, { text: pendingDraft, reminderTime: modalTodoTime }]
+        : modalTodos;
+
+      const res = await fetch("/api/daily-logs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...addLogForm,
+          minutes: 0,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error || "Unable to save daily log.");
+
+      if (todosToSave.length > 0) {
+        const todoRes = await fetch("/api/daily-logs/todos", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            workDate: addLogForm.workDate,
+            items: todosToSave.map((t) => ({
+              text: t.text,
+              reminderTime: t.reminderTime || null,
+            })),
+            logId: json?.log?.id ?? null,
+            logTitle: json?.log?.title ?? addLogForm.title,
+          }),
+        });
+        if (!todoRes.ok) {
+          const todoJson = await todoRes.json().catch(() => null);
+          throw new Error(todoJson?.error || "Daily log saved, but failed to save to-do items.");
+        }
+      }
+
+      setAddLogOpen(false);
+      setModalTodos([]);
+      setModalTodoDraft("");
+      setModalTodoTime("");
+      setNotice(
+        todosToSave.length > 0
+          ? `Daily log submitted with ${todosToSave.length} to-do item${todosToSave.length > 1 ? "s" : ""}. Unfinished to-dos will auto-shift to the next day.`
+          : "Daily log submitted for approval.",
+      );
+      setActiveTab("overview");
+      setOverviewFilter("all");
+      if (date !== addLogForm.workDate) {
+        setDate(addLogForm.workDate);
+      } else {
+        await load(true);
+      }
+    } catch (err) {
+      setAddLogError(err instanceof Error ? err.message : "Unable to save daily log.");
+    } finally {
+      submittingLogRef.current = false;
+      setSavingLog(false);
+    }
+  };
+
+  const addQuickTodo = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const text = quickTodoText.trim();
+    if (!text) return;
+    setBusyTodoId("new");
+    try {
+      const res = await fetch("/api/daily-logs/todos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workDate: date,
+          items: [{ text, reminderTime: quickTodoTime || null }],
+        }),
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        throw new Error(json?.error || "Unable to add to-do.");
+      }
+      setQuickTodoText("");
+      setQuickTodoTime("");
+      await load(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to add to-do.");
+    } finally {
+      setBusyTodoId(null);
+    }
+  };
+
+  const saveTodoReminder = async (todo: DailyLogTodoView, time: string | null) => {
+    setBusyTodoId(todo.id);
+    try {
+      const res = await fetch("/api/daily-logs/todos", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "reminder",
+          todoId: todo.id,
+          ownerId: todo.ownerId,
+          date,
+          reminderTime: time || null,
+        }),
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        throw new Error(json?.error || "Unable to update reminder.");
+      }
+      setEditingReminderId(null);
+      setEditingReminderTime("");
+      await load(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update reminder.");
+    } finally {
+      setBusyTodoId(null);
+    }
+  };
+
+  const toggleTodo = async (todo: DailyLogTodoView) => {
+    setBusyTodoId(todo.id);
+    try {
+      const res = await fetch("/api/daily-logs/todos", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "toggle",
+          todoId: todo.id,
+          ownerId: todo.ownerId,
+          date,
+          done: !todo.done,
+        }),
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        throw new Error(json?.error || "Unable to update to-do.");
+      }
+      await load(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update to-do.");
+    } finally {
+      setBusyTodoId(null);
+    }
+  };
+
+  const shiftTodo = async (todo: DailyLogTodoView) => {
+    setBusyTodoId(todo.id);
+    try {
+      const res = await fetch("/api/daily-logs/todos", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "shift",
+          todoId: todo.id,
+          ownerId: todo.ownerId,
+          fromDate: date,
+        }),
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        throw new Error(json?.error || "Unable to shift to-do.");
+      }
+      setNotice(`"${todo.text}" shifted to next day.`);
+      await load(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to shift to-do.");
+    } finally {
+      setBusyTodoId(null);
+    }
+  };
+
+  const deleteTodo = async (todo: DailyLogTodoView) => {
+    setBusyTodoId(todo.id);
+    try {
+      const res = await fetch("/api/daily-logs/todos", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "delete",
+          todoId: todo.id,
+          ownerId: todo.ownerId,
+        }),
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        throw new Error(json?.error || "Unable to delete to-do.");
+      }
+      await load(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to delete to-do.");
+    } finally {
+      setBusyTodoId(null);
+    }
+  };
 
   if (!canView) {
     return (
@@ -496,8 +868,33 @@ export default function OfficeLogClient() {
             <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
             Refresh
           </button>
+          <button
+            type="button"
+            onClick={openAddLogModal}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add Log
+          </button>
         </div>
       </div>
+
+      {notice && (
+        <div
+          role="status"
+          className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800"
+        >
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="rounded-lg p-1 text-emerald-700 hover:bg-emerald-100"
+            aria-label="Dismiss notice"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {error && (
         <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
@@ -550,6 +947,7 @@ export default function OfficeLogClient() {
       {/* Navigation Tabs */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
         {[
+          { id: "overview" as TabId, label: "Overview", count: data ? overviewCounts.all : undefined },
           { id: "staff" as TabId, label: "Staff Overview", count: s?.totalStaff },
           {
             id: "sales" as TabId,
@@ -603,6 +1001,374 @@ export default function OfficeLogClient() {
           ))}
         </div>
       ) : null}
+
+      {/* TAB 0: Overview (Unified live feed of all logs, attendance, task completions & updates) */}
+      {data && activeTab === "overview" && (
+        <div className="space-y-4">
+          {/* Interactive Daily To-Dos Card (auto-shifts unfinished items to next day) */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-2">
+                <CheckSquare className="h-4 w-4 text-indigo-600" />
+                <h3 className="text-sm font-bold text-slate-900">Daily To-Dos</h3>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                  {data.todos.filter((t) => t.done).length} / {data.todos.length} done
+                </span>
+                {data.todos.some((t) => t.isShifted) && (
+                  <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                    {data.todos.filter((t) => t.isShifted).length} shifted from previous day
+                  </span>
+                )}
+                <span className="text-[11px] text-slate-400">
+                  · Unfinished items auto-shift to the next day
+                </span>
+              </div>
+              <form onSubmit={addQuickTodo} className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={quickTodoText}
+                  onChange={(e) => setQuickTodoText(e.target.value)}
+                  maxLength={280}
+                  placeholder="Quick add to-do..."
+                  className="h-8 w-48 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs outline-none focus:border-indigo-500"
+                />
+                <label
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 text-xs text-slate-600 focus-within:border-indigo-500"
+                  title="Optional reminder time"
+                >
+                  <Bell className="h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    type="time"
+                    value={quickTodoTime}
+                    onChange={(e) => setQuickTodoTime(e.target.value)}
+                    aria-label="Optional reminder time"
+                    className="bg-transparent text-xs outline-none"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={!quickTodoText.trim() || busyTodoId === "new"}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-40"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add
+                </button>
+              </form>
+            </div>
+
+            {data.todos.length === 0 ? (
+              <p className="mt-3 rounded-xl border border-dashed border-slate-200 px-4 py-3 text-center text-xs text-slate-400">
+                No to-dos for {date}. Add them inside <strong>Add Log</strong> or use the quick input above.
+              </p>
+            ) : (
+              <ul className="mt-3 grid gap-2 md:grid-cols-2">
+                {data.todos.map((todo) => (
+                  <li
+                    key={todo.id}
+                    className={cn(
+                      "flex items-start justify-between gap-2 rounded-xl border px-3 py-2 text-xs transition",
+                      todo.done
+                        ? "border-emerald-100 bg-emerald-50/40"
+                        : todo.isShifted
+                          ? "border-amber-200 bg-amber-50/50"
+                          : "border-slate-200 bg-slate-50/60",
+                    )}
+                  >
+                    <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={todo.done}
+                        disabled={busyTodoId === todo.id}
+                        onChange={() => void toggleTodo(todo)}
+                        className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 accent-indigo-600"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span
+                          className={cn(
+                            "block break-words font-medium",
+                            todo.done ? "text-slate-400 line-through" : "text-slate-800",
+                          )}
+                        >
+                          {todo.text}
+                        </span>
+                        <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
+                          <span className="font-semibold">{todo.ownerName}</span>
+                          {todo.isShifted && todo.shiftedFromDate && (
+                            <span className="rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800">
+                              Shifted from {todo.shiftedFromDate}
+                            </span>
+                          )}
+                          {todo.reminderTime && (() => {
+                            const isDue = !todo.done && date === today && currentIstHHMM() >= todo.reminderTime;
+                            return (
+                              <span
+                                className={cn(
+                                  "inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-semibold",
+                                  todo.done
+                                    ? "bg-slate-100 text-slate-400"
+                                    : isDue
+                                      ? "bg-rose-100 text-rose-700"
+                                      : "bg-indigo-50 text-indigo-700",
+                                )}
+                              >
+                                <Bell className="h-2.5 w-2.5" />
+                                {formatReminderLabel(todo.reminderTime)}
+                                {isDue ? " · Due" : ""}
+                              </span>
+                            );
+                          })()}
+                          {todo.logTitle && (
+                            <span className="rounded bg-slate-200/70 px-1.5 py-0.5 text-slate-600">
+                              {todo.logTitle}
+                            </span>
+                          )}
+                        </span>
+                      </span>
+                    </label>
+
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                      {!todo.done && editingReminderId === todo.id ? (
+                        <div className="flex items-center gap-1 rounded-md border border-slate-200 bg-white px-1.5 py-0.5">
+                          <input
+                            type="time"
+                            value={editingReminderTime}
+                            onChange={(e) => setEditingReminderTime(e.target.value)}
+                            aria-label="Edit reminder time"
+                            className="bg-transparent text-[10px] outline-none"
+                          />
+                          <button
+                            type="button"
+                            disabled={busyTodoId === todo.id}
+                            onClick={() => void saveTodoReminder(todo, editingReminderTime || null)}
+                            className="rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-indigo-700"
+                          >
+                            Save
+                          </button>
+                          {todo.reminderTime && (
+                            <button
+                              type="button"
+                              disabled={busyTodoId === todo.id}
+                              onClick={() => void saveTodoReminder(todo, null)}
+                              className="rounded px-1 py-0.5 text-[10px] text-rose-600 hover:bg-rose-50"
+                            >
+                              Clear
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingReminderId(null);
+                              setEditingReminderTime("");
+                            }}
+                            className="rounded p-0.5 text-slate-400 hover:text-slate-600"
+                            aria-label="Cancel reminder edit"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ) : (
+                        !todo.done && (
+                          <button
+                            type="button"
+                            disabled={busyTodoId === todo.id}
+                            onClick={() => {
+                              setEditingReminderId(todo.id);
+                              setEditingReminderTime(todo.reminderTime ?? "");
+                            }}
+                            title={todo.reminderTime ? "Edit reminder time" : "Set optional reminder"}
+                            aria-label={`Set reminder for ${todo.text}`}
+                            className="rounded-md p-1 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 disabled:opacity-40"
+                          >
+                            <Bell className="h-3.5 w-3.5" />
+                          </button>
+                        )
+                      )}
+                      {!todo.done && (
+                        <button
+                          type="button"
+                          disabled={busyTodoId === todo.id}
+                          onClick={() => void shiftTodo(todo)}
+                          title="Shift to next day"
+                          className="rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+                        >
+                          Next day →
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={busyTodoId === todo.id}
+                        onClick={() => void deleteTodo(todo)}
+                        title="Delete to-do"
+                        aria-label={`Delete to-do ${todo.text}`}
+                        className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 md:flex-row md:items-center md:justify-between">
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ["all", "All Updates"],
+                  ["log", "Daily Logs"],
+                  ["todo", "To-Dos"],
+                  ["attendance", "Attendance"],
+                  ["task", "Tasks"],
+                  ["sales", "Sales & CRM"],
+                  ["ops", "Ops & Messaging"],
+                  ["finance", "Expenses"],
+                ] as Array<[OverviewFilter, string]>
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setOverviewFilter(key)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition",
+                    overviewFilter === key
+                      ? "border-indigo-600 bg-indigo-600 text-white"
+                      : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100",
+                  )}
+                >
+                  <span>{label}</span>
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 py-0.5 text-[10px]",
+                      overviewFilter === key
+                        ? "bg-white/20 text-white"
+                        : "bg-white text-slate-500",
+                    )}
+                  >
+                    {overviewCounts[key]}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div className="relative w-full md:w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={overviewQuery}
+                onChange={(e) => setOverviewQuery(e.target.value)}
+                placeholder="Search updates, staff, logs..."
+                className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-sm outline-none focus:border-indigo-500"
+              />
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+            {filteredOverview.length === 0 ? (
+              <div className="px-6 py-12 text-center">
+                <ClipboardList className="mx-auto h-8 w-8 text-slate-300" />
+                <p className="mt-3 text-sm font-semibold text-slate-700">
+                  No updates found for {date}
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Daily logs, attendance check-ins, task completions, and other updates will appear here.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {filteredOverview.map((item) => {
+                  const catMeta = overviewCategoryMeta(item.category);
+                  const canOpenStaff =
+                    !!item.actorId && data.staffRows.some((r) => r.user.id === item.actorId);
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex flex-col gap-3 px-5 py-4 transition hover:bg-slate-50/70 sm:flex-row sm:items-start sm:justify-between"
+                    >
+                      <div className="flex min-w-0 flex-1 items-start gap-3">
+                        <div
+                          className={cn(
+                            "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border",
+                            catMeta.iconBg,
+                          )}
+                        >
+                          {catMeta.icon}
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={cn(
+                                "rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+                                catMeta.tagCls,
+                              )}
+                            >
+                              {catMeta.label}
+                            </span>
+                            {canOpenStaff ? (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedStaffId(item.actorId)}
+                                className="text-xs font-semibold text-indigo-700 hover:underline"
+                              >
+                                {item.actorName}
+                              </button>
+                            ) : (
+                              <span className="text-xs font-semibold text-slate-700">
+                                {item.actorName}
+                              </span>
+                            )}
+                            <span className="text-xs text-slate-400">· {item.subtitle}</span>
+                          </div>
+                          <div className="text-sm font-semibold text-slate-900">
+                            {item.title}
+                          </div>
+                          {item.details && (
+                            <p className="whitespace-pre-wrap break-words text-xs leading-5 text-slate-600">
+                              {item.details}
+                            </p>
+                          )}
+                          {item.meta && item.meta.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 pt-0.5">
+                              {item.meta.map((m, idx) => (
+                                <span
+                                  key={`${item.id}-m-${idx}`}
+                                  className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600"
+                                >
+                                  {m}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-2 sm:flex-col sm:items-end sm:gap-1.5">
+                        <span
+                          className={cn(
+                            "rounded-full border px-2.5 py-0.5 text-[10px] font-semibold",
+                            statusPill(item.status),
+                          )}
+                        >
+                          {item.badgeText ?? formatStatusLabel(item.status)}
+                        </span>
+                        <span className="flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                          <Clock className="h-3 w-3" />
+                          {formatTime(item.timestamp)}
+                        </span>
+                        <Link
+                          href={item.href}
+                          className="text-[11px] font-semibold text-indigo-600 hover:underline"
+                        >
+                          View →
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* TAB 1: Staff Overview */}
       {data && activeTab === "staff" && (
@@ -1174,8 +1940,254 @@ export default function OfficeLogClient() {
           </div>
         </div>
       )}
+      {/* Add Daily Log Modal */}
+      <Modal
+        open={addLogOpen}
+        onClose={closeAddLogModal}
+        title="Add Daily Log"
+        subtitle="Submit work for approval. It will appear immediately in the Overview feed."
+        maxWidth="2xl"
+      >
+        <form onSubmit={submitAddLog} className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="grid gap-1 text-xs font-semibold text-slate-600">
+              Work date *
+              <input
+                type="date"
+                value={addLogForm.workDate}
+                min="2000-01-01"
+                required
+                onChange={(e) => setAddLogForm((prev) => ({ ...prev, workDate: e.target.value }))}
+                className={inputClass}
+              />
+            </label>
+            <label className="grid gap-1 text-xs font-semibold text-slate-600">
+              Client / Project
+              <input
+                value={addLogForm.project}
+                onChange={(e) => setAddLogForm((prev) => ({ ...prev, project: e.target.value }))}
+                maxLength={200}
+                placeholder="Optional project or client name"
+                className={inputClass}
+              />
+            </label>
+          </div>
+          <label className="grid gap-1 text-xs font-semibold text-slate-600">
+            Work title *
+            <input
+              value={addLogForm.title}
+              onChange={(e) => setAddLogForm((prev) => ({ ...prev, title: e.target.value }))}
+              maxLength={200}
+              required
+              placeholder="e.g. Client follow-ups and website updates"
+              className={inputClass}
+            />
+          </label>
+          <label className="grid gap-1 text-xs font-semibold text-slate-600">
+            Work details *
+            <textarea
+              value={addLogForm.details}
+              onChange={(e) => setAddLogForm((prev) => ({ ...prev, details: e.target.value }))}
+              maxLength={10000}
+              rows={4}
+              required
+              placeholder="Describe what you are working on..."
+              className={inputClass}
+            />
+          </label>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="grid gap-1 text-xs font-semibold text-slate-600">
+              Pending work
+              <textarea
+                value={addLogForm.pendingWork}
+                onChange={(e) => setAddLogForm((prev) => ({ ...prev, pendingWork: e.target.value }))}
+                maxLength={5000}
+                rows={2}
+                className={inputClass}
+              />
+            </label>
+            <label className="grid gap-1 text-xs font-semibold text-slate-600">
+              Blockers / Help needed
+              <textarea
+                value={addLogForm.blockers}
+                onChange={(e) => setAddLogForm((prev) => ({ ...prev, blockers: e.target.value }))}
+                maxLength={5000}
+                rows={2}
+                className={inputClass}
+              />
+            </label>
+          </div>
+          <label className="grid gap-1 text-xs font-semibold text-slate-600">
+            Next plan
+            <textarea
+              value={addLogForm.nextPlan}
+              onChange={(e) => setAddLogForm((prev) => ({ ...prev, nextPlan: e.target.value }))}
+              maxLength={5000}
+              rows={2}
+              className={inputClass}
+            />
+          </label>
+          {/* To-Do Items inside Add Log (auto-shifts to next day if not finished) */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                <CheckSquare className="h-3.5 w-3.5 text-indigo-600" />
+                To-Do Items
+              </span>
+              <span className="text-[10px] font-medium text-amber-700">
+                Unfinished items auto-shift to the next day
+              </span>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <input
+                type="text"
+                value={modalTodoDraft}
+                onChange={(e) => setModalTodoDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addModalTodo();
+                  }
+                }}
+                maxLength={280}
+                placeholder="Type a to-do and press Enter or click Add..."
+                className="min-w-[180px] flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none"
+              />
+              <label
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-600 focus-within:border-indigo-500"
+                title="Optional reminder time"
+              >
+                <Bell className="h-3.5 w-3.5 text-slate-400" />
+                <input
+                  type="time"
+                  value={modalTodoTime}
+                  onChange={(e) => setModalTodoTime(e.target.value)}
+                  aria-label="Optional reminder time for to-do"
+                  className="bg-transparent text-xs outline-none"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={addModalTodo}
+                disabled={!modalTodoDraft.trim()}
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add
+              </button>
+            </div>
+            {modalTodos.length > 0 && (
+              <ul className="mt-2.5 space-y-1.5">
+                {modalTodos.map((item, idx) => (
+                  <li
+                    key={`${item.text}-${idx}`}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+                  >
+                    <span className="min-w-0 flex-1 break-words">{item.text}</span>
+                    {item.reminderTime && (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+                        <Bell className="h-2.5 w-2.5" />
+                        {formatReminderLabel(item.reminderTime)}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => removeModalTodo(idx)}
+                      className="rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      aria-label={`Remove to-do ${item.text}`}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {data?.todos.some((t) => !t.done && t.ownerId === user?.id) && (
+              <p className="mt-2 text-[11px] text-amber-700">
+                You already have {data.todos.filter((t) => !t.done && t.ownerId === user?.id).length} unfinished to-do(s) active for {date}.
+              </p>
+            )}
+          </div>
+          {addLogError && (
+            <p role="alert" className="text-sm text-rose-600">
+              {addLogError}
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={closeAddLogModal}
+              disabled={savingLog}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingLog}
+              className="rounded-xl bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {savingLog ? "Saving…" : "Submit for Approval"}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
+}
+
+function overviewCategoryMeta(category: OverviewCategory) {
+  switch (category) {
+    case "log":
+      return {
+        label: "Daily Log",
+        icon: <FileText className="h-4 w-4 text-amber-600" />,
+        iconBg: "border-amber-200 bg-amber-50",
+        tagCls: "bg-amber-100 text-amber-800",
+      };
+    case "todo":
+      return {
+        label: "To-Do",
+        icon: <CheckSquare className="h-4 w-4 text-indigo-600" />,
+        iconBg: "border-indigo-200 bg-indigo-50",
+        tagCls: "bg-indigo-100 text-indigo-800",
+      };
+    case "attendance":
+      return {
+        label: "Attendance",
+        icon: <Users className="h-4 w-4 text-emerald-600" />,
+        iconBg: "border-emerald-200 bg-emerald-50",
+        tagCls: "bg-emerald-100 text-emerald-800",
+      };
+    case "task":
+      return {
+        label: "Task",
+        icon: <CheckCircle2 className="h-4 w-4 text-blue-600" />,
+        iconBg: "border-blue-200 bg-blue-50",
+        tagCls: "bg-blue-100 text-blue-800",
+      };
+    case "sales":
+      return {
+        label: "Sales & CRM",
+        icon: <IndianRupee className="h-4 w-4 text-emerald-600" />,
+        iconBg: "border-emerald-200 bg-emerald-50",
+        tagCls: "bg-emerald-50 text-emerald-700",
+      };
+    case "ops":
+      return {
+        label: "Ops",
+        icon: <MessageSquare className="h-4 w-4 text-indigo-600" />,
+        iconBg: "border-indigo-200 bg-indigo-50",
+        tagCls: "bg-indigo-100 text-indigo-800",
+      };
+    case "finance":
+      return {
+        label: "Expense",
+        icon: <Wallet className="h-4 w-4 text-rose-600" />,
+        iconBg: "border-rose-200 bg-rose-50",
+        tagCls: "bg-rose-100 text-rose-800",
+      };
+  }
 }
 
 function SummaryCard({

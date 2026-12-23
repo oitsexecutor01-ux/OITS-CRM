@@ -2,9 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { Bell, CheckSquare, Plus } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { earlyCheckoutMinutes, isLateCheckIn, lateMinutes } from "@/lib/attendance";
 import type { CheckoutItem, CheckoutReview } from "@/lib/attendance-review";
+import { formatReminderTime, type DailyLogTodoView } from "@/lib/daily-log-todos";
 
 interface WorkItem {
   id: string;
@@ -31,6 +33,11 @@ export function WorkSummaryModal({ date, checkInAt = null, onClose, onCheckout, 
 }) {
   const checkout = !!onCheckout;
   const [sections, setSections] = useState<WorkSection[] | null>(null);
+  const [todos, setTodos] = useState<DailyLogTodoView[]>([]);
+  const [todoDraft, setTodoDraft] = useState("");
+  const [todoTime, setTodoTime] = useState("");
+  const [busyTodoId, setBusyTodoId] = useState<string | null>(null);
+  const [todoError, setTodoError] = useState("");
   const [priority, setPriority] = useState("");
   const [tomorrowPriority, setTomorrowPriority] = useState("");
   const [items, setItems] = useState<Record<string, CheckoutItem>>({});
@@ -66,6 +73,7 @@ export function WorkSummaryModal({ date, checkInAt = null, onClose, onCheckout, 
         const result = await response.json();
         if (!controller.signal.aborted) {
           setSections(result.sections);
+          setTodos(Array.isArray(result.todos) ? result.todos : []);
           setPriority(result.priority);
           if (typeof result.isLate === "boolean") setServerIsLate(result.isLate);
           if (typeof result.lateMinutes === "number") setServerLateMinutes(result.lateMinutes);
@@ -121,12 +129,210 @@ export function WorkSummaryModal({ date, checkInAt = null, onClose, onCheckout, 
     }
   }
 
+  async function toggleTodo(todo: DailyLogTodoView) {
+    setBusyTodoId(todo.id);
+    setTodoError("");
+    try {
+      const response = await fetch("/api/daily-logs/todos", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "toggle",
+          todoId: todo.id,
+          ownerId: todo.ownerId,
+          date,
+          done: !todo.done,
+        }),
+      });
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(json.error || "Unable to update to-do.");
+      if (Array.isArray(json.todos)) setTodos(json.todos);
+    } catch (err) {
+      setTodoError(err instanceof Error ? err.message : "Unable to update to-do.");
+    } finally {
+      setBusyTodoId(null);
+    }
+  }
+
+  async function shiftTodo(todo: DailyLogTodoView) {
+    setBusyTodoId(todo.id);
+    setTodoError("");
+    try {
+      const response = await fetch("/api/daily-logs/todos", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "shift",
+          todoId: todo.id,
+          ownerId: todo.ownerId,
+          fromDate: date,
+        }),
+      });
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(json.error || "Unable to shift to-do.");
+      if (Array.isArray(json.todos)) setTodos(json.todos);
+    } catch (err) {
+      setTodoError(err instanceof Error ? err.message : "Unable to shift to-do.");
+    } finally {
+      setBusyTodoId(null);
+    }
+  }
+
+  async function addQuickTodo(event: React.FormEvent) {
+    event.preventDefault();
+    const text = todoDraft.trim();
+    if (!text) return;
+    setBusyTodoId("new");
+    setTodoError("");
+    try {
+      const response = await fetch("/api/daily-logs/todos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workDate: date,
+          items: [{ text, reminderTime: todoTime || null }],
+        }),
+      });
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(json.error || "Unable to add to-do.");
+      if (Array.isArray(json.todos)) setTodos(json.todos);
+      setTodoDraft("");
+      setTodoTime("");
+    } catch (err) {
+      setTodoError(err instanceof Error ? err.message : "Unable to add to-do.");
+    } finally {
+      setBusyTodoId(null);
+    }
+  }
+
+  const currentIstTime = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(now);
+
   const inputClass = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700";
   return <Modal open title={checkout ? "End-of-day work review" : "Today's work"} subtitle={checkout ? `Review unfinished work before checking out · ${date}` : `Check-in successful · ${date}`} onClose={() => { if (!busy && !requiresLateReason) onClose(); }} dismissible={!requiresLateReason} maxWidth="2xl">
     {priority && <div className="mb-4 rounded-xl border border-indigo-200 bg-indigo-50 p-4">
       <h3 className="text-sm font-semibold text-indigo-900">Today&apos;s first priority</h3>
       <p className="mt-1 whitespace-pre-wrap break-words text-sm text-indigo-900">{priority}</p>
     </div>}
+    {sections && (
+      <section className="mb-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <CheckSquare className="h-4 w-4 text-indigo-600" />
+            <h3 className="text-sm font-semibold text-slate-900">Daily To-Dos</h3>
+            <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 border border-slate-200">
+              {todos.filter((t) => t.done).length} / {todos.length} done
+            </span>
+            {todos.some((t) => t.isShifted) && (
+              <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                {todos.filter((t) => t.isShifted).length} shifted
+              </span>
+            )}
+          </div>
+          <span className="text-[10px] text-slate-500">Unfinished auto-shifts to next day</span>
+        </div>
+
+        {todos.length > 0 && (
+          <ul className="mt-3 space-y-2">
+            {todos.map((todo) => {
+              const isDue = !todo.done && !!todo.reminderTime && currentIstTime >= todo.reminderTime;
+              return (
+                <li
+                  key={todo.id}
+                  className={`flex items-start justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                    todo.done
+                      ? "border-emerald-100 bg-emerald-50/50"
+                      : todo.isShifted
+                        ? "border-amber-200 bg-amber-50/60"
+                        : "border-slate-200 bg-white"
+                  }`}
+                >
+                  <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2">
+                    <input
+                      type="checkbox"
+                      checked={todo.done}
+                      disabled={busy || busyTodoId === todo.id}
+                      onChange={() => void toggleTodo(todo)}
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 accent-indigo-600"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className={`block break-words font-medium ${todo.done ? "text-slate-400 line-through" : "text-slate-800"}`}>
+                        {todo.text}
+                      </span>
+                      <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+                        {todo.isShifted && todo.shiftedFromDate && (
+                          <span className="rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800">
+                            Shifted from {todo.shiftedFromDate}
+                          </span>
+                        )}
+                        {todo.reminderTime && (
+                          <span className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-semibold ${
+                            todo.done ? "bg-slate-100 text-slate-400" : isDue ? "bg-rose-100 text-rose-700" : "bg-indigo-50 text-indigo-700"
+                          }`}>
+                            <Bell className="h-2.5 w-2.5" />
+                            {formatReminderTime(todo.reminderTime)}
+                            {isDue ? " · Due" : ""}
+                          </span>
+                        )}
+                        {todo.logTitle && (
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-500">
+                            {todo.logTitle}
+                          </span>
+                        )}
+                      </span>
+                    </span>
+                  </label>
+                  {!todo.done && (
+                    <button
+                      type="button"
+                      disabled={busy || busyTodoId === todo.id}
+                      onClick={() => void shiftTodo(todo)}
+                      className="shrink-0 rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+                    >
+                      Next day →
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        <form onSubmit={addQuickTodo} className="mt-3 flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={todoDraft}
+            onChange={(e) => setTodoDraft(e.target.value)}
+            maxLength={280}
+            placeholder="Add a to-do for today..."
+            className="min-w-[160px] flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-indigo-500 focus:outline-none"
+          />
+          <label className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-600" title="Optional reminder time">
+            <Bell className="h-3.5 w-3.5 text-slate-400" />
+            <input
+              type="time"
+              value={todoTime}
+              onChange={(e) => setTodoTime(e.target.value)}
+              aria-label="Optional reminder time"
+              className="bg-transparent text-xs outline-none"
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={busy || busyTodoId === "new" || !todoDraft.trim()}
+            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-40"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add
+          </button>
+        </form>
+        {todoError && <p role="alert" className="mt-1.5 text-xs text-rose-600">{todoError}</p>}
+      </section>
+    )}
     {error ? <div role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
       {checkout ? "Your work summary could not be loaded. You can retry or check out without the review." : "Attendance is saved, but your work summary could not be loaded."}
       <button type="button" className="ml-2 font-semibold underline" onClick={refresh}>Retry</button>

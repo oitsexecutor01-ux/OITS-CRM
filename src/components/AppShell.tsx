@@ -115,10 +115,11 @@ const NAV_ITEMS = [
   { href: "/daily-logs", label: "Daily Logs", icon: FileText },
   { href: "/attendance", label: "Attendance", icon: ClipboardCheck },
   { href: "/tasks", label: "Staff Tasks", icon: CheckSquare },
+  { href: "/regular-tasks", label: "Regular Tasks", icon: Repeat },
   { href: "/follow-ups", label: "Follow-ups", icon: CheckSquare },
   { href: "/leads", label: "Leads", icon: Sparkles },
   { href: "/enquiries", label: "Enquiry Pipeline", icon: Kanban },
-  { href: "/companies", label: "Client 360", icon: Building2 },
+  { href: "/companies", label: "Campaign", icon: Building2 },
   { href: "/contacts", label: "Contacts", icon: Users },
   { href: "/clients", label: "Clients", icon: BriefcaseBusiness },
   { href: "/bulk-import", label: "Bulk Data Import", icon: FileSpreadsheet },
@@ -146,7 +147,7 @@ const NAV_ITEMS = [
 
 const SIDEBAR_GROUPS = [
   { title: "My Workspace", icon: UserRound, routes: [
-    "/attendance", "/tasks", "/daily-logs", "/group-chat", "/whatsapp", "/notes", "/handoffs", "/production", "/profile",
+    "/attendance", "/tasks", "/regular-tasks", "/daily-logs", "/group-chat", "/whatsapp", "/notes", "/handoffs", "/production", "/profile",
   ] },
   { title: "Sales Management", icon: BriefcaseBusiness, routes: [
     "/data", "/companies", "/leads", "/enquiries", "/clients",
@@ -169,6 +170,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarHovered, setSidebarHovered] = useState(false);
+  const [manualOpenGroup, setManualOpenGroup] = useState<{ pathname: string; title: string | null } | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [productionAccess, setProductionAccess] = useState(false);
   const [productionRefresh, setProductionRefresh] = useState(0);
@@ -329,7 +332,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }),
   })).filter(group => group.items.length > 0);
   const isActive = (href: string) => pathname === href || (href !== "/" && href !== "/finance" && pathname.startsWith(href + "/"));
-  const renderLink = (item: typeof navItems[number]) => {
+  const activeGroupTitle = groups.find(g => g.items.some(item => isActive(item.href)))?.title ?? null;
+  const openGroup = manualOpenGroup?.pathname === pathname ? manualOpenGroup.title : activeGroupTitle;
+
+  const renderLink = (item: typeof navItems[number], collapsed = false) => {
     const Icon = item.icon;
     const active = isActive(item.href);
     return (
@@ -337,86 +343,142 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         key={item.href}
         href={item.href}
         aria-current={active ? "page" : undefined}
+        title={collapsed ? item.label : undefined}
         onClick={() => setMobileOpen(false)}
         className={cn(
-          "flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition",
+          "flex items-center rounded-xl py-2.5 text-sm font-medium transition",
+          collapsed ? "justify-center px-0" : "gap-3 px-3.5",
           active
             ? "bg-indigo-600 text-white shadow-sm"
             : "text-slate-300 hover:bg-slate-800 hover:text-white"
         )}
       >
         <Icon className="h-4 w-4 shrink-0" />
-        <span>{item.label}</span>
+        {!collapsed && <span className="truncate">{item.label}</span>}
       </Link>
     );
   };
 
-  const SidebarContent = (
-    <div className="crm-sidebar flex h-full flex-col bg-slate-900 text-slate-100">
-      <div className="flex shrink-0 items-center justify-between border-b border-slate-800 px-5 py-4">
-        <Link href="/" className="flex items-center gap-2.5">
+  const renderSidebarContent = (collapsed: boolean) => (
+    <div className="crm-sidebar flex h-full flex-col overflow-hidden bg-slate-900 text-slate-100">
+      <div
+        className={cn(
+          "flex shrink-0 items-center border-b border-slate-800 py-4",
+          collapsed ? "justify-center px-2" : "justify-between px-5",
+        )}
+      >
+        <Link href="/" className="flex items-center gap-2.5" title={collapsed ? "OITS CRM" : undefined}>
           <CrmMark />
-          <div>
-            <div className="text-sm font-bold tracking-tight text-white">OITS CRM</div>
-            <div className="text-[11px] text-slate-400">Sales & Client Ops</div>
-          </div>
+          {!collapsed && (
+            <div className="min-w-0">
+              <div className="truncate text-sm font-bold tracking-tight text-white">OITS CRM</div>
+              <div className="truncate text-[11px] text-slate-400">Sales & Client Ops</div>
+            </div>
+          )}
         </Link>
-        <button
-          type="button"
-          onClick={() => setMobileOpen(false)}
-          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white lg:hidden"
-          aria-label="Close navigation"
-        >
-          <X className="h-5 w-5" />
-        </button>
+        {!collapsed && (
+          <button
+            type="button"
+            onClick={() => setMobileOpen(false)}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white lg:hidden"
+            aria-label="Close navigation"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        )}
       </div>
 
-      <CompanyWorkspace compact />
-      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain p-3">
-        <SidebarQuickActionLink onNavigate={() => setMobileOpen(false)} />
-        {renderLink(NAV_ITEMS[0])}
+      {!collapsed && <CompanyWorkspace compact />}
+      <nav className={cn("min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain", collapsed ? "p-2" : "p-3")}>
+        {!collapsed && <SidebarQuickActionLink onNavigate={() => setMobileOpen(false)} />}
+        {renderLink(NAV_ITEMS[0], collapsed)}
         {groups.map(({ title, icon: Icon, items }) => {
           if (!items.length) return null;
           const active = items.some(item => isActive(item.href));
-          return (
-            <details key={title + pathname} open={active} className="group">
-              <summary className={cn(
-                "flex cursor-pointer list-none items-center gap-3 rounded-xl px-3.5 py-3 text-sm font-semibold hover:bg-slate-800 [&::-webkit-details-marker]:hidden",
-                active ? "bg-slate-800 text-white" : "text-slate-300"
-              )}>
-                <Icon size={16} />
-                {title}
-                <ChevronDown size={15} className="ml-auto transition-transform group-open:rotate-180" />
-              </summary>
-              <div className="my-1 ml-5 space-y-1 border-l border-slate-700 pl-1">
-                {items.map(renderLink)}
+          if (collapsed) {
+            return (
+              <div
+                key={title}
+                title={title}
+                className={cn(
+                  "flex items-center justify-center rounded-xl py-2.5 transition",
+                  active ? "bg-indigo-600 text-white shadow-sm" : "text-slate-300 hover:bg-slate-800 hover:text-white",
+                )}
+              >
+                <Icon size={18} />
               </div>
-            </details>
+            );
+          }
+          const isGroupOpen = openGroup === title;
+          return (
+            <div key={title}>
+              <button
+                type="button"
+                aria-expanded={isGroupOpen}
+                onClick={() => setManualOpenGroup({ pathname, title: isGroupOpen ? null : title })}
+                className={cn(
+                  "flex w-full cursor-pointer items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm font-semibold hover:bg-slate-800",
+                  active || isGroupOpen ? "bg-slate-800 text-white" : "text-slate-300"
+                )}
+              >
+                <Icon size={16} className="shrink-0" />
+                <span className="truncate">{title}</span>
+                <ChevronDown size={15} className={cn("ml-auto shrink-0 transition-transform duration-200", isGroupOpen && "rotate-180")} />
+              </button>
+              {isGroupOpen && (
+                <div className="my-1 ml-5 space-y-1 border-l border-slate-700 pl-1">
+                  {items.map(item => renderLink(item, false))}
+                </div>
+              )}
+            </div>
           );
         })}
       </nav>
 
-      <div className="shrink-0 border-t border-slate-800 p-4">
+      <div className={cn("shrink-0 border-t border-slate-800", collapsed ? "p-2" : "p-4")}>
         {user ? (
-          <div className="space-y-3">
-            <Link href="/profile" onClick={() => setMobileOpen(false)} className="block rounded-xl bg-slate-800/80 px-3 py-2.5 transition hover:bg-slate-700" aria-label="Open my profile">
-              <div className="truncate text-sm font-semibold text-white">{user.name}</div>
-              <div className="truncate text-xs text-slate-400">{user.email}</div>
-              <div className="mt-1.5 inline-flex items-center rounded-md bg-indigo-500/20 px-2 py-0.5 text-[11px] font-medium text-indigo-300">
-                {(user.roleTitle || (user.orgRole ? ORG_LABELS[user.orgRole] : ROLE_LABELS[user.role]))}
-              </div>
-            </Link>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              Logout
-            </button>
-          </div>
+          collapsed ? (
+            <div className="flex flex-col items-center gap-2">
+              <Link
+                href="/profile"
+                onClick={() => setMobileOpen(false)}
+                title={`${user.name} (${user.email})`}
+                aria-label="Open my profile"
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-800/80 text-xs font-bold text-white transition hover:bg-slate-700"
+              >
+                {(user.name || "U").slice(0, 1).toUpperCase()}
+              </Link>
+              <button
+                type="button"
+                onClick={handleLogout}
+                title="Logout"
+                aria-label="Logout"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-700 text-slate-300 transition hover:bg-slate-800 hover:text-white"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <Link href="/profile" onClick={() => setMobileOpen(false)} className="block rounded-xl bg-slate-800/80 px-3 py-2.5 transition hover:bg-slate-700" aria-label="Open my profile">
+                <div className="truncate text-sm font-semibold text-white">{user.name}</div>
+                <div className="truncate text-xs text-slate-400">{user.email}</div>
+                <div className="mt-1.5 inline-flex items-center rounded-md bg-indigo-500/20 px-2 py-0.5 text-[11px] font-medium text-indigo-300">
+                  {(user.roleTitle || (user.orgRole ? ORG_LABELS[user.orgRole] : ROLE_LABELS[user.role]))}
+                </div>
+              </Link>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Logout
+              </button>
+            </div>
+          )
         ) : (
-          <div className="h-20 animate-pulse rounded-xl bg-slate-800" />
+          <div className={cn("animate-pulse rounded-xl bg-slate-800", collapsed ? "h-10" : "h-20")} />
         )}
       </div>
     </div>
@@ -433,10 +495,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <ChatCallProvider>
       <div className="relative isolate flex min-h-screen w-full overflow-x-clip bg-slate-50">
         <ParallaxBackground />
-        {/* Desktop Sidebar */}
-        <aside className="hidden w-64 shrink-0 lg:sticky lg:top-0 lg:block lg:h-dvh lg:self-start">
-          {SidebarContent}
-        </aside>
+        {/* Desktop Sidebar (icons only, expands smoothly on hover) */}
+        <div
+          className="relative hidden w-[72px] shrink-0 lg:block"
+          onMouseEnter={() => setSidebarHovered(true)}
+          onMouseLeave={() => setSidebarHovered(false)}
+        >
+          <aside
+            className={cn(
+              "fixed inset-y-0 left-0 z-40 h-dvh transition-[width,box-shadow] duration-200 ease-out",
+              sidebarHovered ? "w-64 shadow-2xl" : "w-[72px]",
+            )}
+          >
+            {renderSidebarContent(!sidebarHovered)}
+          </aside>
+        </div>
 
         {/* Mobile Drawer */}
         {mobileOpen && (
@@ -445,7 +518,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="fixed inset-0 bg-slate-900/60"
               onClick={() => setMobileOpen(false)}
             />
-            <aside className="relative z-10 h-full w-64 max-w-[80vw]">{SidebarContent}</aside>
+            <aside className="relative z-10 h-full w-64 max-w-[80vw]">{renderSidebarContent(false)}</aside>
           </div>
         )}
 

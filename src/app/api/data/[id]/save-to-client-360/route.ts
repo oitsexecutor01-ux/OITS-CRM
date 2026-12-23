@@ -13,7 +13,7 @@ async function POSTHandler(_request: Request, context: { params: Promise<{ id: s
 
   try {
     if (!hasUserPermission(user, "companies:read") || !hasUserPermission(user, "companies:write")) {
-      throw new ApiError("You do not have permission to save to Client 360.", 403);
+      throw new ApiError("You do not have permission to save to Campaign.", 403);
     }
 
     const { id } = await context.params;

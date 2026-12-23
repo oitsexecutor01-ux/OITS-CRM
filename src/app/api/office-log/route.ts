@@ -17,6 +17,13 @@ import {
 import { nextWorkDate, priorityNoteId } from "@/lib/attendance-review";
 import { canAccessAdminPage } from "@/lib/admin-page-access-server";
 import { logDateSchema } from "@/lib/daily-logs";
+import {
+  dailyLogTodosNoteId,
+  formatReminderTime,
+  parseDailyLogTodos,
+  selectTodosForDate,
+  type DailyLogTodoView,
+} from "@/lib/daily-log-todos";
 import { crmReadScopes, dailyLogAuthorScope } from "@/lib/org-access";
 import { prisma } from "@/lib/prisma";
 
@@ -66,6 +73,7 @@ export async function GET(request: Request) {
       lateReasonNoteId(id, date),
       earlyCheckoutNoteId(id, date),
       priorityNoteId(id, nextDate),
+      dailyLogTodosNoteId(id),
     ]);
 
     const orgId = user.organizationId ?? "legacy-sivan-films";
@@ -606,6 +614,7 @@ export async function GET(request: Request) {
             reviewRemark: l.reviewRemark,
             startedAt: l.startedAt ? l.startedAt.toISOString() : null,
             approvedAt: l.approvedAt ? l.approvedAt.toISOString() : null,
+            createdAt: l.createdAt.toISOString(),
             updatedAt: l.updatedAt.toISOString(),
           })),
         },
@@ -685,11 +694,457 @@ export async function GET(request: Request) {
 
     const userNameMap = new Map(users.map((u) => [u.id, u.name]));
 
+    const todos: DailyLogTodoView[] = [];
+    for (const u of users) {
+      const items = parseDailyLogTodos(noteMap.get(dailyLogTodosNoteId(u.id)));
+      todos.push(...selectTodosForDate(items, date, u.id, u.name));
+    }
+    todos.sort((a, b) => {
+      if (a.done !== b.done) return a.done ? 1 : -1;
+      if (a.isShifted !== b.isShifted) return a.isShifted ? -1 : 1;
+      return a.createdAt.localeCompare(b.createdAt);
+    });
+
+    type OverviewCategory = "log" | "todo" | "attendance" | "task" | "sales" | "ops" | "finance";
+    interface OverviewFeedItem {
+      id: string;
+      category: OverviewCategory;
+      actorId: string | null;
+      actorName: string;
+      title: string;
+      subtitle: string;
+      details: string;
+      status: string;
+      badgeText?: string;
+      timestamp: string;
+      href: string;
+      meta?: string[];
+    }
+
+    const overviewFeed: OverviewFeedItem[] = [];
+
+    for (const row of staffRows) {
+      const staffName = row.user.name;
+
+      // Attendance check-in / check-out
+      if (row.attendance) {
+        const meta: string[] = [];
+        if (row.attendance.isLate) {
+          meta.push(`Late by ${row.attendance.lateMinutes}m`);
+        }
+        if (row.attendance.geofenceStatus !== "none") {
+          const dist = row.attendance.distanceFromTargetMeters;
+          meta.push(
+            row.attendance.geofenceStatus === "outside"
+              ? `Outside geofence${dist !== null ? ` (${dist}m)` : ""}`
+              : row.attendance.geofenceStatus === "office"
+                ? `Office${dist !== null ? ` (${dist}m)` : ""}`
+                : row.attendance.geofenceStatus === "custom"
+                  ? `Assigned site${dist !== null ? ` (${dist}m)` : ""}`
+                  : "Exempt",
+          );
+        }
+        overviewFeed.push({
+          id: `att-in-${row.user.id}-${row.attendance.checkInAt}`,
+          category: "attendance",
+          actorId: row.user.id,
+          actorName: staffName,
+          title: `${staffName} checked in`,
+          subtitle: "Attendance",
+          details: row.attendance.lateReason ? `Late reason: ${row.attendance.lateReason}` : "",
+          status: row.attendance.isLate ? "ATTENTION" : "COMPLETED",
+          badgeText: row.attendance.isLate ? "Late Check-in" : "Checked In",
+          timestamp: row.attendance.checkInAt,
+          href: `/staff-profile?userId=${encodeURIComponent(row.user.id)}`,
+          meta: meta.length ? meta : undefined,
+        });
+
+        if (row.attendance.checkOutAt) {
+          const outMeta: string[] = [];
+          if (row.attendance.isEarlyCheckout) {
+            outMeta.push(`Early by ${row.attendance.earlyCheckoutMinutes}m`);
+          }
+          if (row.attendance.tomorrowPriority) {
+            outMeta.push(`Next priority: ${row.attendance.tomorrowPriority}`);
+          }
+          overviewFeed.push({
+            id: `att-out-${row.user.id}-${row.attendance.checkOutAt}`,
+            category: "attendance",
+            actorId: row.user.id,
+            actorName: staffName,
+            title: `${staffName} logged off`,
+            subtitle: "Attendance",
+            details: row.attendance.earlyCheckoutReason
+              ? `Early checkout reason: ${row.attendance.earlyCheckoutReason}`
+              : "",
+            status: row.attendance.isEarlyCheckout ? "ATTENTION" : "COMPLETED",
+            badgeText: row.attendance.isEarlyCheckout ? "Early Log-off" : "Logged Off",
+            timestamp: row.attendance.checkOutAt,
+            href: `/staff-profile?userId=${encodeURIComponent(row.user.id)}`,
+            meta: outMeta.length ? outMeta : undefined,
+          });
+        }
+      }
+    }
+
+    // Daily Log To-Dos (including unfinished items auto-shifted from previous days)
+    for (const todo of todos) {
+      const meta: string[] = [];
+      if (todo.reminderTime) {
+        meta.push(`Reminder: ${formatReminderTime(todo.reminderTime)}`);
+      }
+      if (todo.isShifted && todo.shiftedFromDate) {
+        meta.push(`Shifted from ${todo.shiftedFromDate}`);
+      }
+      if (todo.logTitle) {
+        meta.push(`Log: ${todo.logTitle}`);
+      }
+      overviewFeed.push({
+        id: `todo-${todo.id}-${todo.done ? "done" : todo.isShifted ? "shifted" : "new"}`,
+        category: "todo",
+        actorId: todo.ownerId,
+        actorName: todo.ownerName,
+        title: todo.done ? `Completed To-Do: ${todo.text}` : todo.text,
+        subtitle: todo.isShifted
+          ? `To-Do · Auto-shifted from ${todo.shiftedFromDate}`
+          : "Daily Log To-Do",
+        details: todo.done && todo.completedDate
+          ? `Finished on ${todo.completedDate}`
+          : "Auto-shifts to next day if not finished",
+        status: todo.done ? "COMPLETED" : todo.isShifted ? "ATTENTION" : "PENDING",
+        badgeText: todo.done ? "To-Do Done" : todo.isShifted ? "Shifted" : "To-Do",
+        timestamp: todo.done && todo.completedAt ? todo.completedAt : todo.updatedAt || todo.createdAt,
+        href: "/daily-logs",
+        meta: meta.length ? meta : undefined,
+      });
+    }
+
+    // Daily Logs (added via Add Log / Daily Logs)
+    for (const l of dailyLogs) {
+      const actorName = userNameMap.get(l.authorId) ?? "Staff";
+      const meta: string[] = [];
+      if (l.project) meta.push(l.project);
+      if (l.minutes > 0) meta.push(`${l.minutes}m`);
+      if (l.pendingWork) meta.push(`Pending: ${l.pendingWork}`);
+      if (l.blockers) meta.push(`Blocker: ${l.blockers}`);
+      if (l.nextPlan) meta.push(`Next: ${l.nextPlan}`);
+      if (l.reviewRemark) meta.push(`Remark: ${l.reviewRemark}`);
+      overviewFeed.push({
+        id: `log-${l.id}`,
+        category: "log",
+        actorId: l.authorId,
+        actorName,
+        title: l.title,
+        subtitle: `Daily Log${l.project ? ` · ${l.project}` : ""}`,
+        details: l.details,
+        status: l.status,
+        timestamp: l.updatedAt.toISOString(),
+        href: "/daily-logs",
+        meta: meta.length ? meta : undefined,
+      });
+    }
+
+    // Task Updates (completions, status changes, progress updates)
+    for (const tu of taskUpdates) {
+      const actorName = userNameMap.get(tu.authorId) ?? "Staff";
+      const isCompleted = tu.status === "COMPLETED";
+      const meta: string[] = [];
+      if (tu.fromStatus && tu.fromStatus !== tu.status) {
+        meta.push(`${tu.fromStatus.replaceAll("_", " ")} → ${tu.status.replaceAll("_", " ")}`);
+      }
+      if (tu.minutes > 0) meta.push(`${tu.minutes}m`);
+      if (tu.blockers) meta.push(`Blocker: ${tu.blockers}`);
+      if (tu.nextPlan) meta.push(`Next: ${tu.nextPlan}`);
+      overviewFeed.push({
+        id: `task-update-${tu.id}`,
+        category: "task",
+        actorId: tu.authorId,
+        actorName,
+        title: isCompleted ? `Completed: ${tu.task.title}` : tu.task.title,
+        subtitle: `Task Update${tu.task.project ? ` · ${tu.task.project}` : ""}`,
+        details: tu.details,
+        status: tu.status,
+        badgeText: isCompleted ? "Task Completed" : undefined,
+        timestamp: tu.createdAt.toISOString(),
+        href: "/tasks",
+        meta: meta.length ? meta : undefined,
+      });
+    }
+
+    // Tasks created today (avoid duplicating if already updated at same time)
+    for (const t of staffTasks) {
+      if (t.createdAt >= start && t.createdAt < end) {
+        const actorName = t.assigneeId ? userNameMap.get(t.assigneeId) ?? "Staff" : "Unassigned";
+        overviewFeed.push({
+          id: `task-created-${t.id}`,
+          category: "task",
+          actorId: t.assigneeId,
+          actorName,
+          title: t.title,
+          subtitle: `Task Assigned${t.project ? ` · ${t.project}` : ""}`,
+          details: t.priority ? `Priority: ${t.priority}` : "",
+          status: t.status,
+          badgeText: t.status === "COMPLETED" ? "Completed" : "New Task",
+          timestamp: t.createdAt.toISOString(),
+          href: "/tasks",
+        });
+      }
+    }
+
+    // Follow-ups, Reminders, Appointments, Sales Activities, Leads, Enquiries, Quotations, Receipts
+    for (const f of followUps) {
+      const actorName = userNameMap.get(f.assignedToId) ?? "Staff";
+      overviewFeed.push({
+        id: `followup-${f.id}`,
+        category: "sales",
+        actorId: f.assignedToId,
+        actorName,
+        title: f.title,
+        subtitle: `Follow-up · ${f.company.name}`,
+        details: "",
+        status: f.status,
+        timestamp: (f.completedAt ?? f.dueAt).toISOString(),
+        href: "/follow-ups",
+      });
+    }
+
+    for (const r of reminders) {
+      const actorName = userNameMap.get(r.userId) ?? "Staff";
+      overviewFeed.push({
+        id: `reminder-${r.id}`,
+        category: "sales",
+        actorId: r.userId,
+        actorName,
+        title: r.title,
+        subtitle: `Reminder${r.companyName ? ` · ${r.companyName}` : ""}`,
+        details: "",
+        status: r.status,
+        timestamp: r.remindAt.toISOString(),
+        href: "/reminders",
+      });
+    }
+
+    for (const a of appointments) {
+      const actorName = userNameMap.get(a.assignedStaffId) ?? "Staff";
+      overviewFeed.push({
+        id: `appt-${a.id}`,
+        category: "sales",
+        actorId: a.assignedStaffId,
+        actorName,
+        title: a.title,
+        subtitle: `Appointment · ${a.company.name}`,
+        details: "",
+        status: a.status,
+        timestamp: a.startsAt.toISOString(),
+        href: "/appointments",
+      });
+    }
+
+    for (const act of activities) {
+      const actorName = userNameMap.get(act.staffId) ?? "Staff";
+      overviewFeed.push({
+        id: `activity-${act.id}`,
+        category: "sales",
+        actorId: act.staffId,
+        actorName,
+        title: act.summary || `${act.type.replaceAll("_", " ")} update`,
+        subtitle: `Activity · ${act.type.replaceAll("_", " ")}`,
+        details: act.outcome ?? "",
+        status: "COMPLETED",
+        badgeText: act.type.replaceAll("_", " "),
+        timestamp: act.occurredAt.toISOString(),
+        href: "/activities",
+      });
+    }
+
+    for (const l of leads) {
+      const actorName = l.assignedStaffId ? userNameMap.get(l.assignedStaffId) ?? "Staff" : "Unassigned";
+      overviewFeed.push({
+        id: `lead-${l.id}`,
+        category: "sales",
+        actorId: l.assignedStaffId,
+        actorName,
+        title: l.companyName,
+        subtitle: `New Lead · ${l.contactName}${l.source ? ` · ${l.source}` : ""}`,
+        details: "",
+        status: l.status,
+        timestamp: l.createdAt.toISOString(),
+        href: "/leads",
+      });
+    }
+
+    for (const e of enquiries) {
+      const actorName = e.ownerId ? userNameMap.get(e.ownerId) ?? "Staff" : "Unassigned";
+      overviewFeed.push({
+        id: `enquiry-${e.id}`,
+        category: "sales",
+        actorId: e.ownerId,
+        actorName,
+        title: e.title,
+        subtitle: `Enquiry · ${e.company.name}`,
+        details: e.quotedAmount ? `Quoted: ₹${Number(e.quotedAmount).toLocaleString("en-IN")}` : "",
+        status: e.stage,
+        timestamp: e.createdAt.toISOString(),
+        href: "/enquiries",
+      });
+    }
+
+    for (const q of quotations) {
+      const actorName = userNameMap.get(q.createdById) ?? "Staff";
+      overviewFeed.push({
+        id: `quote-${q.id}`,
+        category: "sales",
+        actorId: q.createdById,
+        actorName,
+        title: `${q.quoteRef} · ${q.company.name}`,
+        subtitle: "Quotation",
+        details: `Amount: ₹${Number(q.amount).toLocaleString("en-IN")}`,
+        status: q.status,
+        timestamp: q.createdAt.toISOString(),
+        href: "/quotations",
+      });
+    }
+
+    for (const r of receipts) {
+      const actorName = userNameMap.get(r.recordedById) ?? "Staff";
+      overviewFeed.push({
+        id: `receipt-${r.id}`,
+        category: "sales",
+        actorId: r.recordedById,
+        actorName,
+        title: `${r.receiptNumber} · ${r.company.name}`,
+        subtitle: `Receipt · ${r.paymentMode}`,
+        details: `Received: ₹${Number(r.amount).toLocaleString("en-IN")}`,
+        status: "RECEIVED",
+        timestamp: r.receivedAt.toISOString(),
+        href: "/reports",
+      });
+    }
+
+    // Ops & Messaging
+    for (const h of handoffs) {
+      const actorName = h.deliveryOwnerId ? userNameMap.get(h.deliveryOwnerId) ?? "Staff" : "Unassigned";
+      overviewFeed.push({
+        id: `handoff-${h.id}`,
+        category: "ops",
+        actorId: h.deliveryOwnerId,
+        actorName,
+        title: h.company.name,
+        subtitle: "Delivery Handoff",
+        details: h.agreedScope,
+        status: h.status,
+        timestamp: (h.createdAt >= start && h.createdAt < end ? h.createdAt : h.targetDeliveryDate ?? h.createdAt).toISOString(),
+        href: "/handoffs",
+      });
+    }
+
+    for (const w of whatsAppConversations) {
+      const actorName = w.ownerId ? userNameMap.get(w.ownerId) ?? "Staff" : "Unassigned";
+      const needsReply =
+        !!w.lastCustomerMessageAt &&
+        w.lastCustomerMessageAt.getTime() >= w.lastMessageAt.getTime() - 1000;
+      overviewFeed.push({
+        id: `wa-${w.id}`,
+        category: "ops",
+        actorId: w.ownerId,
+        actorName,
+        title: w.senderName || w.company?.name || w.phone,
+        subtitle: "WhatsApp Message",
+        details: w.lastMessagePreview ?? "",
+        status: needsReply ? "ATTENTION" : "ACTIVE",
+        badgeText: needsReply ? "Needs Reply" : "Replied",
+        timestamp: w.lastMessageAt.toISOString(),
+        href: "/whatsapp",
+      });
+    }
+
+    for (const c of aiCalls) {
+      const actorName = c.initiatedById ? userNameMap.get(c.initiatedById) ?? "System" : "System";
+      overviewFeed.push({
+        id: `aicall-${c.id}`,
+        category: "ops",
+        actorId: c.initiatedById,
+        actorName,
+        title: `${c.phone} (${c.direction})`,
+        subtitle: "AI Call",
+        details: c.summary,
+        status: c.status,
+        timestamp: c.createdAt.toISOString(),
+        href: "/oculix",
+      });
+    }
+
+    for (const p of pendingAiRecords) {
+      overviewFeed.push({
+        id: `ai-${p.id}`,
+        category: "ops",
+        actorId: null,
+        actorName: "Oculix AI",
+        title: `${p.senderName || p.companyName || p.phone} · ${p.channel}`,
+        subtitle: "AI Record",
+        details: p.summary,
+        status: p.status,
+        timestamp: p.createdAt.toISOString(),
+        href: "/oculix",
+      });
+    }
+
+    for (const p of productionOrders) {
+      overviewFeed.push({
+        id: `prod-${p.id}`,
+        category: "ops",
+        actorId: null,
+        actorName: p.assignedLine || "Production",
+        title: `${p.batchCode} · ${p.productName}`,
+        subtitle: `Production Order · ${p.quantity} ${p.unit}`,
+        details: "",
+        status: p.status,
+        timestamp: (p.createdAt >= start && p.createdAt < end ? p.createdAt : p.dueDate ?? p.createdAt).toISOString(),
+        href: "/production",
+      });
+    }
+
+    // Finance
+    for (const e of staffExpenses) {
+      overviewFeed.push({
+        id: `exp-${e.id}`,
+        category: "finance",
+        actorId: e.staffId,
+        actorName: e.staff.name,
+        title: `${e.category} · ₹${Number(e.amount).toLocaleString("en-IN")}`,
+        subtitle: "Staff Expense",
+        details: e.note,
+        status: e.billFileName ? "APPROVED" : "PENDING",
+        badgeText: e.billFileName ? "Bill Attached" : "No Bill",
+        timestamp: e.expenseDate.toISOString(),
+        href: "/finance/staff",
+      });
+    }
+
+    for (const a of staffAllocations) {
+      overviewFeed.push({
+        id: `alloc-${a.id}`,
+        category: "finance",
+        actorId: a.staffId,
+        actorName: a.staff.name,
+        title: `Wallet Allocated · ₹${Number(a.amount).toLocaleString("en-IN")}`,
+        subtitle: `Allocated by ${a.allocatedBy.name}`,
+        details: a.purpose,
+        status: "COMPLETED",
+        timestamp: a.allocationDate.toISOString(),
+        href: "/finance/staff",
+      });
+    }
+
+    overviewFeed.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+
     return NextResponse.json(
       {
         date,
         today,
         summary,
+        overviewFeed,
+        todos,
         staffRows,
         salesActivity: {
           followUps: followUps.map((f) => ({

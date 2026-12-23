@@ -1,7 +1,7 @@
 export const CRM_MODULES = [
   { id: "dashboard", label: "Dashboard", routes: ["/"], api: ["dashboard"] },
   { id: "data", label: "Data", routes: ["/data"], api: ["data"] },
-  { id: "companies", label: "Client 360", routes: ["/companies"], api: ["companies"] },
+  { id: "companies", label: "Campaign", routes: ["/companies"], api: ["companies"] },
   { id: "contacts", label: "Contacts", routes: ["/contacts"], api: ["contacts"] },
   { id: "leads", label: "Leads", routes: ["/leads"], api: ["leads"] },
   { id: "quotations", label: "Quotations", routes: ["/quotations"], api: ["quotations"] },

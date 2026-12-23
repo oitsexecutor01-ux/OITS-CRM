@@ -45,11 +45,11 @@ export function DataRowActions({ record, contact, onChanged, onMoveToCampaign, o
     try {
       const response = await fetch(`/api/data/${encodeURIComponent(record.id)}/save-to-client-360`, { method: "POST" });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || "Unable to save to Client 360.");
+      if (!response.ok) throw new Error(result.error || "Unable to save to Campaign.");
       onClient360Saved?.();
-      toast.success("Saved to Client 360.");
+      toast.success("Saved to Campaign.");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to save to Client 360.");
+      toast.error(error instanceof Error ? error.message : "Unable to save to Campaign.");
     } finally {
       setSavingToClient360(false);
     }
@@ -105,7 +105,7 @@ export function DataRowActions({ record, contact, onChanged, onMoveToCampaign, o
           onClick={() => void saveToClient360()}
           className="rounded-lg border border-indigo-200 bg-indigo-50 font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-70">
           <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
-          {record.company.client360Visible ? "Saved to Client 360" : savingToClient360 ? "Saving…" : "Save to Client 360"}
+          {record.company.client360Visible ? "Saved to Campaign" : savingToClient360 ? "Saving…" : "Save to Campaign"}
         </button>
       )}
       <DataShareToChat id={record.id} name={record.company.name} />

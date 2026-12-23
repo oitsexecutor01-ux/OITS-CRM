@@ -3,7 +3,7 @@ export const SIDEBAR_VISIBILITY_FEATURES = [
   { id: "notes", label: "My Notes", routes: ["/notes"] },
   { id: "handoffs", label: "Delivery Handoffs", routes: ["/handoffs"] },
   { id: "leads", label: "Data, Leads & Campaigns", routes: ["/data", "/leads", "/campaigns"] },
-  { id: "companies", label: "Client 360", routes: ["/companies"] },
+  { id: "companies", label: "Campaign", routes: ["/companies"] },
   { id: "contacts", label: "Contacts", routes: ["/contacts"] },
   { id: "enquiries", label: "Enquiry Pipeline", routes: ["/enquiries"] },
   { id: "clients", label: "Clients", routes: ["/clients", "/client-map"] },
