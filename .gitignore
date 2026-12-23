@@ -43,3 +43,7 @@ next-env.d.ts
 
 # Firebase-hosted CRM build
 /dist/
+
+# Playwright artifacts
+/test-results/
+/playwright-report/

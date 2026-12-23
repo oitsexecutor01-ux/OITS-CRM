@@ -35,9 +35,12 @@ export function LiveNotifications() {
   const [announcements, setAnnouncements] = useState<AnnouncementAlert[]>([]);
   const [error, setError] = useState("");
   const root = useRef<HTMLDivElement>(null);
+  const fetching = useRef(false);
   const connected = useRealtimeConnected();
 
   const load = useCallback(async (signal?: AbortSignal) => {
+    if (signal?.aborted || fetching.current) return;
+    fetching.current = true;
     try {
       const response = await fetch("/api/notifications", { cache: "no-store", signal });
       if (!response.ok) throw new Error("Unable to load updates.");
@@ -50,6 +53,8 @@ export function LiveNotifications() {
       }
     } catch {
       if (!signal?.aborted) setError("Unable to load updates. Try again shortly.");
+    } finally {
+      fetching.current = false;
     }
   }, []);
 
@@ -107,8 +112,9 @@ export function LiveNotifications() {
         aria-expanded={open}
         aria-controls="live-updates"
         onClick={() => {
-          setOpen((value) => !value);
-          void load();
+          const next = !open;
+          setOpen(next);
+          if (next) void load();
         }}
         className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-card text-card-foreground sm:h-10 sm:w-10"
       >

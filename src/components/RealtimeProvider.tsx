@@ -56,16 +56,26 @@ export function RealtimeProvider({ userId, children }: { userId?: string; childr
     if (!userId) return;
     let active = true;
     let socket: LiveSocket | undefined;
+    let reauthTimer: ReturnType<typeof setTimeout> | undefined;
     const refresh = (topics: RealtimeTopic[] = [], priorityOnly = false) => window.dispatchEvent(new CustomEvent<RefreshEvent>(LIVE_CHANGE, { detail: { topics, priorityOnly } }));
     let live = false;
     let starting = false;
+    let failedAttempts = 0;
+    let nextSessionAttemptAt = 0;
     let lastSync = Date.now();
     let lastPrioritySync = lastSync;
+    const scheduleRetryBackoff = () => {
+      failedAttempts += 1;
+      const base = Math.min(300_000, 30_000 * 2 ** (failedAttempts - 1));
+      const jitter = Math.floor(Math.random() * Math.min(5_000, base * 0.2));
+      nextSessionAttemptAt = Date.now() + base + jitter;
+    };
     async function start() {
       const response = await fetch("/api/realtime/session", { cache: "no-store" });
-      if (!response.ok) return;
+      if (!response.ok) { scheduleRetryBackoff(); return; }
       const config = await response.json();
-      if (!active || !config.enabled) return;
+      if (!active) return;
+      if (!config.enabled) { scheduleRetryBackoff(); return; }
       const io = await loadSocketClient(config.url);
       if (!active) return;
       socket = io(config.url, {
@@ -78,7 +88,7 @@ export function RealtimeProvider({ userId, children }: { userId?: string; childr
           }).catch(() => { if (active) callback({ token: "" }); });
         },
       });
-      socket.on("connect", () => { if (active) { live = true; lastSync = Date.now(); setConnected(true); refresh(); } });
+      socket.on("connect", () => { if (active) { live = true; failedAttempts = 0; nextSessionAttemptAt = 0; lastSync = Date.now(); setConnected(true); refresh(); } });
       socket.on("disconnect", () => { if (active) { live = false; setConnected(false); } });
       socket.on("connect_error", () => { if (active) { live = false; setConnected(false); } });
       socket.on("crm:changed", (event: RealtimeChange) => {
@@ -88,14 +98,15 @@ export function RealtimeProvider({ userId, children }: { userId?: string; childr
         }
       });
       socket.on("crm:reauthenticate", () => {
-        setTimeout(() => { if (active) { socket?.disconnect(); socket?.connect(); } }, 250);
+        clearTimeout(reauthTimer);
+        reauthTimer = setTimeout(() => { if (active) { socket?.disconnect(); socket?.connect(); } }, 250);
       });
       socket.connect();
     }
     const ensureConnection = () => {
-      if (socket || starting || !active) return;
+      if (socket || starting || !active || Date.now() < nextSessionAttemptAt) return;
       starting = true;
-      void start().catch(() => {}).finally(() => { starting = false; });
+      void start().catch(() => { scheduleRetryBackoff(); }).finally(() => { starting = false; });
     };
     ensureConnection();
     const timer = setInterval(() => {
@@ -131,7 +142,7 @@ export function RealtimeProvider({ userId, children }: { userId?: string; childr
     window.addEventListener("pointerdown", interaction, true);
     window.addEventListener("keydown", interaction, true);
     return () => {
-      active = false; socket?.disconnect(); clearInterval(timer);
+      active = false; clearTimeout(reauthTimer); socket?.disconnect(); clearInterval(timer); setConnected(false);
       window.removeEventListener("online", focus); window.removeEventListener("focus", focus); document.removeEventListener("visibilitychange", focus);
       window.removeEventListener("scroll", interaction, true);
       window.removeEventListener("input", interaction, true);

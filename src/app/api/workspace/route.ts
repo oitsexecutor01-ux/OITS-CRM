@@ -4,18 +4,22 @@ import { requireAuth } from "@/lib/auth";
 import { prisma, systemPrisma } from "@/lib/prisma";
 import { storageSummary } from "@/lib/workspace";
 import { handleApiError } from "@/lib/api-helpers";
-export async function GET() {
+import { withRealtime } from "@/lib/realtime/publish";
+export async function GET(request: Request) {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
   try {
-    const workspace = await prisma.organization.findUniqueOrThrow({ where: { id: user.organizationId } });
+    const compact = new URL(request.url).searchParams.get("compact") === "1";
+    const workspace = await prisma.organization.findUniqueOrThrow({ where: { id: user.organizationId },
+      select: { id: true, name: true, phone: true, address: true, logo: !compact, customRoles: !compact,
+        subscriptionPlan: true, storageUsedBytes: true, storageLimitBytes: true } });
     return NextResponse.json({ workspace: { id: workspace.id, name: workspace.name, phone: workspace.phone,
-      address: workspace.address, logo: workspace.logo, customRoles: workspace.customRoles,
+      address: workspace.address, ...(compact ? {} : { logo: workspace.logo, customRoles: workspace.customRoles }),
       subscriptionPlan: workspace.subscriptionPlan,
       storage: storageSummary(workspace.storageUsedBytes, workspace.storageLimitBytes) }, canManage: user.isOwner }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) { return handleApiError(error); }
 }
-export async function PATCH(request: Request) {
+async function PATCHHandler(request: Request) {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
   if (!user.isOwner) return NextResponse.json({ error: "Only the company owner can change company settings." }, { status: 403 });
@@ -34,3 +38,4 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ ok: true });
   } catch (error) { return handleApiError(error); }
 }
+export const PATCH = withRealtime("team", PATCHHandler, { deferPublish: true });

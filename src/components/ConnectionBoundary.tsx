@@ -61,23 +61,50 @@ export function ConnectionBoundary({ children }: { children: React.ReactNode }) 
         }
       }
     };
-    const onVisible = () => { if (document.visibilityState === "visible") void check(); };
-    retry.current = () => { void check(); };
-    window.addEventListener("offline", offline);
-    window.addEventListener("online", onVisible);
+    const ONLINE_RECHECK_COOLDOWN_MS = 60_000;
+    const RECOVERY_CHECK_MS = 10_000;
+    let lastOnlineCheckAt = 0;
+    let pollTimer: ReturnType<typeof setTimeout> | undefined;
+    const stopPoll = () => {
+      if (pollTimer !== undefined) { clearTimeout(pollTimer); pollTimer = undefined; }
+    };
+    const schedulePoll = () => {
+      stopPoll();
+      // Zero periodic probes while online; only poll to detect recovery when offline/unreachable.
+      if (!active || document.visibilityState !== "visible" || current === "online") return;
+      pollTimer = setTimeout(() => {
+        if (!active || document.visibilityState !== "visible" || current === "online") return;
+        void check().finally(schedulePoll);
+      }, RECOVERY_CHECK_MS);
+    };
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") {
+        stopPoll();
+        return;
+      }
+      if (current === "online" && Date.now() - lastOnlineCheckAt < ONLINE_RECHECK_COOLDOWN_MS) return;
+      lastOnlineCheckAt = Date.now();
+      void check().finally(schedulePoll);
+    };
+    const onOnline = () => {
+      lastOnlineCheckAt = Date.now();
+      void check().finally(schedulePoll);
+    };
+    const onOffline = () => { offline(); schedulePoll(); };
+    retry.current = () => { lastOnlineCheckAt = Date.now(); void check().finally(schedulePoll); };
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
     window.addEventListener("focus", onVisible);
     document.addEventListener("visibilitychange", onVisible);
-    const interval = setInterval(() => {
-      if (document.visibilityState === "visible") void check();
-    }, 10000);
-    void check();
+    lastOnlineCheckAt = Date.now();
+    void check().finally(schedulePoll);
     return () => {
       active = false;
       controller?.abort();
-      clearInterval(interval);
+      stopPoll();
       clearTimeout(restoredTimer);
-      window.removeEventListener("offline", offline);
-      window.removeEventListener("online", onVisible);
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
       window.removeEventListener("focus", onVisible);
       document.removeEventListener("visibilitychange", onVisible);
     };

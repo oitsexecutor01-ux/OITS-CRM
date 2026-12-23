@@ -7,6 +7,7 @@ import { systemPrisma as prisma } from "@/lib/prisma";
 import { loginSchema } from "@/lib/validators";
 import { signSessionToken, SESSION_COOKIE_NAME } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-helpers";
+import { retryDatabaseRead } from "@/lib/database-read";
 
 function matchesLocalFounder(email: string, password: string) {
   const founderEmail = process.env.FOUNDER_EMAIL?.trim().toLowerCase();
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
 
     const email = parsed.email.toLowerCase();
     const userFields = { id: true, name: true, email: true, role: true, isActive: true, passwordHash: true, organizationId: true, organization: { select: { isSuspended: true } } } as const;
-    let user = await prisma.user.findUnique({ where: { email }, select: userFields });
+    let user = await retryDatabaseRead(() => prisma.user.findUnique({ where: { email }, select: userFields }));
     if (!user && matchesLocalFounder(email, parsed.password)) {
       await prisma.user.createMany({
         data: {
@@ -35,7 +36,7 @@ export async function POST(request: Request) {
         },
         skipDuplicates: true,
       });
-      user = await prisma.user.findUnique({ where: { email }, select: userFields });
+      user = await retryDatabaseRead(() => prisma.user.findUnique({ where: { email }, select: userFields }));
     }
 
     if (!user) {

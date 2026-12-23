@@ -4,7 +4,7 @@ import { useLiveRefresh, useRealtimeConnected } from "@/components/RealtimeProvi
 
 import { chatMessagePreview } from "@/lib/follow-up-chat-event";
 import { PageHelp } from "@/components/PageHelp";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, MessageCircle, MessagesSquare, Search, Users, X } from "lucide-react";
 import { useAuth } from "@/components/AppShell";
@@ -34,23 +34,48 @@ function GroupChatPageContent() {
   const [search, setSearch] = useState("");
   const [showMembers, setShowMembers] = useState(false);
   const [error, setError] = useState("");
+  const fetching = useRef(false);
   const load = useCallback(async (signal?: AbortSignal) => {
+    if (signal?.aborted || fetching.current) return;
+    fetching.current = true;
     try {
       const response = await fetch("/api/chat", { cache: "no-store", signal });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Unable to load chats.");
       if (!signal?.aborted) { setDirectory(data); setError(""); }
     } catch (error) { if (!signal?.aborted) setError(error instanceof Error ? error.message : "Unable to load chats."); }
+    finally { fetching.current = false; }
   }, []);
   useLiveRefresh(["chat", "team"], signal => load(signal), true, true);
 
   useEffect(() => {
     const controller = new AbortController();
     void Promise.resolve().then(() => load(controller.signal));
-    const interval = setInterval(() => { if (!document.hidden && !realtime) void load(controller.signal); }, 10000);
-    const refresh = () => { if (!document.hidden) void load(controller.signal); };
+    return () => { controller.abort(); };
+  }, [load]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const stopPolling = () => {
+      if (timer !== undefined) { clearInterval(timer); timer = undefined; }
+    };
+    const startPolling = () => {
+      stopPolling();
+      if (realtime || document.hidden) return;
+      timer = setInterval(() => {
+        if (document.hidden || realtime) { stopPolling(); return; }
+        void load(controller.signal);
+      }, 20_000);
+    };
+    startPolling();
+    const refresh = () => {
+      if (document.hidden) { stopPolling(); return; }
+      void load(controller.signal);
+      startPolling();
+    };
     document.addEventListener("visibilitychange", refresh);
-    return () => { controller.abort(); clearInterval(interval); document.removeEventListener("visibilitychange", refresh); };
+    return () => { controller.abort(); stopPolling(); document.removeEventListener("visibilitychange", refresh); };
   }, [load, realtime]);
 
   const group = directory?.groups.find(group => group.id === channel);

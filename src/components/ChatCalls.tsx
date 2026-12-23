@@ -2,7 +2,7 @@
 import { createContext, useContext, useEffect, useRef, useState, useCallback, type ReactNode } from "react";
 import { Phone, Video, PhoneOff, Mic, MicOff, Volume2, VolumeX, X } from "lucide-react";
 import { useAuth } from "./AppShell";
-import { useLiveRefresh } from "./RealtimeProvider";
+import { useLiveRefresh, useRealtimeConnected } from "./RealtimeProvider";
 import { callEnded, callLabel, RING_MS, type ChatCall } from "@/lib/chat-call";
 import { ensureCallAudio, releaseCallAudio } from "@/lib/call-audio";
 import { loadCallingSDK, type MediaRoom } from "@/lib/livekit-client";
@@ -15,6 +15,9 @@ const Context = createContext<{ calls: ChatCall[]; activeId: string | null; star
   sound: true, volume: 0.35, unlocked: false, setSoundEnabled: () => {}, changeVolume: () => {}, enableSound: () => {},
 });
 
+const DISCONNECTED_POLL_BASE_MS = 15_000;
+const DISCONNECTED_POLL_MAX_MS = 60_000;
+
 export function ChatCallProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const [calls, setCalls] = useState<ChatCall[]>([]);
@@ -24,30 +27,102 @@ export function ChatCallProvider({ children }: { children: ReactNode }) {
   const [sound, setSound] = useState(true);
   const [unlocked, setUnlocked] = useState(false);
   const [volume, setVolume] = useState(0.35);
+  const [callingEnabled, setCallingEnabled] = useState(true);
   const audio = useRef<AudioContext | null>(null);
   const busy = useRef(false);
+  const callingAvailable = useRef(true);
+  const inFlight = useRef(false);
+  const pendingLoad = useRef(false);
+  const mounted = useRef(true);
+  const abortRef = useRef<AbortController | null>(null);
+  const realtimeConnected = useRealtimeConnected();
   const activeRef = useRef(active);
   useEffect(() => { activeRef.current = active; }, [active]);
-  const load = useCallback(async () => {
-    if (!user) return;
-    const startedId = activeRef.current?.call.id;
-    const res = await fetch("/api/chat/calls", { cache: "no-store" });
-    if (!res.ok) return;
-    const data = await res.json();
-    setCalls(data.calls || []); setClock(Date.now());
-    const current = activeRef.current;
-    if (current && current.call.id === startedId && !data.calls?.some((call: ChatCall) => call.id === current.call.id)) setActive(null);
-  }, [user]);
-  useLiveRefresh(["chat", "team"], () => load(), true, true);
   useEffect(() => {
-    if (!user) return;
-    let running = false;
-    const refresh = async () => { if (running) return; running = true; try { await load(); } catch {} finally { running = false; } };
-    void refresh();
-    // Polling also recovers a missed socket event, including while the tab is hidden.
-    const timer = setInterval(() => void refresh(), 3000);
-    return () => clearInterval(timer);
-  }, [user, load]);
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      pendingLoad.current = false;
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
+  }, []);
+  const load = useCallback(async () => {
+    if (!user || !callingAvailable.current || !mounted.current) return;
+    if (inFlight.current) {
+      pendingLoad.current = true;
+      return;
+    }
+    inFlight.current = true;
+    try {
+      do {
+        pendingLoad.current = false;
+        const controller = new AbortController();
+        abortRef.current = controller;
+        const startedId = activeRef.current?.call.id;
+        try {
+          const res = await fetch("/api/chat/calls", { cache: "no-store", signal: controller.signal });
+          if (!res.ok || controller.signal.aborted || !mounted.current) return;
+          const data = await res.json();
+          if (controller.signal.aborted || !mounted.current) return;
+          if (data.configured === false) {
+            callingAvailable.current = false;
+            pendingLoad.current = false;
+            setCallingEnabled(false);
+          }
+          setCalls(data.calls || []); setClock(Date.now());
+          const current = activeRef.current;
+          if (current && current.call.id === startedId && !data.calls?.some((call: ChatCall) => call.id === current.call.id)) setActive(null);
+        } catch {
+          // Transient fetch failures and unmounts are recovered on the next event or poll.
+        } finally {
+          if (abortRef.current === controller) abortRef.current = null;
+        }
+      } while (pendingLoad.current && mounted.current && callingAvailable.current && !document.hidden);
+    } finally {
+      pendingLoad.current = false;
+      inFlight.current = false;
+    }
+  }, [user]);
+  useLiveRefresh(["chat", "team"], () => load(), !!user && callingEnabled, true);
+  useEffect(() => {
+    if (!user || !callingEnabled) return;
+    void load();
+  }, [user, callingEnabled, load]);
+  useEffect(() => {
+    if (!user || !callingEnabled || realtimeConnected) return;
+    // When Socket.IO is connected, updates arrive via crm:changed events with zero polling.
+    // Fallback polling runs only while disconnected, with exponential backoff (15s -> 30s -> 60s).
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
+    const stopPolling = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+    const scheduleNext = () => {
+      stopPolling();
+      if (document.hidden || !callingAvailable.current) return;
+      const delay = Math.min(DISCONNECTED_POLL_MAX_MS, DISCONNECTED_POLL_BASE_MS * 2 ** attempt);
+      timer = setTimeout(() => {
+        if (document.hidden || !callingAvailable.current) { stopPolling(); return; }
+        attempt = Math.min(attempt + 1, 2);
+        void load().finally(scheduleNext);
+      }, delay);
+    };
+    scheduleNext();
+    const onVisible = () => {
+      if (!callingAvailable.current || document.hidden) {
+        stopPolling();
+        return;
+      }
+      attempt = 0;
+      void load().finally(scheduleNext);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { stopPolling(); document.removeEventListener("visibilitychange", onVisible); };
+  }, [user, callingEnabled, load, realtimeConnected]);
   useEffect(() => {
     void Promise.resolve().then(() => {
       const soundPref = localStorage.getItem("crm-call-sound");

@@ -34,9 +34,9 @@ if (globalForPrisma.prisma && (cachedClientIsExtended || globalForPrisma.prismaS
 
 function serverlessOptions(): { datasourceUrl?: string } {
   const raw = process.env.DATABASE_URL;
-  if (!process.env.VERCEL || !raw || !/^postgres(ql)?:\/\//.test(raw)) return {};
+  if (!raw || !/^postgres(ql)?:\/\//.test(raw)) return {};
   const url = new URL(raw);
-  if (!url.searchParams.has("connection_limit")) url.searchParams.set("connection_limit", "3");
+  if (process.env.VERCEL && !url.searchParams.has("connection_limit")) url.searchParams.set("connection_limit", "3");
   if (!url.searchParams.has("connect_timeout")) url.searchParams.set("connect_timeout", "10");
   return { datasourceUrl: url.toString() };
 }

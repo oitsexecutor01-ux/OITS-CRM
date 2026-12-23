@@ -128,10 +128,11 @@ test("committed changes publish scoped invalidations; forbidden writes and relay
 
 
 test("general CRM data sync is less frequent than priority chat and notification updates", () => {
-  assert.equal(dueRefresh(15_000, 0, 0, false), "priority");
-  assert.equal(dueRefresh(30_000, 0, 15_000, false), "priority");
-  assert.equal(dueRefresh(60_000, 0, 45_000, false), "all");
-  assert.equal(dueRefresh(15_000, 0, 0, true), null);
-  assert.equal(dueRefresh(60_000, 0, 0, true), "priority");
+  assert.equal(dueRefresh(15_000, 0, 0, false), null);
+  assert.equal(dueRefresh(30_000, 0, 0, false), "priority");
+  assert.equal(dueRefresh(60_000, 0, 30_000, false), "priority");
+  assert.equal(dueRefresh(120_000, 0, 90_000, false), "all");
+  assert.equal(dueRefresh(30_000, 0, 0, true), null);
+  assert.equal(dueRefresh(120_000, 0, 0, true), "priority");
   assert.equal(dueRefresh(300_000, 0, 240_000, true), "all");
 });

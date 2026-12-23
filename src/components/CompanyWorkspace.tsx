@@ -1,6 +1,7 @@
 "use client";
 import Image from "next/image";
 import { useCallback, useEffect, useState } from "react";
+import { useLiveRefresh } from "./RealtimeProvider";
 type Workspace = { id: string; name: string; phone: string; address: string; logo: string; subscriptionPlan?: string; storage: { usedBytes: number; limitBytes: number; percent: number; warning: string | null } };
 
 const PLAN_LABELS: Record<string, { label: string; className: string }> = {
@@ -13,15 +14,16 @@ export function CompanyWorkspace({ compact = false }: { compact?: boolean }) {
   const [form, setForm] = useState({ name: "", phone: "", address: "", logo: "" });
   const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [busy, setBusy] = useState(false);
   const load = useCallback(async (resetForm = true) => {
-    const r = await fetch("/api/workspace", { cache: "no-store" }); const d = await r.json(); if (!r.ok) throw new Error(d.error);
-    setWorkspace(d.workspace); setCanManage(d.canManage); if (resetForm) setForm({ name: d.workspace.name, phone: d.workspace.phone, address: d.workspace.address, logo: d.workspace.logo });
-  }, []);
+    const r = await fetch(compact ? "/api/workspace?compact=1" : "/api/workspace", { cache: "no-store" }); const d = await r.json(); if (!r.ok) throw new Error(d.error);
+    setWorkspace(d.workspace); setCanManage(d.canManage); if (resetForm && !compact) setForm({ name: d.workspace.name, phone: d.workspace.phone, address: d.workspace.address, logo: d.workspace.logo });
+  }, [compact]);
+  useLiveRefresh(["team"], () => load(false).catch(() => {}), true, false);
   useEffect(() => {
     void Promise.resolve().then(() => load()).catch(e => setError(e.message));
-    const onUpdate = () => { void load(false).catch(() => {}); };
+    const onUpdate = () => { if (!document.hidden) void load(false).catch(() => {}); };
     window.addEventListener("oits:workspace-updated", onUpdate);
-    const timer = setInterval(onUpdate, 60000);
-    return () => { window.removeEventListener("oits:workspace-updated", onUpdate); clearInterval(timer); };
+    document.addEventListener("visibilitychange", onUpdate);
+    return () => { window.removeEventListener("oits:workspace-updated", onUpdate); document.removeEventListener("visibilitychange", onUpdate); };
   }, [load]);
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError(""); setNotice("");

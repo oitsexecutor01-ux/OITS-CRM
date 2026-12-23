@@ -12,11 +12,26 @@ export async function publishRealtime(topics: RealtimeTopic[], userIds: string[]
   if (!url || !secret || !userIds.length) return;
   // Only invalidation topics and recipient IDs cross this server boundary.
   // No record content, messages or private details are sent over sockets.
-  const response = await fetch(new URL("/publish", url), { method: "POST", signal: AbortSignal.timeout(2000),
-    headers: { authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ topics: [...new Set(topics)], userIds: [...new Set(userIds)] }),
-  });
-  if (!response.ok) throw new Error(`Realtime relay rejected event (${response.status}).`);
+  const endpoint = new URL("/publish", url);
+  const body = JSON.stringify({ topics: [...new Set(topics)], userIds: [...new Set(userIds)] });
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        signal: AbortSignal.timeout(2000),
+        headers: { authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
+        body,
+      });
+      if (response.ok) return;
+      lastError = new Error(`Realtime relay rejected event (${response.status}).`);
+      if (response.status < 500) break;
+    } catch (error) {
+      lastError = error;
+    }
+    if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 300));
+  }
+  throw lastError instanceof Error ? lastError : new Error("Realtime relay unavailable.");
 }
 
 export async function notifyRealtimeOwners(topic: RealtimeTopic, ownerIds: string[]) {

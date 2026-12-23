@@ -57,10 +57,32 @@ export function ChatThread({ channel, userId, onSent }: { channel: string; userI
   useEffect(() => {
     const controller = new AbortController();
     void Promise.resolve().then(() => load(controller.signal));
-    const interval = setInterval(() => { if (!document.hidden && !realtime) void load(controller.signal); }, 5000);
-    const refresh = () => { if (!document.hidden) void load(controller.signal); };
+    return () => { controller.abort(); };
+  }, [load]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const stopPolling = () => {
+      if (timer !== undefined) { clearInterval(timer); timer = undefined; }
+    };
+    const startPolling = () => {
+      stopPolling();
+      if (realtime || document.hidden) return;
+      // Realtime sockets deliver instant messages; fallback polling only runs while disconnected.
+      timer = setInterval(() => {
+        if (document.hidden || realtime) { stopPolling(); return; }
+        void load(controller.signal);
+      }, 15_000);
+    };
+    startPolling();
+    const refresh = () => {
+      if (document.hidden) { stopPolling(); return; }
+      void load(controller.signal);
+      startPolling();
+    };
     document.addEventListener("visibilitychange", refresh);
-    return () => { controller.abort(); clearInterval(interval); document.removeEventListener("visibilitychange", refresh); };
+    return () => { controller.abort(); stopPolling(); document.removeEventListener("visibilitychange", refresh); };
   }, [load, realtime]);
 
   const lastMessage = messages.at(-1);
