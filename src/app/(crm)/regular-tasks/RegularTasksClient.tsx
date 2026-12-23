@@ -36,6 +36,7 @@ interface AssignableStaff {
   id: string;
   name: string;
   role: string;
+  isSelf?: boolean;
 }
 
 interface TemplateView extends RegularTaskTemplate {
@@ -47,6 +48,7 @@ interface TemplateView extends RegularTaskTemplate {
 interface RegularTasksResponse {
   date: string;
   today: string;
+  currentUserId?: string;
   canCreate: boolean;
   isLeadership: boolean;
   assignableStaff: AssignableStaff[];
@@ -138,7 +140,7 @@ export default function RegularTasksClient() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"checklist" | "templates">("checklist");
+  const [activeTab, setActiveTab] = useState<"mine" | "checklist" | "templates">("checklist");
   const [statusFilter, setStatusFilter] = useState<"all" | "PENDING" | "COMPLETED" | "MISSED">("all");
   const [staffFilter, setStaffFilter] = useState("all");
   const [query, setQuery] = useState("");
@@ -212,15 +214,21 @@ export default function RegularTasksClient() {
     if (!data) return [];
     const q = query.trim().toLowerCase();
     return data.entries.filter((e) => {
+      if (activeTab === "mine" && !e.isOwn) return false;
       if (statusFilter !== "all" && e.status !== statusFilter) return false;
-      if (staffFilter !== "all" && e.assigneeId !== staffFilter) return false;
+      if (activeTab !== "mine" && staffFilter !== "all" && e.assigneeId !== staffFilter) return false;
       if (q) {
         const hay = `${e.title} ${e.description} ${e.project} ${e.assigneeName} ${e.createdByName}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [data, statusFilter, staffFilter, query]);
+  }, [data, activeTab, statusFilter, staffFilter, query]);
+
+  const myEntriesCount = useMemo(
+    () => (data ? data.entries.filter((e) => e.isOwn).length : 0),
+    [data],
+  );
 
   const filteredTemplates = useMemo(() => {
     if (!data) return [];
@@ -235,9 +243,15 @@ export default function RegularTasksClient() {
     });
   }, [data, staffFilter, query]);
 
-  const openCreateModal = () => {
+  const openCreateModal = (selfOnly = false) => {
     setEditing(null);
-    setForm(blankForm());
+    const selfId = selfOnly
+      ? data?.currentUserId || data?.assignableStaff.find((u) => u.isSelf)?.id
+      : undefined;
+    setForm({
+      ...blankForm(),
+      assigneeIds: selfId ? [selfId] : [],
+    });
     setFormError(null);
     setModalOpen(true);
   };
@@ -490,14 +504,24 @@ export default function RegularTasksClient() {
             Refresh
           </button>
           {data?.canCreate && (
-            <button
-              type="button"
-              onClick={openCreateModal}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Create Routine Task
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => openCreateModal(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                My Regular Work
+              </button>
+              <button
+                type="button"
+                onClick={() => openCreateModal(false)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Create Routine Task
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -565,6 +589,21 @@ export default function RegularTasksClient() {
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
           <button
             type="button"
+            onClick={() => setActiveTab("mine")}
+            className={cn(
+              "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition",
+              activeTab === "mine"
+                ? "bg-indigo-600 text-white shadow-sm"
+                : "bg-white text-slate-700 hover:bg-slate-100",
+            )}
+          >
+            My Regular Work
+            <span className={cn("rounded-full px-2 py-0.5 text-[11px]", activeTab === "mine" ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600")}>
+              {myEntriesCount}
+            </span>
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab("checklist")}
             className={cn(
               "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition",
@@ -599,7 +638,7 @@ export default function RegularTasksClient() {
       {/* Filters */}
       <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 md:flex-row md:items-center md:justify-between">
         <div className="flex flex-wrap items-center gap-1.5">
-          {activeTab === "checklist" &&
+          {(activeTab === "checklist" || activeTab === "mine") &&
             (["all", "PENDING", "COMPLETED", "MISSED"] as const).map((k) => (
               <button
                 key={k}
@@ -615,7 +654,7 @@ export default function RegularTasksClient() {
                 {k === "all" ? "All" : k === "PENDING" ? "Pending" : k === "COMPLETED" ? "Completed" : "Missed"}
               </button>
             ))}
-          {staffOptions.length > 1 && (
+          {activeTab !== "mine" && staffOptions.length > 1 && (
             <select
               value={staffFilter}
               onChange={(e) => setStaffFilter(e.target.value)}
@@ -650,19 +689,23 @@ export default function RegularTasksClient() {
         </div>
       ) : null}
 
-      {/* Checklist View */}
-      {data && activeTab === "checklist" && (
+      {/* Checklist View (My Regular Work or Team Checklist) */}
+      {data && (activeTab === "checklist" || activeTab === "mine") && (
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
           {filteredEntries.length === 0 ? (
             <div className="px-6 py-12 text-center">
               <Repeat className="mx-auto h-8 w-8 text-slate-300" />
               <p className="mt-3 text-sm font-semibold text-slate-700">
-                No routine tasks scheduled for {date}
+                {activeTab === "mine"
+                  ? `No personal regular work scheduled for ${date}`
+                  : `No routine tasks scheduled for ${date}`}
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                {data.canCreate
-                  ? "Click \"Create Routine Task\" to assign daily routine work to your team."
-                  : "Routine tasks assigned by your reporting manager will appear here automatically."}
+                {activeTab === "mine" && data.canCreate
+                  ? "Click \"+ My Regular Work\" to add your own daily routine work."
+                  : data.canCreate
+                    ? "Click \"Create Routine Task\" to assign daily routine work to your team."
+                    : "Routine tasks assigned by your reporting manager will appear here automatically."}
               </p>
             </div>
           ) : (
@@ -1054,7 +1097,10 @@ export default function RegularTasksClient() {
                       className="h-3.5 w-3.5 rounded accent-indigo-600"
                     />
                     <span className="min-w-0 flex-1 truncate">
-                      <strong className="block truncate">{staff.name}</strong>
+                      <strong className="block truncate">
+                        {staff.name}
+                        {staff.isSelf ? " (Me)" : ""}
+                      </strong>
                       <span className="text-[10px] text-slate-500">{formatRole(staff.role)}</span>
                     </span>
                   </label>

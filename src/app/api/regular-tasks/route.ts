@@ -79,11 +79,12 @@ export async function GET(request: Request) {
     const visibleSet = new Set(visibleIds);
     const canCreate = leadership || subordinateIds.length > 0;
     const assignableStaff = users
-      .filter((u) => (leadership ? true : subordinateIds.includes(u.id)))
+      .filter((u) => (leadership ? true : subordinateIds.includes(u.id) || (canCreate && u.id === user.id)))
       .map((u) => ({
         id: u.id,
         name: u.name,
         role: u.roleTitle || u.orgRole || u.role,
+        isSelf: u.id === user.id,
       }));
 
     const userNameMap = new Map(users.map((u) => [u.id, u.name]));
@@ -190,6 +191,7 @@ export async function GET(request: Request) {
       {
         date,
         today,
+        currentUserId: user.id,
         canCreate,
         isLeadership: leadership,
         assignableStaff,
@@ -224,7 +226,7 @@ async function POSTHandler(request: Request) {
               select: { id: true },
             })
           ).map((u) => u.id)
-        : subordinateIds,
+        : [...subordinateIds, user.id],
     );
 
     const uniqueAssignees = Array.from(new Set(input.assigneeIds));
