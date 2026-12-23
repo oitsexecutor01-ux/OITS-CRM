@@ -32,6 +32,7 @@ export const crmRoutes = [
   ["/office-log", lazy(() => import("@/app/(crm)/office-log/page"))],
   ["/", lazy(() => import("@/app/(crm)/page"))],
   ["/profile", lazy(() => import("@/app/(crm)/profile/page"))],
+  ["/regular-tasks", lazy(() => import("@/app/(crm)/regular-tasks/page"))],
   ["/reminders", lazy(() => import("@/app/(crm)/reminders/page"))],
   ["/reports", lazy(() => import("@/app/(crm)/reports/page"))],
   ["/services", lazy(() => import("@/app/(crm)/services/page"))],
