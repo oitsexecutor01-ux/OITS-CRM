@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronDown, LoaderCircle, Send, Settings, Sparkles, Trash2, X } from "lucide-react";
+import { ChevronDown, LoaderCircle, Lock, LockOpen, Send, Settings, Sparkles, Trash2, X } from "lucide-react";
 import { AiRobotAvatar, type RobotMood, type RobotStyle } from "./AiRobotAvatar";
 import { isLateCheckIn, OFFICE_END_HOUR, OFFICE_END_MINUTE } from "@/lib/attendance";
 import { useLiveRefresh } from "./RealtimeProvider";
@@ -16,6 +16,7 @@ const suggestions = ["Innaiku enna work pending?", "Which follow-ups need attent
 
 const ROBOT_STYLE_KEY = "oits-ai-robot-style";
 const ROBOT_THEME_SYNC_KEY = "oits-ai-robot-theme-sync";
+const ROBOT_LOCKED_KEY = "oits-ai-locked";
 
 export function AiAssistant() {
   const pathname = usePathname();
@@ -24,6 +25,7 @@ export function AiAssistant() {
   const [showSettings, setShowSettings] = useState(false);
   const [robotStyle, setRobotStyle] = useState<RobotStyle>("oits");
   const [themeSync, setThemeSync] = useState(true);
+  const [locked, setLocked] = useState(false);
   const [celebrateText, setCelebrateText] = useState("");
   const prevPendingTasks = useRef<number | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -52,6 +54,8 @@ export function AiAssistant() {
         if (savedStyle === "sprout" || savedStyle === "oits") setRobotStyle(savedStyle);
         const savedSync = window.localStorage.getItem(ROBOT_THEME_SYNC_KEY);
         if (savedSync === "0") setThemeSync(false);
+        const savedLock = window.localStorage.getItem(ROBOT_LOCKED_KEY);
+        if (savedLock === "1") setLocked(true);
       } catch {
         // Ignore storage access errors.
       }
@@ -74,6 +78,18 @@ export function AiAssistant() {
     } catch {
       // Ignore storage access errors.
     }
+  };
+
+  const toggleLocked = () => {
+    setLocked((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(ROBOT_LOCKED_KEY, next ? "1" : "0");
+      } catch {
+        // Ignore storage access errors.
+      }
+      return next;
+    });
   };
 
   const loadWork = useCallback(async (signal: AbortSignal) => {
@@ -183,7 +199,7 @@ export function AiAssistant() {
     return () => window.removeEventListener("resize", resize);
   }, []);
   useEffect(() => {
-    if (open || hovered) return;
+    if (open || hovered || locked) return;
     const prefersReduced =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -206,7 +222,7 @@ export function AiAssistant() {
 
     const id = window.setInterval(roamOnce, 22_000);
     return () => window.clearInterval(id);
-  }, [open, hovered]);
+  }, [open, hovered, locked]);
 
   useEffect(() => {
     if (open) input.current?.focus();
@@ -280,6 +296,16 @@ export function AiAssistant() {
               className={`rounded-lg p-2 transition hover:bg-muted ${showSettings ? "bg-muted text-primary" : ""}`}
             >
               <Settings size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={toggleLocked}
+              aria-label={locked ? "Unlock AI position" : "Lock AI position"}
+              aria-pressed={locked}
+              title={locked ? "Position locked (click to unlock movement)" : "Lock AI position (stop auto-moving)"}
+              className={`rounded-lg p-2 transition hover:bg-muted ${locked ? "bg-primary/15 text-primary" : ""}`}
+            >
+              {locked ? <Lock size={16} /> : <LockOpen size={16} />}
             </button>
             <button type="button" disabled={busy || !messages.length} onClick={() => { setMessages([]); setError(""); setDraft(""); input.current?.focus(); }} aria-label="New AI chat" title="New chat" className="rounded-lg p-2 hover:bg-muted disabled:opacity-30"><Trash2 size={16} /></button>
             <button type="button" onClick={close} aria-label="Minimize AI chat" className="rounded-lg p-2 hover:bg-muted"><ChevronDown size={19} /></button>
@@ -379,7 +405,7 @@ export function AiAssistant() {
         </div>}
         <button ref={launcher} type="button"
           onPointerDown={event => {
-            if (!event.isPrimary || event.button !== 0) return;
+            if (locked || !event.isPrimary || event.button !== 0) return;
             const rect = event.currentTarget.getBoundingClientRect();
             suppressClick.current = false;
             isDraggingRef.current = true;
@@ -416,8 +442,13 @@ export function AiAssistant() {
           onClick={event => {
             if (suppressClick.current && event.detail !== 0) { suppressClick.current = false; return; }
             setOpen(true); setHint(false);
-          }} aria-label="Open OITS AI assistant" aria-describedby="ai-move-help" aria-expanded={open} aria-controls="oits-ai-chat" title="Drag to move · Click to chat" className="group relative flex h-24 w-24 touch-none select-none cursor-grab items-center justify-center bg-transparent active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
+          }} aria-label="Open OITS AI assistant" aria-describedby="ai-move-help" aria-expanded={open} aria-controls="oits-ai-chat" title={locked ? "AI Locked · Click to chat" : "Drag to move · Click to chat"} className={`group relative flex h-24 w-24 touch-none select-none items-center justify-center bg-transparent focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring ${locked ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"}`}>
           <AiRobotAvatar className="h-[92px] w-[92px]" mood={robotMood} style={robotStyle} themeSync={themeSync} />
+          {locked && (
+            <span className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-card text-primary shadow-sm" aria-hidden="true">
+              <Lock size={11} />
+            </span>
+          )}
         </button>
         <span id="ai-move-help" className="sr-only">Drag to move, or use arrow keys when focused. Click or press Enter to open chat.</span>
       </>}
