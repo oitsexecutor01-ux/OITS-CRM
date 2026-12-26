@@ -47,6 +47,7 @@ import {
   PlugZap,
   UserRound,
   Settings,
+  LifeBuoy,
   Sun,
   Moon,
   CreditCard,
@@ -71,6 +72,7 @@ import {
 } from "@/components/SidebarQuickFlow";
 
 import { SubscriptionNotices } from "./SubscriptionNotices";
+import { DashboardShortcutsProvider, AddToDashboardCheckbox } from "@/components/DashboardShortcuts";
 import { toast } from "react-toastify";
 import { CompanyWorkspace } from "@/components/CompanyWorkspace";
 
@@ -131,6 +133,7 @@ const NAV_ITEMS = [
   { href: "/import", label: "Excel Import", icon: FileSpreadsheet },
   { href: "/reports", label: "Reports", icon: BarChart3 },
   { href: "/notes", label: "My Notes", icon: StickyNote },
+  { href: "/help-center", label: "Help Center", icon: LifeBuoy },
   { href: "/handoffs", label: "Delivery Handoffs", icon: ClipboardCheck },
   { href: "/production", label: "Production", icon: Factory },
   { href: "/finance", label: "Finance Dashboard", icon: Wallet },
@@ -159,7 +162,7 @@ const SIDEBAR_GROUPS = [
     "/finance", "/finance/staff", "/finance/transactions", "/finance/categories", "/finance/events", "/finance/goals", "/finance/subscriptions", "/finance/analytics",
   ] },
   { title: "Control Center", icon: Settings, routes: [
-    "/office-log", "/staff-profile", "/oculix", "/reports", "/team", "/services", "/integrations", "/subscription", "/settings",
+    "/office-log", "/staff-profile", "/oculix", "/reports", "/team", "/services", "/integrations", "/subscription", "/settings", "/help-center",
   ] },
 ];
 
@@ -490,6 +493,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider value={{ user, loading, refreshUser }}>
+      <DashboardShortcutsProvider userId={user?.id}>
       <SubscriptionNotices canUpgrade={!!user && isLeadership(user)} />
       <RealtimeProvider key={user?.id || "anonymous"} userId={user?.id}>
       <ChatCallProvider>
@@ -587,7 +591,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             ) : null}
             {isModuleAllowed(pathname, user?.organization?.disabledModules)
-              ? <DataStatusProvider key={user?.id || "anonymous"}>{children}</DataStatusProvider>
+              ? (
+                <DataStatusProvider key={user?.id || "anonymous"}>
+                  <AddToDashboardCheckbox />
+                  {children}
+                </DataStatusProvider>
+              )
               : <div className="p-8 text-center">This module is disabled for your company.</div>}
           </SpotlightContainers>
 
@@ -597,6 +606,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
       </ChatCallProvider>
       </RealtimeProvider>
+      </DashboardShortcutsProvider>
     </AuthContext.Provider>
   );
 }

@@ -9,6 +9,7 @@ import { CampaignDetail } from "@/components/CampaignDetail";
 import FinanceEventDetail from "@/app/(crm)/finance/events/[id]/ClientPage";
 import { PlatformAdminPanel } from "@/app/platform-admin/PlatformAdminPanel";
 import { AnnouncementsPanel } from "@/app/platform-admin/announcements/AnnouncementsPanel";
+import { TicketsPanel } from "@/app/platform-admin/tickets/TicketsPanel";
 import type { ComponentProps } from "react";
 const Login = lazy(() => import("@/app/login/page"));
 const Signup = lazy(() => import("@/app/signup/page"));
@@ -48,7 +49,7 @@ export function Routes() {
   const pathname = usePathname().replace(/\/$/, "") || "/";
   const Public = publicRoutes[pathname];
   if (Public) return <Public />;
-  if (pathname === "/platform-admin" || pathname === "/platform-admin/announcements") return <RemoteView<{email: string}> endpoint="/api/platform-admin/me" onDenied="/platform-admin/login" render={({email}) => pathname.endsWith("announcements") ? <AnnouncementsPanel email={email} /> : <PlatformAdminPanel email={email} />} />;
+  if (pathname === "/platform-admin" || pathname === "/platform-admin/announcements" || pathname === "/platform-admin/tickets") return <RemoteView<{email: string}> endpoint="/api/platform-admin/me" onDenied="/platform-admin/login" render={({email}) => pathname.endsWith("announcements") ? <AnnouncementsPanel email={email} /> : pathname.endsWith("tickets") ? <TicketsPanel email={email} /> : <PlatformAdminPanel email={email} />} />;
   for (const [pattern, Page] of [...crmRoutes, ...specialRoutes]) {
     const match = new RegExp(`^${pattern.replace(/\[id\]/g, "([^/]+)")}$`).exec(pathname);
     if (match) {

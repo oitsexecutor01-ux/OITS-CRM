@@ -26,6 +26,7 @@ if (globalForPrisma.prisma && (cachedClientIsExtended || globalForPrisma.prismaS
     (Prisma.dmmf.datamodel.models.some(model => model.name === "StaffFinanceWallet") && !globalForPrisma.prisma.staffFinanceWallet) ||
     (Prisma.dmmf.datamodel.models.some(model => model.name === "SubscriptionPayment") && !globalForPrisma.prisma.subscriptionPayment) ||
     (Prisma.dmmf.datamodel.models.some(model => model.name === "SubscriptionAuditLog") && !globalForPrisma.prisma.subscriptionAuditLog) ||
+    (Prisma.dmmf.datamodel.models.some(model => model.name === "SupportTicket") && !globalForPrisma.prisma.supportTicket) ||
     !globalForPrisma.prisma.organization)) {
   // Existing background workers may still hold the previous instance. Do not
   // disconnect it while their requests are in flight.

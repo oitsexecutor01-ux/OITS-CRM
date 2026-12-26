@@ -8,6 +8,7 @@ function supportsCompanyAccounts(runtime: Runtime) {
     models.some(model => model.name === "WhatsAppConnection") &&
     models.some(model => model.name === "FeatureLaunch") &&
     models.some(model => model.name === "FinanceTransaction") &&
+    models.some(model => model.name === "SupportTicket") &&
     models.some(model => model.name === "Organization" && model.fields.some(field => field.name === "isSuspended")) &&
     models.some(model => model.name === "User" && model.fields.some(field => field.name === "organizationId"));
 }

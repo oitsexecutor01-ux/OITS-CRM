@@ -28,6 +28,7 @@ export const crmRoutes = [
   ["/integrations", lazy(() => import("@/app/(crm)/integrations/page"))],
   ["/leads", lazy(() => import("@/app/(crm)/leads/page"))],
   ["/notes", lazy(() => import("@/app/(crm)/notes/page"))],
+  ["/help-center", lazy(() => import("@/app/(crm)/help-center/page"))],
   ["/oculix", lazy(() => import("@/app/(crm)/oculix/page"))],
   ["/office-log", lazy(() => import("@/app/(crm)/office-log/page"))],
   ["/", lazy(() => import("@/app/(crm)/page"))],

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ShieldCheck, Megaphone, LogOut, RefreshCw, Send, Sparkles, PartyPopper, Bell } from "lucide-react";
+import { TicketNotice } from "../TicketNotice";
 
 type AnnouncementCategory = "NEW_FEATURE" | "FESTIVAL_GREETING" | "GENERAL_UPDATE";
 type AnnouncementAudience = "EVERYONE" | "SELECTED_USERS";
@@ -157,6 +158,7 @@ export function AnnouncementsPanel({ email }: { email: string }) {
         <div className="flex flex-wrap items-center gap-2">
           <Link href="/platform-admin" className={button}><ShieldCheck size={16} />Dashboard</Link>
           <Link href="/platform-admin/announcements" className={`${button} border-primary/40 bg-primary/10 text-primary`}><Megaphone size={16} />Announcements</Link>
+          <TicketNotice />
           <button type="button" className={button} disabled={loading} onClick={() => void load()}><RefreshCw size={16} />Refresh</button>
           <button type="button" className={button} onClick={() => void logout()}><LogOut size={16} />Sign out</button>
         </div>

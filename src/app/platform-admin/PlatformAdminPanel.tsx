@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CRM_MODULES } from "@/lib/module-control";
 import { useRouter } from "next/navigation";
 import { Building2, Users, HardDrive, ShieldCheck, LogOut, RefreshCw, Search, X, Rocket, Megaphone, Factory, Check } from "lucide-react";
+import { TicketNotice } from "./TicketNotice";
 
 import {
   SubscriptionBillingSection,
@@ -287,6 +288,7 @@ export function PlatformAdminPanel({ email }: { email: string }) {
       <div className="flex flex-wrap items-center gap-2">
         <Link href="/platform-admin" className={`${button} border-primary/40 bg-primary/10 text-primary`}><ShieldCheck size={16} />Dashboard</Link>
         <Link href="/platform-admin/announcements" className={button}><Megaphone size={16} />Announcements</Link>
+        <TicketNotice />
         <button className={button} disabled={loading} onClick={() => setRevision(v => v + 1)}><RefreshCw size={16} />Refresh</button>
         <button className={button} onClick={() => void logout()}><LogOut size={16} />Sign out</button>
       </div>

@@ -277,6 +277,7 @@ model User {
   featureLaunchAccesses FeatureLaunchAccess[]
   announcementRecipients AnnouncementRecipient[]
   inAppNotifications InAppNotification[]
+  supportTickets SupportTicket[]
   productionOrders  ProductionOrder[]
   financeCategories FinanceCategory[]
   financeTransactions FinanceTransaction[]
@@ -290,6 +291,22 @@ model User {
   staffAllocationsGiven    StaffAllocation[] @relation("StaffAllocationGiver")
   staffExpenses           StaffExpense[]
   categoryChangeRequests CategoryChangeRequest[]
+}
+
+model SupportTicket {
+  id String @id @default(cuid())
+  organizationId String
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdById String
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  category String
+  subject String
+  message String
+  viewedAt DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([organizationId, createdById, createdAt])
+  @@index([viewedAt, createdAt])
 }
 
 model ChatMessage {
@@ -1315,6 +1332,7 @@ model Organization {
   subscriptionPayments SubscriptionPayment[]
   subscriptionAuditLogs SubscriptionAuditLog[]
   categoryChangeRequests CategoryChangeRequest[]
+  supportTickets SupportTicket[]
 }
 
 model SubscriptionPayment {

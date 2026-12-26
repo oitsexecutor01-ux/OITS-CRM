@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronDown, LoaderCircle, Lock, LockOpen, Send, Settings, Sparkles, Trash2, X } from "lucide-react";
+import { ChevronDown, LoaderCircle, Lock, LockOpen, Mic, MicOff, Send, Settings, Sparkles, Square, Trash2, Volume2, X } from "lucide-react";
 import { AiRobotAvatar, type RobotMood, type RobotStyle } from "./AiRobotAvatar";
 import { isLateCheckIn, OFFICE_END_HOUR, OFFICE_END_MINUTE } from "@/lib/attendance";
 import { useLiveRefresh } from "./RealtimeProvider";
@@ -12,6 +12,22 @@ import { formatInTimezone } from "@/lib/timezone";
 import { clampAiLauncher } from "@/lib/ai-launcher-position";
 
 type Message = { role: "user" | "assistant"; content: string };
+type SpeechResult = { isFinal: boolean; 0: { transcript: string } };
+type SpeechRecognitionLike = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: { resultIndex: number; results: ArrayLike<SpeechResult> }) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+};
+type SpeechWindow = Window & {
+  SpeechRecognition?: new () => SpeechRecognitionLike;
+  webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+};
 const suggestions = ["Innaiku enna work pending?", "Which follow-ups need attention first?", "Summarize my team's tasks and daily logs"];
 
 const ROBOT_STYLE_KEY = "oits-ai-robot-style";
@@ -32,6 +48,15 @@ export function AiAssistant() {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [voiceLanguage, setVoiceLanguage] = useState<"en-IN" | "ta-IN">("en-IN");
+  const [listening, setListening] = useState(false);
+  const [heard, setHeard] = useState("");
+  const [voiceStatus, setVoiceStatus] = useState("");
+  const [speaking, setSpeaking] = useState(false);
+  const recognition = useRef<SpeechRecognitionLike | null>(null);
+  const cancelRecognition = useRef(false);
+  const voiceReplyLanguage = useRef<"en-IN" | "ta-IN">("en-IN");
+  const speechId = useRef(0);
   const [work, setWork] = useState<AiWorkContext | null>(null);
   const [workError, setWorkError] = useState("");
   const [isLateToday, setIsLateToday] = useState(false);
@@ -192,7 +217,12 @@ export function AiAssistant() {
   const showLateMood = isLateToday && isBeforeNoonIst;
   const robotMood: RobotMood = dueSoonAlert ? "urgent" : showLateMood ? "late" : "default";
 
-  useEffect(() => () => pending.current?.abort(), []);
+  useEffect(() => () => {
+    pending.current?.abort();
+    cancelRecognition.current = true;
+    recognition.current?.abort();
+    window.speechSynthesis?.cancel();
+  }, []);
   useEffect(() => {
     const resize = () => setPosition(current => current ? clampAiLauncher(current, window.innerWidth, window.innerHeight) : null);
     window.addEventListener("resize", resize);
@@ -229,12 +259,119 @@ export function AiAssistant() {
   }, [open]);
   useEffect(() => { end.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [messages, busy, error, open]);
 
-  function close() { setOpen(false); launcher.current?.focus(); }
+  function stopSpeaking() {
+    speechId.current += 1;
+    window.speechSynthesis?.cancel();
+    setSpeaking(false);
+  }
+
+  function speak(text: string, language: "en-IN" | "ta-IN") {
+    if (!("speechSynthesis" in window)) {
+      setVoiceStatus("Speech playback is unavailable in this browser. The reply is shown in chat.");
+      return;
+    }
+    stopSpeaking();
+    const currentSpeech = speechId.current;
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = language;
+    const matchingVoice = window.speechSynthesis.getVoices().find(voice => voice.lang.toLowerCase() === language.toLowerCase());
+    if (matchingVoice) utterance.voice = matchingVoice;
+    utterance.onstart = () => { if (speechId.current === currentSpeech) setSpeaking(true); };
+    utterance.onend = () => { if (speechId.current === currentSpeech) setSpeaking(false); };
+    utterance.onerror = () => {
+      if (speechId.current !== currentSpeech) return;
+      setSpeaking(false);
+      setVoiceStatus("Could not play this reply aloud. You can still read it in chat.");
+    };
+    window.speechSynthesis.speak(utterance);
+  }
+
+  function cancelListening() {
+    cancelRecognition.current = true;
+    recognition.current?.abort();
+    recognition.current = null;
+    setListening(false);
+    setHeard("");
+    setVoiceStatus("Voice input cancelled.");
+  }
+
+  function startListening() {
+    if (busy || sending.current || listening || draft.trim()) return;
+    const browser = window as SpeechWindow;
+    const Recognition = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
+    if (!Recognition) {
+      setVoiceStatus("Speech recognition is unavailable in this browser. You can type your message below.");
+      return;
+    }
+    stopSpeaking();
+    const instance = new Recognition();
+    recognition.current = instance;
+    cancelRecognition.current = false;
+    voiceReplyLanguage.current = voiceLanguage;
+    let finalTranscript = "";
+    let interimTranscript = "";
+    let recognitionError = false;
+    instance.lang = voiceLanguage;
+    instance.continuous = false;
+    instance.interimResults = true;
+    instance.onresult = event => {
+      if (recognition.current !== instance) return;
+      interimTranscript = "";
+      for (let index = event.resultIndex; index < event.results.length; index++) {
+        const result = event.results[index];
+        if (result.isFinal) finalTranscript += result[0].transcript;
+        else interimTranscript += result[0].transcript;
+      }
+      setHeard(`${finalTranscript} ${interimTranscript}`.trim());
+    };
+    instance.onerror = event => {
+      if (recognition.current !== instance || cancelRecognition.current) return;
+      recognitionError = true;
+      const reason = event.error === "not-allowed" || event.error === "service-not-allowed"
+        ? "Microphone access was denied. Allow microphone access in your browser settings, or type below."
+        : event.error === "no-speech"
+          ? "No speech was heard. Try the microphone again."
+          : `Voice input stopped (${event.error}). Try again or type below.`;
+      setVoiceStatus(reason);
+    };
+    instance.onend = () => {
+      if (recognition.current !== instance) return;
+      recognition.current = null;
+      setListening(false);
+      setHeard("");
+      const transcript = (finalTranscript || interimTranscript).trim();
+      if (!cancelRecognition.current && !recognitionError && transcript.length > 3000) {
+        setDraft(transcript.slice(0, 3000));
+        setVoiceStatus("Voice message was too long. Review the shortened text and press Send.");
+      } else if (!cancelRecognition.current && !recognitionError && transcript) {
+        setVoiceStatus("Sending your voice message…");
+        void send(transcript, true, voiceReplyLanguage.current);
+      } else if (!cancelRecognition.current && !recognitionError) {
+        setVoiceStatus("No speech was captured. Try again or type below.");
+      }
+    };
+    try {
+      instance.start();
+      setListening(true);
+      setHeard("");
+      setVoiceStatus("Listening… Speak, then pause or press Stop.");
+    } catch {
+      recognition.current = null;
+      setVoiceStatus("Could not start the microphone. Check browser access or type below.");
+    }
+  }
+
+  function close() {
+    if (listening) cancelListening();
+    stopSpeaking();
+    setOpen(false);
+    launcher.current?.focus();
+  }
   const summary = work
     ? `${work.counts.followUpOverdue === null ? "Follow-ups unavailable" : `${work.counts.followUpOverdue} overdue follow-ups`}, ${work.counts.taskPending} pending tasks, ${work.counts.logPendingApproval} logs awaiting approval.`
     : "Checking your follow-ups, tasks and daily logs…";
 
-  async function send(text = draft) {
+  async function send(text = draft, speakReply = false, language = voiceLanguage) {
     const question = text.trim();
     if (!question || question.length > 3000 || sending.current) return;
     sending.current = true;
@@ -252,9 +389,14 @@ export function AiAssistant() {
       const data = await response.json();
       if (!response.ok || typeof data.reply !== "string") throw new Error(data.error || "AI could not reply. Please try again.");
       setMessages([...history, { role: "assistant", content: data.reply }]);
+      if (speakReply) {
+        setVoiceStatus("");
+        speak(data.reply, language);
+      }
     } catch (failure) {
       if (controller.signal.aborted) return;
       setMessages(history.slice(0, -1)); setDraft(question);
+      if (speakReply) setVoiceStatus("Voice message failed to send. Review the text below and try again.");
       setError(failure instanceof Error ? failure.message : "Connection failed. Please try again.");
     } finally {
       sending.current = false; setBusy(false); pending.current = null;
@@ -307,7 +449,7 @@ export function AiAssistant() {
             >
               {locked ? <Lock size={16} /> : <LockOpen size={16} />}
             </button>
-            <button type="button" disabled={busy || !messages.length} onClick={() => { setMessages([]); setError(""); setDraft(""); input.current?.focus(); }} aria-label="New AI chat" title="New chat" className="rounded-lg p-2 hover:bg-muted disabled:opacity-30"><Trash2 size={16} /></button>
+            <button type="button" disabled={busy || !messages.length} onClick={() => { if (listening) cancelListening(); stopSpeaking(); setMessages([]); setError(""); setDraft(""); setVoiceStatus(""); input.current?.focus(); }} aria-label="New AI chat" title="New chat" className="rounded-lg p-2 hover:bg-muted disabled:opacity-30"><Trash2 size={16} /></button>
             <button type="button" onClick={close} aria-label="Minimize AI chat" className="rounded-lg p-2 hover:bg-muted"><ChevronDown size={19} /></button>
           </header>
           {showSettings && (
@@ -378,15 +520,23 @@ export function AiAssistant() {
               </>}
             </div>
             {!messages.length && <div className="flex flex-col items-start gap-2">{suggestions.map(text => <button key={text} type="button" disabled={busy} onClick={() => void send(text)} className="rounded-xl border border-border px-3 py-2 text-left text-xs transition hover:bg-muted">{text}</button>)}</div>}
-            {messages.map((message, index) => <div key={index} className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}><div className={`max-w-[90%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2.5 text-sm leading-relaxed ${message.role === "user" ? "rounded-tr-sm bg-primary text-primary-foreground" : "rounded-tl-sm bg-muted"}`}><span className="sr-only">{message.role === "user" ? "You" : "OITS AI"}: </span>{message.content}</div></div>)}
+            {messages.map((message, index) => <div key={index} className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}><div className={`max-w-[90%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2.5 text-sm leading-relaxed ${message.role === "user" ? "rounded-tr-sm bg-primary text-primary-foreground" : "rounded-tl-sm bg-muted"}`}><span className="sr-only">{message.role === "user" ? "You" : "OITS AI"}: </span>{message.content}{message.role === "assistant" && <button type="button" onClick={() => speak(message.content, voiceLanguage)} aria-label="Play AI reply" title="Play reply aloud" className="ml-2 inline-flex align-middle text-primary hover:opacity-70"><Volume2 size={15} /></button>}</div></div>)}
             {busy && <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><LoaderCircle size={15} className="animate-spin motion-reduce:animate-none" />Thinking…</p>}
             {error && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">{error}</p>}
             <div ref={end} />
           </div>
           <form onSubmit={event => { event.preventDefault(); void send(); }} className="shrink-0 border-t border-border p-3">
+            <div className="mb-2 flex items-center gap-2 text-xs">
+              <label htmlFor="oits-ai-voice-language" className="text-muted-foreground">Voice</label>
+              <select id="oits-ai-voice-language" value={voiceLanguage} onChange={event => setVoiceLanguage(event.target.value as "en-IN" | "ta-IN")} disabled={listening} className="rounded-lg border border-border bg-background px-2 py-1" aria-label="Voice language"><option value="en-IN">English</option><option value="ta-IN">தமிழ்</option></select>
+              {speaking && <button type="button" onClick={stopSpeaking} className="ml-auto inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1" aria-label="Stop AI speech"><Square size={12} /> Stop audio</button>}
+            </div>
+            {voiceStatus && <p role="status" className="mb-2 text-xs text-muted-foreground">{voiceStatus}</p>}
+            {listening && heard && <p className="mb-2 text-xs text-muted-foreground">Heard: {heard}</p>}
             <div className="flex items-end gap-2 rounded-2xl border border-border bg-background p-2 focus-within:ring-2 focus-within:ring-ring">
-              <textarea ref={input} value={draft} onChange={event => setDraft(event.target.value)} maxLength={3000} rows={2} aria-label="Message OITS AI" placeholder="Ask anything about your CRM…" className="max-h-24 min-h-10 flex-1 resize-none bg-transparent px-1 py-1 text-sm outline-none placeholder:text-muted-foreground" onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
-              <button type="submit" disabled={busy || !draft.trim()} aria-label="Send AI message" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground transition hover:opacity-90 disabled:opacity-40"><Send size={16} /></button>
+              <textarea ref={input} value={draft} onChange={event => setDraft(event.target.value)} disabled={listening} maxLength={3000} rows={2} aria-label="Message OITS AI" placeholder="Ask anything about your CRM…" className="max-h-24 min-h-10 flex-1 resize-none bg-transparent px-1 py-1 text-sm outline-none placeholder:text-muted-foreground" onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
+              {listening ? <><button type="button" onClick={() => recognition.current?.stop()} aria-label="Stop listening and send" title="Stop and send" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground"><Square size={16} /></button><button type="button" onClick={cancelListening} aria-label="Cancel voice input" title="Cancel voice input" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border"><MicOff size={16} /></button></> : <button type="button" onClick={startListening} disabled={busy || !!draft.trim()} aria-label="Start voice input" title={draft.trim() ? "Send or clear the typed message before speaking" : "Speak to OITS AI"} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border hover:bg-muted disabled:opacity-40"><Mic size={16} /></button>}
+              <button type="submit" disabled={busy || listening || !draft.trim()} aria-label="Send AI message" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground transition hover:opacity-90 disabled:opacity-40"><Send size={16} /></button>
             </div>
             <p className="mt-2 text-center text-[10px] text-muted-foreground">Uses accessible follow-ups, tasks & logs · Read only</p>
           </form>

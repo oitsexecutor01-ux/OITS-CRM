@@ -36,6 +36,10 @@ import { ENQUIRY_STAGES, formatCurrency, formatDateTime } from "@/lib/utils";
 import { DashboardCalendar } from "@/components/DashboardCalendar";
 import { useAuth } from "@/components/AppShell";
 import { DashboardAttendanceButton } from "@/components/DashboardAttendanceButton";
+import { useDashboardShortcuts } from "@/components/DashboardShortcuts";
+import { DASHBOARD_SHORTCUT_PAGES } from "@/lib/dashboard-shortcuts";
+import { isModuleAllowed } from "@/lib/module-control";
+import { isSidebarRouteHidden } from "@/lib/sidebar-features";
 
 interface DashboardData {
   dailyOps: {
@@ -69,6 +73,7 @@ interface DashboardData {
 
 export default function DashboardPage() {
   const { user } = useAuth();
+  const { shortcuts } = useDashboardShortcuts();
   const canAddTeam = !!user && (isLeadership(user) || !!user.manageTeam || (!user.roleTitle && creatableRoles(user).length > 0));
   const [search, setSearch] = useState("");
   const [data, setData] = useState<DashboardData | null>(null);
@@ -237,24 +242,75 @@ export default function DashboardPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <DashboardAttendanceButton />
-          <Link href="/today-calendar" className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-90">
-            <CalendarDays size={15} /> Today Calendar
-          </Link>
-          {canAddTeam && <Link href="/team?action=add" className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-90"><Users className="h-3.5 w-3.5" />Add Team</Link>}
-          <Link
-            href="/leads"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
-          >
-            Manage Leads
-          </Link>
-          <Link
-            href="/enquiries"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 transition"
-          >
-            Open Pipeline
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
+          {shortcuts.map((href) => {
+            if (
+              !isModuleAllowed(href, user?.organization?.disabledModules) ||
+              isSidebarRouteHidden(href, user?.hiddenSidebarItems)
+            ) {
+              return null;
+            }
+            if (href === "/attendance") {
+              return <DashboardAttendanceButton key={href} />;
+            }
+            if (href === "/today-calendar") {
+              return (
+                <Link
+                  key={href}
+                  href="/today-calendar"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-90"
+                >
+                  <CalendarDays size={15} /> Today Calendar
+                </Link>
+              );
+            }
+            if (href === "/team") {
+              if (!canAddTeam) return null;
+              return (
+                <Link
+                  key={href}
+                  href="/team?action=add"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-90"
+                >
+                  <Users className="h-3.5 w-3.5" />
+                  Add Team
+                </Link>
+              );
+            }
+            if (href === "/leads") {
+              return (
+                <Link
+                  key={href}
+                  href="/leads"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                >
+                  Manage Leads
+                </Link>
+              );
+            }
+            if (href === "/enquiries") {
+              return (
+                <Link
+                  key={href}
+                  href="/enquiries"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 transition"
+                >
+                  Open Pipeline
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              );
+            }
+            const meta = DASHBOARD_SHORTCUT_PAGES.find((item) => item.href === href);
+            if (!meta) return null;
+            return (
+              <Link
+                key={href}
+                href={href}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+              >
+                {meta.buttonLabel}
+              </Link>
+            );
+          })}
         </div>
       </div>
 

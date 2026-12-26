@@ -1,6 +1,16 @@
 import { z } from "zod";
 
 export const NOTE_COLORS = ["DEFAULT", "YELLOW", "GREEN", "BLUE", "PURPLE", "PINK"] as const;
+export const INTERNAL_PERSONAL_NOTE_PREFIXES = [
+  "attendance-late-reason:",
+  "attendance-early-checkout:",
+  "attendance-priority:",
+  "attendance-office-geofence:",
+  "regular-tasks:",
+  "regular-task-logs:",
+  "daily-log-todos:",
+  "admin-page-access:",
+] as const;
 export type PersonalNoteRow = {
   id: string; title: string; content: string; color: typeof NOTE_COLORS[number]; isPinned: boolean; createdAt: string; updatedAt: string;
 };
