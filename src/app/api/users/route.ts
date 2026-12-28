@@ -1,11 +1,11 @@
 import { withRealtime } from "@/lib/realtime/publish";
 import { NextResponse } from "next/server";
-import { assignableStaffPermissions, hasUserPermission, permissionsForRole } from "@/lib/rbac";
+import { assignableStaffPermissions, hasUserPermission } from "@/lib/rbac";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { createUserSchema } from "@/lib/validators";
-import { ApiError, handleApiError, TeamPlanRequired } from "@/lib/api-helpers";
+import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { crmReadScopes, teamUserSelect } from "@/lib/org-access";
 import { creatableRoles, DEPARTMENT_DIVISIONS, isLowerRole } from "@/lib/organization";
 
@@ -33,10 +33,8 @@ async function POSTHandler(request: Request) {
       const ids = (await crmReadScopes(user)).ownerIds;
       const parent = await prisma.user.findFirst({ where: { id: input.reportsToId || user.id, isActive: true, archivedAt: null, AND: [{ id: ids }] } });
       if (!parent) throw new ApiError("Choose a reporting person in your team.", 403);
-      const basic = user.organization?.subscriptionPlan !== "team";
-      if (basic && (input.departmentName || input.manageTeam || input.permissions?.length || parent.id !== user.id)) throw new TeamPlanRequired();
       const assignable = assignableStaffPermissions(user);
-      const permissions = basic ? permissionsForRole("SALES_STAFF").filter(permission => assignable.includes(permission)) : input.permissions || [];
+      const permissions = input.permissions || [];
       if (permissions.some(permission => !assignable.includes(permission))) throw new ApiError("You cannot grant these permissions.", 403);
       const created = await prisma.user.create({ data: {
         name: input.name, email: input.email.toLowerCase(), passwordHash: await bcrypt.hash(input.password, 12),
@@ -62,7 +60,6 @@ async function POSTHandler(request: Request) {
       parent = selected;
     }
     if (orgRole && !isLowerRole(parent, orgRole)) throw new ApiError("The reporting person must be above the new member's level.");
-    if (user.organization?.subscriptionPlan !== "team" && (input.department || input.division || parent.id !== user.id)) throw new TeamPlanRequired();
     const department = input.department || parent.department;
     if (orgRole === "MANAGER" && !department) throw new ApiError("Choose a department for the Manager.");
     if (parent.department && input.department && parent.department !== input.department) throw new ApiError("Choose the reporting person's department.");

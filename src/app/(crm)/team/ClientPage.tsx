@@ -33,7 +33,6 @@ const actionBtn = "inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg
 const empty = { name: "", email: "", password: "", roleTitle: "", departmentName: "", reportsToId: "", manageTeam: false, permissions: [] as string[], hiddenSidebarItems: [] as string[], invite: true };
 export default function TeamPage() {
   const { user } = useAuth();
-  const advanced = user?.organization?.subscriptionPlan === "team";
   const [members, setMembers] = useState<Member[]>([]);
   const [search, setSearch] = useState(""); const [tree, setTree] = useState(false);
   const [open, setOpen] = useState(false); const [editing, setEditing] = useState<Member | null>(null);
@@ -183,8 +182,8 @@ export default function TeamPage() {
     }
     setBusy(true);
     try {
-      const payload = { name: form.name, email: form.email, roleTitle: form.roleTitle, ...(advanced ? { departmentName: form.departmentName } : {}),
-        ...(advanced && !editing?.isOwner ? { reportsToId: form.reportsToId, manageTeam: form.manageTeam, permissions: form.permissions, hiddenSidebarItems: form.hiddenSidebarItems } : {}),
+      const payload = { name: form.name, email: form.email, roleTitle: form.roleTitle, departmentName: form.departmentName,
+        ...(!editing?.isOwner ? { reportsToId: form.reportsToId, manageTeam: form.manageTeam, permissions: form.permissions, hiddenSidebarItems: form.hiddenSidebarItems } : {}),
         ...(!editing ? { invite: form.invite } : {}), password: form.password || (!editing ? crypto.randomUUID() : undefined) };
       const r = await fetch(editing ? `/api/users/${editing.id}` : "/api/users", { method: editing ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "Unable to save account.");
@@ -276,11 +275,11 @@ export default function TeamPage() {
         <label className="grid gap-1 text-sm">Name<input required maxLength={100} className={field} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
         <label className="grid gap-1 text-sm">Email<input required type="email" className={field} value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} /></label>
       </div>
-      <div className={`grid gap-3 ${advanced ? "sm:grid-cols-2" : ""}`}>
+      <div className="grid gap-3 sm:grid-cols-2">
         <label className="grid gap-1 text-sm">Role<input required maxLength={100} placeholder="e.g. Creative Head" className={field} value={form.roleTitle} onChange={e => setForm({ ...form, roleTitle: e.target.value })} /></label>
-        {advanced && <label className="grid gap-1 text-sm">Department<input maxLength={100} placeholder="e.g. Production" className={field} value={form.departmentName} onChange={e => setForm({ ...form, departmentName: e.target.value })} /></label>}
+        <label className="grid gap-1 text-sm">Department<input maxLength={100} placeholder="e.g. Production" className={field} value={form.departmentName} onChange={e => setForm({ ...form, departmentName: e.target.value })} /></label>
       </div>
-      {advanced && !editing?.isOwner && <><label className="grid gap-1 text-sm">Reports To<select required className={field} value={form.reportsToId} onChange={e => setForm({ ...form, reportsToId: e.target.value })}><option value="">Choose reporting person</option>{parents.map(m => <option key={m.id} value={m.id}>{m.name} · {label(m)}</option>)}</select></label><label className="flex gap-2 text-sm"><input type="checkbox" checked={form.manageTeam} onChange={e => setForm({ ...form, manageTeam: e.target.checked })} />Allow team management</label><ModulePermissions available={eligiblePermissions} selected={form.permissions} onChange={permissions => setForm(current => ({ ...current, permissions }))} hiddenSidebarItems={form.hiddenSidebarItems} onHiddenSidebarChange={hiddenSidebarItems => setForm(current => ({ ...current, hiddenSidebarItems }))} /></>}
+      {!editing?.isOwner && <><label className="grid gap-1 text-sm">Reports To<select required className={field} value={form.reportsToId} onChange={e => setForm({ ...form, reportsToId: e.target.value })}><option value="">Choose reporting person</option>{parents.map(m => <option key={m.id} value={m.id}>{m.name} · {label(m)}</option>)}</select></label><label className="flex gap-2 text-sm"><input type="checkbox" checked={form.manageTeam} onChange={e => setForm({ ...form, manageTeam: e.target.checked })} />Allow team management</label><ModulePermissions available={eligiblePermissions} selected={form.permissions} onChange={permissions => setForm(current => ({ ...current, permissions }))} hiddenSidebarItems={form.hiddenSidebarItems} onHiddenSidebarChange={hiddenSidebarItems => setForm(current => ({ ...current, hiddenSidebarItems }))} /></>}
       {canEditGeofence && (!editing || manageableIds === null || manageableIds.includes(editing.id)) && (
         <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3.5">
           <div className="text-sm font-semibold">Attendance Location</div>
