@@ -22,6 +22,8 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   CalendarDays,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   StickyNote,
   MessagesSquare,
   Megaphone,
@@ -174,6 +176,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarHovered, setSidebarHovered] = useState(false);
+  const [sidebarPinned, setSidebarPinned] = useState(false);
+  const sidebarExpanded = sidebarPinned || sidebarHovered;
   const [manualOpenGroup, setManualOpenGroup] = useState<{ pathname: string; title: string | null } | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [productionAccess, setProductionAccess] = useState(false);
@@ -499,19 +503,35 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <ChatCallProvider>
       <div className="relative isolate flex min-h-screen w-full overflow-x-clip bg-slate-50">
         <ParallaxBackground />
-        {/* Desktop Sidebar (icons only, expands smoothly on hover) */}
+        {/* Desktop & Tablet Sidebar (icons only, expands on hover or open/close toggle) */}
         <div
-          className="relative hidden w-[72px] shrink-0 lg:block"
+          className={cn("relative hidden shrink-0 transition-[width] duration-200 ease-out lg:block", sidebarPinned ? "w-64" : "w-[72px]")}
           onMouseEnter={() => setSidebarHovered(true)}
           onMouseLeave={() => setSidebarHovered(false)}
         >
           <aside
             className={cn(
               "fixed inset-y-0 left-0 z-40 h-dvh transition-[width,box-shadow] duration-200 ease-out",
-              sidebarHovered ? "w-64 shadow-2xl" : "w-[72px]",
+              sidebarExpanded ? "w-64 shadow-2xl" : "w-[72px]",
             )}
           >
-            {renderSidebarContent(!sidebarHovered)}
+            {renderSidebarContent(!sidebarExpanded)}
+            <button
+              type="button"
+              onClick={() => {
+                if (sidebarExpanded) {
+                  setSidebarPinned(false);
+                  setSidebarHovered(false);
+                } else {
+                  setSidebarPinned(true);
+                }
+              }}
+              aria-label={sidebarExpanded ? "Close sidebar" : "Open sidebar"}
+              title={sidebarExpanded ? "Close sidebar" : "Open sidebar"}
+              className="absolute -right-3 top-5 z-50 flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-md transition hover:bg-slate-100"
+            >
+              {sidebarExpanded ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+            </button>
           </aside>
         </div>
 
