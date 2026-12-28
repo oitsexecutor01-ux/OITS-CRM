@@ -2,12 +2,13 @@ import type { Prisma } from "@prisma/client";
 import { ApiError } from "./api-helpers";
 import { crmReadScopes, teamUserSelect } from "./org-access";
 import { appointmentAssignees } from "./appointment-assignment";
-import { canAssignPrivateTask, reportingIds, type OrgAccount, type OrgNode } from "./organization";
+import { canAssignPrivateTask, isLeadership, reportingIds, type OrgAccount, type OrgNode } from "./organization";
 import type { WorkflowStep } from "./workflow-calendar";
 
 export function canManageScheduledWork(user: OrgAccount, ownerId: string, members: OrgNode[]) {
+  if (user.id === ownerId || isLeadership(user)) return true;
   const owner = members.find(row => row.id === ownerId);
-  return user.id === ownerId || (!!owner && canAssignPrivateTask(user, { ...owner, isActive: true }, reportingIds(user, members)));
+  return !!owner && canAssignPrivateTask(user, { ...owner, isActive: true }, reportingIds(user, members));
 }
 
 export async function workflowContext(tx: Prisma.TransactionClient, user: OrgAccount, step: WorkflowStep, id: string) {

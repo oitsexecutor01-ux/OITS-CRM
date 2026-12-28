@@ -197,7 +197,20 @@ async function DELETEHandler(
 
   try {
     const { id } = await context.params;
-    await prisma.followUp.delete({ where: { id, AND: [(await crmReadScopes(user)).followUp] } });
+    const scope = await crmReadScopes(user);
+    const where = { id, AND: [scope.followUp] };
+    const existing = await prisma.followUp.findUnique({
+      where,
+      select: { id: true, assignedToId: true },
+    });
+    if (!existing) {
+      return NextResponse.json({ error: "Follow-up not found." }, { status: 404 });
+    }
+    const members = await prisma.user.findMany({ select: { ...orgNodeSelect, department: true } });
+    if (!canManageScheduledWork(user, existing.assignedToId, members)) {
+      throw new ApiError("This work is read-only.", 403);
+    }
+    await prisma.followUp.delete({ where });
     return NextResponse.json({ success: true });
   } catch (error) {
     return handleApiError(error);

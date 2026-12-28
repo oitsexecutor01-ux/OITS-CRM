@@ -29,6 +29,7 @@ import {
   Bell,
   Phone,
   MessageSquare,
+  Trash2,
 } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { useAuth } from "@/components/AppShell";
@@ -91,6 +92,7 @@ function FollowUpsPageContent() {
   const initialView = (searchParams.get("view") || "TODAY").toUpperCase();
   const { user } = useAuth();
   const canWrite = user ? hasUserPermission(user, "followups:write") : false;
+  const canDelete = user ? hasUserPermission(user, "followups:delete") : false;
   const limit = usePlanLimit("FollowUp");
 
   const [view, setView] = useState(initialView);
@@ -128,6 +130,10 @@ function FollowUpsPageContent() {
   const [rescheduleError, setRescheduleError] = useState("");
   const [newDueAt, setNewDueAt] = useState("");
   const [newReminderMins, setNewReminderMins] = useState(5);
+
+  // Delete modal
+  const [deleteTarget, setDeleteTarget] = useState<FollowUpRow | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
 
   const loadFollowUps = useCallback(async () => {
     try {
@@ -236,6 +242,25 @@ function FollowUpsPageContent() {
   };
   const handleComplete = (id: string) => updateFollowUp(id, { action: "COMPLETE" });
   const handleSnooze = (id: string, snoozeMinutes: number) => updateFollowUp(id, { action: "SNOOZE", snoozeMinutes });
+
+  const handleDelete = async () => {
+    if (!deleteTarget || deletingBusy) return;
+    setDeletingBusy(true);
+    setActionError("");
+    try {
+      const res = await fetch(`/api/follow-ups/${encodeURIComponent(deleteTarget.id)}`, { method: "DELETE" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Unable to delete follow-up.");
+      setDeleteTarget(null);
+      window.dispatchEvent(new Event(WORKFLOW_CHANGED));
+      await loadFollowUps();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Unable to delete follow-up.");
+      setDeleteTarget(null);
+    } finally {
+      setDeletingBusy(false);
+    }
+  };
 
   const openReschedule = (item: FollowUpRow) => {
     setRescheduleTarget(item);
@@ -445,42 +470,56 @@ function FollowUpsPageContent() {
                   </div>
                 </div>
 
-                {canWrite && (item.canManage ?? canEditWork(user, item.assignedTo.id)) && (
-                  <FollowUpEditButton item={item} onSaved={() => { void loadFollowUps(); }} />
-                )}
-                {canWrite && (item.canManage ?? canEditWork(user, item.assignedTo.id)) && ["PENDING", "SNOOZED"].includes(item.status) && (
+                {(canWrite || canDelete) && (item.canManage ?? canEditWork(user, item.assignedTo.id)) && (
                   <div className="flex flex-wrap items-center gap-2">
-                    <FollowUpReassign item={item} onUpdated={() => { void loadFollowUps(); }} />
-                    <button
-                      type="button"
-                      onClick={() => handleComplete(item.id)}
-                      className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Complete
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSnooze(item.id, 30)}
-                      className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                    >
-                      Snooze 30m
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSnooze(item.id, 1440)}
-                      className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                    >
-                      +1 Day
-                    </button>
-                    <button type="button" onClick={() => { if (window.confirm("Cancel this follow-up?")) void updateFollowUp(item.id, { action: "CANCEL" }); }} className="rounded-xl border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-700">Cancel follow-up</button>
-                    <button
-                      type="button"
-                      onClick={() => openReschedule(item)}
-                      className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
-                    >
-                      Reschedule
-                    </button>
+                    {canWrite && (
+                      <FollowUpEditButton item={item} onSaved={() => { void loadFollowUps(); }} />
+                    )}
+                    {canWrite && ["PENDING", "SNOOZED"].includes(item.status) && (
+                      <>
+                        <FollowUpReassign item={item} onUpdated={() => { void loadFollowUps(); }} />
+                        <button
+                          type="button"
+                          onClick={() => handleComplete(item.id)}
+                          className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Complete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSnooze(item.id, 30)}
+                          className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          Snooze 30m
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSnooze(item.id, 1440)}
+                          className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          +1 Day
+                        </button>
+                        <button type="button" onClick={() => { if (window.confirm("Cancel this follow-up?")) void updateFollowUp(item.id, { action: "CANCEL" }); }} className="rounded-xl border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-700">Cancel follow-up</button>
+                        <button
+                          type="button"
+                          onClick={() => openReschedule(item)}
+                          className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                        >
+                          Reschedule
+                        </button>
+                      </>
+                    )}
+                    {canDelete && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(item)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Delete
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -658,6 +697,35 @@ function FollowUpsPageContent() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={!!deleteTarget}
+        onClose={() => { if (!deletingBusy) setDeleteTarget(null); }}
+        title="Delete Follow-up"
+        subtitle={deleteTarget?.title}
+      >
+        <p className="text-sm text-slate-600">
+          Delete <span className="font-semibold text-slate-900">{deleteTarget?.title}</span>? This will permanently remove the follow-up and its reminders.
+        </p>
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            disabled={deletingBusy}
+            onClick={() => setDeleteTarget(null)}
+            className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={deletingBusy}
+            onClick={() => void handleDelete()}
+            className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+          >
+            {deletingBusy ? "Deleting…" : "Delete"}
+          </button>
+        </div>
       </Modal>
     </div>
   );

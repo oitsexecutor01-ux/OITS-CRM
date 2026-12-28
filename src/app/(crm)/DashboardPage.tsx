@@ -235,7 +235,7 @@ export default function DashboardPage() {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Welcome back{user ? `, ${user.name.split(" ")[0]}` : ""}
+            Welcome{user ? `, ${user.name.split(" ")[0]}` : ""}
           <PageHelp page="dashboard" /></h1>
           <p className="text-sm text-slate-500">
             Overview of leads, sales enquiry pipeline, companies, and client conversions.
