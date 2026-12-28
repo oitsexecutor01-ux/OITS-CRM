@@ -25,9 +25,38 @@ export interface RegularTaskCompletion {
   routineId: string;
   workDate: string; // YYYY-MM-DD
   status: "COMPLETED";
+  title?: string;
+  project?: string;
   note: string;
   completedAt: string;
   completedById: string;
+}
+
+export interface RegularTaskSavedTemplate {
+  id: string;
+  name: string;
+  tasks: Array<{
+    title: string;
+    dueTime: string | null;
+    description: string;
+    project: string;
+  }>;
+  schedule: RoutineSchedule;
+  daysOfWeek: number[];
+  carryForward: boolean;
+  createdById: string;
+  createdAt: string;
+}
+
+export function regularTaskCompletionsForDate(
+  staffLogs: ReadonlyArray<{ ownerId: string; logs: RegularTaskCompletion[] }>,
+  workDate: string,
+): Array<RegularTaskCompletion & { ownerId: string }> {
+  return staffLogs.flatMap(({ ownerId, logs }) =>
+    logs
+      .filter((completion) => completion.workDate === workDate && completion.status === "COMPLETED")
+      .map((completion) => ({ ...completion, ownerId })),
+  );
 }
 
 export interface RegularTaskEntryView {
@@ -57,6 +86,10 @@ export function regularTasksNoteId(orgId: string): string {
 
 export function regularTaskLogsNoteId(userId: string): string {
   return `regular-task-logs:${userId}`;
+}
+
+export function regularTaskSavedTemplatesNoteId(orgId: string): string {
+  return `regular-task-saved-templates:${orgId}`;
 }
 
 export const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
@@ -105,17 +138,51 @@ export function isRoutineScheduledOnDate(
   return days.includes(dow);
 }
 
-export const createRegularTaskSchema = z.object({
+const regularTaskDraftSchema = z.object({
   title: z.string().trim().min(1, "Enter a routine task title.").max(200),
+  dueTime: reminderTimeSchema,
   description: z.string().trim().max(2000).default(""),
   project: z.string().trim().max(150).default(""),
-  assigneeIds: z.array(z.string().min(1)).min(1, "Select at least one staff member.").max(50),
+});
+
+const regularTaskPlanSchema = z.object({
+  tasks: z.array(regularTaskDraftSchema).min(1, "Add at least one routine task.").max(50),
   schedule: z.enum(["DAILY", "MON_SAT", "MON_FRI", "CUSTOM"]).default("DAILY"),
   daysOfWeek: z.array(z.number().int().min(0).max(6)).optional(),
-  dueTime: reminderTimeSchema,
   carryForward: z.boolean().default(false),
-  startDate: logDateSchema.optional(),
 });
+
+export const saveRegularTaskTemplateSchema = regularTaskPlanSchema.extend({
+  action: z.literal("saveTemplate"),
+  name: z.string().trim().min(1, "Enter a template name.").max(100),
+});
+
+const createRegularTaskBaseSchema = regularTaskPlanSchema.extend({
+  assigneeIds: z.array(z.string().min(1)).min(1, "Select at least one staff member.").max(50),
+  startDate: logDateSchema.optional(),
+  saveAsTemplate: z.boolean().default(false),
+  templateName: z.string().trim().max(100).optional(),
+});
+
+export const createRegularTaskSchema = z
+  .union([
+    createRegularTaskBaseSchema,
+    createRegularTaskBaseSchema.omit({ tasks: true }).extend({
+      title: regularTaskDraftSchema.shape.title,
+      dueTime: regularTaskDraftSchema.shape.dueTime,
+      description: regularTaskDraftSchema.shape.description,
+      project: regularTaskDraftSchema.shape.project,
+    }),
+  ])
+  .transform((input) => {
+    if ("tasks" in input) return input;
+    const { title, dueTime, description, project, ...shared } = input;
+    return { ...shared, tasks: [{ title, dueTime, description, project }] };
+  })
+  .refine((input) => !input.saveAsTemplate || !!input.templateName, {
+    message: "Enter a template name.",
+    path: ["templateName"],
+  });
 
 export const patchRegularTaskSchema = z.discriminatedUnion("action", [
   z.object({
@@ -165,6 +232,34 @@ export function parseRegularTasks(raw: string | null | undefined): RegularTaskTe
         typeof item.title === "string" &&
         typeof item.assigneeId === "string",
     );
+  } catch {
+    return [];
+  }
+}
+
+const storedRegularTaskTemplateSchema = regularTaskPlanSchema.extend({
+  id: z.string().min(1),
+  name: z.string().trim().min(1).max(100),
+  createdById: z.string().min(1),
+  createdAt: z.string().min(1),
+});
+
+export function parseRegularTaskSavedTemplates(raw: string | null | undefined): RegularTaskSavedTemplate[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((item) => {
+      const result = storedRegularTaskTemplateSchema.safeParse(item);
+      if (!result.success) return [];
+      return [{
+        ...result.data,
+        tasks: result.data.tasks.map((task) => ({ ...task, dueTime: task.dueTime ?? null })),
+        daysOfWeek: result.data.daysOfWeek?.length
+          ? result.data.daysOfWeek
+          : daysForSchedule(result.data.schedule),
+      }];
+    });
   } catch {
     return [];
   }

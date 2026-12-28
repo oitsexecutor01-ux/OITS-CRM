@@ -24,8 +24,16 @@ import {
   selectTodosForDate,
   type DailyLogTodoView,
 } from "@/lib/daily-log-todos";
+import {
+  parseRegularTaskLogs,
+  parseRegularTasks,
+  regularTaskCompletionsForDate,
+  regularTaskLogsNoteId,
+  regularTasksNoteId,
+} from "@/lib/regular-tasks";
 import { crmReadScopes, dailyLogAuthorScope } from "@/lib/org-access";
 import { prisma } from "@/lib/prisma";
+import { isFinanceAdmin } from "@/lib/staff-finance-access";
 
 function dayBoundsIst(date: string) {
   const start = new Date(`${date}T00:00:00+05:30`);
@@ -47,6 +55,7 @@ export async function GET(request: Request) {
     const date = logDateSchema.parse(searchParams.get("date") ?? today);
     const nextDate = nextWorkDate(date);
     const { start, end } = dayBoundsIst(date);
+    const canViewFinanceTransactions = isFinanceAdmin(user);
 
     const [scope, authors] = await Promise.all([
       crmReadScopes(user),
@@ -69,14 +78,14 @@ export async function GET(request: Request) {
     });
 
     const userIds = users.map((u) => u.id);
+    const orgId = user.organizationId ?? "legacy-sivan-films";
     const noteIds = userIds.flatMap((id) => [
       lateReasonNoteId(id, date),
       earlyCheckoutNoteId(id, date),
       priorityNoteId(id, nextDate),
       dailyLogTodosNoteId(id),
-    ]);
-
-    const orgId = user.organizationId ?? "legacy-sivan-films";
+      regularTaskLogsNoteId(id),
+    ]).concat(regularTasksNoteId(orgId));
 
     const [
       attendanceRecords,
@@ -101,6 +110,8 @@ export async function GET(request: Request) {
       staffExpenses,
       staffAllocations,
       staffWallets,
+      financeTransactions,
+      financeEventTransactions,
     ] = await Promise.all([
       prisma.attendance.findMany({
         where: { userId: scope.ownerIds, workDate: date },
@@ -202,7 +213,7 @@ export async function GET(request: Request) {
       }),
       prisma.reminder.findMany({
         where: {
-          AND: [scope.reminder],
+          AND: [scope.reminder, { userId: user.id }],
           remindAt: { gte: start, lt: end },
         },
         select: {
@@ -426,6 +437,8 @@ export async function GET(request: Request) {
           expenseDate: true,
           note: true,
           billFileName: true,
+          previousBalance: true,
+          newBalance: true,
           staff: { select: { name: true } },
         },
         orderBy: { expenseDate: "desc" },
@@ -442,6 +455,8 @@ export async function GET(request: Request) {
           amount: true,
           purpose: true,
           allocationDate: true,
+          previousBalance: true,
+          newBalance: true,
           staff: { select: { name: true } },
           allocatedBy: { select: { name: true } },
         },
@@ -459,10 +474,57 @@ export async function GET(request: Request) {
           totalSpent: true,
         },
       }),
+      canViewFinanceTransactions
+        ? prisma.financeTransaction.findMany({
+            where: { organizationId: orgId, date: { gte: start, lt: end } },
+            select: {
+              id: true,
+              type: true,
+              amount: true,
+              description: true,
+              date: true,
+              paymentMethod: true,
+              notes: true,
+              createdBy: { select: { id: true, name: true } },
+              category: { select: { name: true } },
+            },
+            orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+            take: 200,
+          })
+        : Promise.resolve([]),
+      canViewFinanceTransactions
+        ? prisma.financeEventTransaction.findMany({
+            where: { organizationId: orgId, date: { gte: start, lt: end } },
+            select: {
+              id: true,
+              type: true,
+              amount: true,
+              description: true,
+              date: true,
+              paymentMethod: true,
+              notes: true,
+              createdBy: { select: { id: true, name: true } },
+              category: { select: { name: true } },
+              event: { select: { name: true } },
+            },
+            orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+            take: 200,
+          })
+        : Promise.resolve([]),
     ]);
 
     const geofence = parseOfficeGeofence(geofenceNote?.content);
     const noteMap = new Map(notes.map((n) => [n.id, n.content]));
+    const routineTemplates = new Map(
+      parseRegularTasks(noteMap.get(regularTasksNoteId(orgId))).map((template) => [template.id, template]),
+    );
+    const regularTaskCompletions = regularTaskCompletionsForDate(
+      users.map((staff) => ({
+        ownerId: staff.id,
+        logs: parseRegularTaskLogs(noteMap.get(regularTaskLogsNoteId(staff.id))),
+      })),
+      date,
+    );
     const attendanceMap = new Map(attendanceRecords.map((a) => [a.userId, a]));
     const walletMap = new Map(staffWallets.map((w) => [w.userId, w]));
 
@@ -525,7 +587,9 @@ export async function GET(request: Request) {
       const userQuotations = quotations.filter((q) => q.createdById === u.id);
       const userReceipts = receipts.filter((r) => r.recordedById === u.id);
       const userExpenses = staffExpenses.filter((e) => e.staffId === u.id);
+      const userAllocations = staffAllocations.filter((a) => a.staffId === u.id);
       const expenseTotal = userExpenses.reduce((sum, e) => sum + Number(e.amount), 0);
+      const allocationTotal = userAllocations.reduce((sum, a) => sum + Number(a.amount), 0);
       const wallet = walletMap.get(u.id);
 
       const hasLog = userLogs.length > 0;
@@ -624,11 +688,11 @@ export async function GET(request: Request) {
           completed: userFollowUps.filter((f) => f.status === "COMPLETED").length,
           pending: userFollowUps.filter((f) => f.status === "PENDING" || f.status === "SNOOZED").length,
         },
-        reminders: {
+        reminders: u.id === user.id ? {
           total: userReminders.length,
           completed: userReminders.filter((r) => r.status === "COMPLETED").length,
           pending: userReminders.filter((r) => r.status !== "COMPLETED").length,
-        },
+        } : null,
         appointments: {
           total: userAppointments.length,
         },
@@ -644,7 +708,30 @@ export async function GET(request: Request) {
         finance: {
           expenseCount: userExpenses.length,
           expenseTotal,
+          allocationTotal,
           walletBalance: wallet ? Number(wallet.balance) : 0,
+          activity: [
+            ...userAllocations.map((allocation) => ({
+              id: `allocation-${allocation.id}`,
+              type: "ALLOCATION" as const,
+              title: "Wallet allocation received",
+              amount: Number(allocation.amount),
+              description: `${allocation.allocatedBy.name} · ${allocation.purpose}`,
+              date: allocation.allocationDate.toISOString(),
+              previousBalance: Number(allocation.previousBalance),
+              newBalance: Number(allocation.newBalance),
+            })),
+            ...userExpenses.map((expense) => ({
+              id: `expense-${expense.id}`,
+              type: "EXPENSE" as const,
+              title: `${expense.category} expense`,
+              amount: Number(expense.amount),
+              description: expense.note,
+              date: expense.expenseDate.toISOString(),
+              previousBalance: Number(expense.previousBalance),
+              newBalance: Number(expense.newBalance),
+            })),
+          ].sort((a, b) => b.date.localeCompare(a.date)),
         },
       };
     });
@@ -693,6 +780,34 @@ export async function GET(request: Request) {
     };
 
     const userNameMap = new Map(users.map((u) => [u.id, u.name]));
+    const financeTransactionItems = [
+      ...financeTransactions.map((transaction) => ({
+        id: `company-${transaction.id}`,
+        type: transaction.type,
+        amount: transaction.amount,
+        description: transaction.description,
+        categoryName: transaction.category?.name ?? "",
+        eventName: "",
+        paymentMethod: transaction.paymentMethod,
+        notes: transaction.notes,
+        createdById: transaction.createdBy.id,
+        createdBy: transaction.createdBy.name,
+        date: transaction.date.toISOString(),
+      })),
+      ...financeEventTransactions.map((transaction) => ({
+        id: `event-${transaction.id}`,
+        type: transaction.type,
+        amount: transaction.amount,
+        description: transaction.description,
+        categoryName: transaction.category?.name ?? "",
+        eventName: transaction.event.name,
+        paymentMethod: transaction.paymentMethod,
+        notes: transaction.notes,
+        createdById: transaction.createdBy.id,
+        createdBy: transaction.createdBy.name,
+        date: transaction.date.toISOString(),
+      })),
+    ].sort((a, b) => b.date.localeCompare(a.date));
 
     const todos: DailyLogTodoView[] = [];
     for (const u of users) {
@@ -868,6 +983,25 @@ export async function GET(request: Request) {
         timestamp: tu.createdAt.toISOString(),
         href: "/tasks",
         meta: meta.length ? meta : undefined,
+      });
+    }
+
+    for (const completion of regularTaskCompletions) {
+      const template = routineTemplates.get(completion.routineId);
+      const actorId = completion.completedById || completion.ownerId;
+      const project = completion.project ?? template?.project ?? "";
+      overviewFeed.push({
+        id: `regular-task-completion-${completion.ownerId}-${completion.routineId}-${completion.workDate}`,
+        category: "task",
+        actorId,
+        actorName: userNameMap.get(actorId) ?? "Staff",
+        title: `Completed: ${completion.title ?? template?.title ?? "Regular task"}`,
+        subtitle: `Regular Task${project ? ` · ${project}` : ""}`,
+        details: completion.note,
+        status: "COMPLETED",
+        badgeText: "Regular Task Completed",
+        timestamp: completion.completedAt,
+        href: "/regular-tasks",
       });
     }
 
@@ -1105,6 +1239,29 @@ export async function GET(request: Request) {
     }
 
     // Finance
+    for (const transaction of financeTransactionItems) {
+      const amount = Number(transaction.amount).toLocaleString("en-IN");
+      const meta = [
+        transaction.categoryName,
+        transaction.paymentMethod,
+        transaction.notes,
+      ].filter(Boolean);
+      overviewFeed.push({
+        id: `finance-tx-${transaction.id}`,
+        category: "finance",
+        actorId: transaction.createdById,
+        actorName: transaction.createdBy,
+        title: `${transaction.type === "INCOME" ? "Income" : "Expense"} · ₹${amount}`,
+        subtitle: `Finance Transaction${transaction.eventName ? ` · ${transaction.eventName}` : ""}`,
+        details: transaction.description,
+        status: "COMPLETED",
+        badgeText: transaction.type === "INCOME" ? "Income" : "Expense",
+        timestamp: transaction.date,
+        href: "/finance/transactions",
+        meta: meta.length ? meta : undefined,
+      });
+    }
+
     for (const e of staffExpenses) {
       overviewFeed.push({
         id: `exp-${e.id}`,
@@ -1262,6 +1419,8 @@ export async function GET(request: Request) {
           })),
         },
         staffFinance: {
+          canViewTransactions: canViewFinanceTransactions,
+          transactions: financeTransactionItems,
           expenses: staffExpenses.map((e) => ({
             id: e.id,
             staffName: e.staff.name,
@@ -1270,6 +1429,8 @@ export async function GET(request: Request) {
             expenseDate: e.expenseDate.toISOString(),
             note: e.note,
             hasBill: !!e.billFileName,
+            previousBalance: Number(e.previousBalance),
+            newBalance: Number(e.newBalance),
           })),
           allocations: staffAllocations.map((a) => ({
             id: a.id,
@@ -1278,6 +1439,8 @@ export async function GET(request: Request) {
             amount: Number(a.amount),
             purpose: a.purpose,
             allocationDate: a.allocationDate.toISOString(),
+            previousBalance: Number(a.previousBalance),
+            newBalance: Number(a.newBalance),
           })),
         },
       },

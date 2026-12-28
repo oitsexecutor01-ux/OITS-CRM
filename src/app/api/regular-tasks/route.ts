@@ -13,13 +13,17 @@ import {
   daysForSchedule,
   isRoutineScheduledOnDate,
   parseRegularTaskLogs,
+  parseRegularTaskSavedTemplates,
   parseRegularTasks,
   patchRegularTaskSchema,
   regularTaskLogsNoteId,
+  regularTaskSavedTemplatesNoteId,
   regularTasksNoteId,
+  saveRegularTaskTemplateSchema,
   serializeRegularTaskLogs,
   type RegularTaskCompletion,
   type RegularTaskEntryView,
+  type RegularTaskSavedTemplate,
   type RegularTaskTemplate,
 } from "@/lib/regular-tasks";
 
@@ -89,11 +93,20 @@ export async function GET(request: Request) {
 
     const userNameMap = new Map(users.map((u) => [u.id, u.name]));
 
-    const tplNote = await prisma.personalNote.findUnique({
-      where: { id: regularTasksNoteId(orgId) },
-      select: { content: true },
-    });
+    const [tplNote, savedTemplateNote] = await Promise.all([
+      prisma.personalNote.findUnique({
+        where: { id: regularTasksNoteId(orgId) },
+        select: { content: true },
+      }),
+      canCreate
+        ? prisma.personalNote.findUnique({
+            where: { id: regularTaskSavedTemplatesNoteId(orgId) },
+            select: { content: true },
+          })
+        : Promise.resolve(null),
+    ]);
     const allTemplates = parseRegularTasks(tplNote?.content);
+    const savedTemplates = parseRegularTaskSavedTemplates(savedTemplateNote?.content);
 
     // Templates visible to this user:
     // - Leadership sees all
@@ -198,6 +211,7 @@ export async function GET(request: Request) {
         summary,
         entries,
         templates: templatesView,
+        savedTemplates,
       },
       { headers: { "Cache-Control": "private, no-store" } },
     );
@@ -211,7 +225,55 @@ async function POSTHandler(request: Request) {
     const { user, errorResponse } = await requireAuth();
     if (errorResponse) return errorResponse;
 
-    const input = createRegularTaskSchema.parse(await request.json());
+    const body: unknown = await request.json();
+    if (
+      typeof body === "object" &&
+      body !== null &&
+      "action" in body &&
+      body.action === "saveTemplate"
+    ) {
+      const input = saveRegularTaskTemplateSchema.parse(body);
+      const { orgId, leadership, subordinateIds } = await resolveHierarchy(user);
+      if (!leadership && subordinateIds.length === 0) {
+        throw new ApiError("You do not have staff reporting under you to create routine task templates.", 403);
+      }
+
+      const noteId = regularTaskSavedTemplatesNoteId(orgId);
+      const existing = await prisma.personalNote.findUnique({
+        where: { id: noteId },
+        select: { content: true },
+      });
+      const current = parseRegularTaskSavedTemplates(existing?.content);
+      if (current.some((template) => template.name.toLowerCase() === input.name.toLowerCase())) {
+        throw new ApiError("A template with this name already exists.", 409);
+      }
+
+      const savedTemplate: RegularTaskSavedTemplate = {
+        id: randomUUID(),
+        name: input.name,
+        tasks: input.tasks.map((task) => ({ ...task, dueTime: task.dueTime ?? null })),
+        schedule: input.schedule,
+        daysOfWeek: daysForSchedule(input.schedule, input.daysOfWeek),
+        carryForward: input.carryForward,
+        createdById: user.id,
+        createdAt: new Date().toISOString(),
+      };
+      const content = JSON.stringify([...current, savedTemplate]);
+      await prisma.personalNote.upsert({
+        where: { id: noteId },
+        update: { content, title: "Saved Regular Task Templates" },
+        create: {
+          id: noteId,
+          organizationId: orgId,
+          ownerId: user.id,
+          title: "Saved Regular Task Templates",
+          content,
+        },
+      });
+      return NextResponse.json({ template: savedTemplate }, { status: 201 });
+    }
+
+    const input = createRegularTaskSchema.parse(body);
     const { orgId, leadership, subordinateIds } = await resolveHierarchy(user);
 
     if (!leadership && subordinateIds.length === 0) {
@@ -245,38 +307,82 @@ async function POSTHandler(request: Request) {
     const now = new Date().toISOString();
     const startDate = input.startDate ?? attendanceDate();
     const days = daysForSchedule(input.schedule, input.daysOfWeek);
+    let savedTemplate: RegularTaskSavedTemplate | null = null;
+    let savedTemplateNoteId: string | null = null;
+    let savedTemplatesContent = "";
+    if (input.saveAsTemplate) {
+      const templateName = input.templateName;
+      if (!templateName) throw new ApiError("Enter a template name.");
+      savedTemplateNoteId = regularTaskSavedTemplatesNoteId(orgId);
+      const savedNote = await prisma.personalNote.findUnique({
+        where: { id: savedTemplateNoteId },
+        select: { content: true },
+      });
+      const savedTemplates = parseRegularTaskSavedTemplates(savedNote?.content);
+      if (savedTemplates.some((template) => template.name.toLowerCase() === templateName.toLowerCase())) {
+        throw new ApiError("A template with this name already exists.", 409);
+      }
+      savedTemplate = {
+        id: randomUUID(),
+        name: templateName,
+        tasks: input.tasks.map((task) => ({ ...task, dueTime: task.dueTime ?? null })),
+        schedule: input.schedule,
+        daysOfWeek: days,
+        carryForward: input.carryForward,
+        createdById: user.id,
+        createdAt: now,
+      };
+      savedTemplatesContent = JSON.stringify([...savedTemplates, savedTemplate]);
+    }
 
-    const created: RegularTaskTemplate[] = uniqueAssignees.map((assigneeId) => ({
-      id: randomUUID(),
-      title: input.title,
-      description: input.description,
-      project: input.project,
-      assigneeId,
-      createdById: user.id,
-      schedule: input.schedule,
-      daysOfWeek: days,
-      dueTime: input.dueTime || null,
-      carryForward: input.carryForward,
-      isActive: true,
-      startDate,
-      createdAt: now,
-      updatedAt: now,
-    }));
+    const created: RegularTaskTemplate[] = input.tasks.flatMap((task) =>
+      uniqueAssignees.map((assigneeId) => ({
+        id: randomUUID(),
+        title: task.title,
+        description: task.description,
+        project: task.project,
+        assigneeId,
+        createdById: user.id,
+        schedule: input.schedule,
+        daysOfWeek: days,
+        dueTime: task.dueTime || null,
+        carryForward: input.carryForward,
+        isActive: true,
+        startDate,
+        createdAt: now,
+        updatedAt: now,
+      })),
+    );
 
     const content = JSON.stringify([...current, ...created]);
-    await prisma.personalNote.upsert({
-      where: { id: noteId },
-      update: { content, title: "Regular Routine Tasks" },
-      create: {
-        id: noteId,
-        organizationId: orgId,
-        ownerId: user.id,
-        title: "Regular Routine Tasks",
-        content,
-      },
+    await prisma.$transaction(async (tx) => {
+      await tx.personalNote.upsert({
+        where: { id: noteId },
+        update: { content, title: "Regular Routine Tasks" },
+        create: {
+          id: noteId,
+          organizationId: orgId,
+          ownerId: user.id,
+          title: "Regular Routine Tasks",
+          content,
+        },
+      });
+      if (savedTemplate && savedTemplateNoteId) {
+        await tx.personalNote.upsert({
+          where: { id: savedTemplateNoteId },
+          update: { content: savedTemplatesContent, title: "Saved Regular Task Templates" },
+          create: {
+            id: savedTemplateNoteId,
+            organizationId: orgId,
+            ownerId: user.id,
+            title: "Saved Regular Task Templates",
+            content: savedTemplatesContent,
+          },
+        });
+      }
     });
 
-    return NextResponse.json({ created, count: created.length }, { status: 201 });
+    return NextResponse.json({ created, count: created.length, savedTemplate }, { status: 201 });
   } catch (error) {
     return handleApiError(error);
   }
@@ -322,6 +428,8 @@ async function PATCHHandler(request: Request) {
           routineId: input.routineId,
           workDate: input.workDate,
           status: "COMPLETED",
+          title: tpl.title,
+          project: tpl.project,
           note: input.note,
           completedAt: new Date().toISOString(),
           completedById: user.id,

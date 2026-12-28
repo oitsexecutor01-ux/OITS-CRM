@@ -203,7 +203,7 @@ interface StaffRow {
   };
   blockers: string[];
   followUps: { total: number; completed: number; pending: number };
-  reminders: { total: number; completed: number; pending: number };
+  reminders: { total: number; completed: number; pending: number } | null;
   appointments: { total: number };
   sales: {
     activities: number;
@@ -217,7 +217,18 @@ interface StaffRow {
   finance: {
     expenseCount: number;
     expenseTotal: number;
+    allocationTotal: number;
     walletBalance: number;
+    activity: Array<{
+      id: string;
+      type: "ALLOCATION" | "EXPENSE";
+      title: string;
+      amount: number;
+      description: string;
+      date: string;
+      previousBalance: number;
+      newBalance: number;
+    }>;
   };
 }
 
@@ -280,8 +291,27 @@ interface OfficeLogData {
     production: Array<{ id: string; batchCode: string; productName: string; quantity: number; unit: string; status: string; assignedLine: string; dueDate: string | null }>;
   };
   staffFinance: {
-    expenses: Array<{ id: string; staffName: string; category: string; amount: number; expenseDate: string; note: string; hasBill: boolean }>;
-    allocations: Array<{ id: string; staffName: string; allocatedBy: string; amount: number; purpose: string; allocationDate: string }>;
+    canViewTransactions: boolean;
+    transactions: Array<{
+      id: string;
+      type: string;
+      amount: number;
+      description: string;
+      categoryName: string;
+      eventName: string;
+      paymentMethod: string;
+      notes: string;
+      createdBy: string;
+      date: string;
+    }>;
+    expenses: Array<{
+      id: string; staffName: string; category: string; amount: number; expenseDate: string;
+      note: string; hasBill: boolean; previousBalance: number; newBalance: number;
+    }>;
+    allocations: Array<{
+      id: string; staffName: string; allocatedBy: string; amount: number; purpose: string;
+      allocationDate: string; previousBalance: number; newBalance: number;
+    }>;
   };
 }
 
@@ -961,8 +991,10 @@ export default function OfficeLogClient() {
           },
           {
             id: "finance" as TabId,
-            label: "Staff Expenses",
-            count: s?.expensesCount,
+            label: "Finance & Staff Wallet",
+            count: data
+              ? data.staffFinance.transactions.length + data.staffFinance.expenses.length + data.staffFinance.allocations.length
+              : undefined,
           },
         ].map((tab) => (
           <button
@@ -1559,7 +1591,8 @@ export default function OfficeLogClient() {
                           </td>
                           <td className="px-4 py-3 text-xs text-slate-600">
                             <div>
-                              FU {row.followUps.completed}/{row.followUps.total} · Rem {row.reminders.completed}/{row.reminders.total}
+                              FU {row.followUps.completed}/{row.followUps.total}
+                              {row.reminders && ` · Rem ${row.reminders.completed}/${row.reminders.total}`}
                             </div>
                             <div className="text-slate-500">
                               {row.sales.leads}L · {row.sales.enquiries}E · {formatCurrency(row.sales.receiptAmount)}
@@ -1737,28 +1770,53 @@ export default function OfficeLogClient() {
 
       {/* TAB 4: Staff Expenses */}
       {data && activeTab === "finance" && (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <SectionCard title="Staff Expenses" count={data.staffFinance.expenses.length} href="/finance/staff">
-            {data.staffFinance.expenses.map((e) => (
+        <div className="space-y-4">
+          {data.staffFinance.canViewTransactions && <SectionCard title="Finance Transactions" count={data.staffFinance.transactions.length} href="/finance/transactions">
+            {data.staffFinance.transactions.map((transaction) => (
               <RowItem
-                key={e.id}
-                title={`${e.staffName} · ${e.category}`}
-                subtitle={`${formatCurrency(e.amount)}${e.note ? ` · ${e.note}` : ""}`}
-                status={e.hasBill ? "APPROVED" : "PENDING"}
-                badgeText={e.hasBill ? "Bill Attached" : "No Bill"}
-              />
-            ))}
-          </SectionCard>
-          <SectionCard title="Wallet Allocations" count={data.staffFinance.allocations.length} href="/finance/staff">
-            {data.staffFinance.allocations.map((a) => (
-              <RowItem
-                key={a.id}
-                title={`${a.staffName} · ${formatCurrency(a.amount)}`}
-                subtitle={`By ${a.allocatedBy} · ${a.purpose}`}
+                key={transaction.id}
+                title={transaction.description || (transaction.type === "INCOME" ? "Income" : "Expense")}
+                subtitle={[
+                  transaction.categoryName,
+                  transaction.eventName,
+                  formatCurrency(transaction.amount),
+                  transaction.paymentMethod,
+                  formatTime(transaction.date),
+                  transaction.notes,
+                  `By ${transaction.createdBy}`,
+                ].filter(Boolean).join(" · ")}
                 status="COMPLETED"
+                badgeText={transaction.type === "INCOME" ? "Income" : "Expense"}
               />
             ))}
-          </SectionCard>
+          </SectionCard>}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <SectionCard title="Staff Wallet Expenses" count={data.staffFinance.expenses.length} href="/finance/staff">
+              {data.staffFinance.expenses.map((e) => (
+                <RowItem
+                  key={e.id}
+                  title={`${e.staffName} · ${e.category}`}
+                  subtitle={[
+                    formatCurrency(e.amount),
+                    e.note,
+                    `Wallet ${formatCurrency(e.previousBalance)} → ${formatCurrency(e.newBalance)}`,
+                  ].filter(Boolean).join(" · ")}
+                  status={e.hasBill ? "APPROVED" : "PENDING"}
+                  badgeText={e.hasBill ? "Bill Attached" : "No Bill"}
+                />
+              ))}
+            </SectionCard>
+            <SectionCard title="Wallet Allocations" count={data.staffFinance.allocations.length} href="/finance/staff">
+              {data.staffFinance.allocations.map((a) => (
+                <RowItem
+                  key={a.id}
+                  title={`${a.staffName} · ${formatCurrency(a.amount)}`}
+                  subtitle={`By ${a.allocatedBy} · ${a.purpose} · Wallet ${formatCurrency(a.previousBalance)} → ${formatCurrency(a.newBalance)}`}
+                  status="COMPLETED"
+                />
+              ))}
+            </SectionCard>
+          </div>
         </div>
       )}
 
@@ -1917,12 +1975,12 @@ export default function OfficeLogClient() {
                     {selectedStaff.followUps.completed} / {selectedStaff.followUps.total} done
                   </div>
                 </div>
-                <div>
+                {selectedStaff.reminders && <div>
                   <div className="text-slate-500">Reminders</div>
                   <div className="font-semibold text-slate-900">
                     {selectedStaff.reminders.completed} / {selectedStaff.reminders.total} done
                   </div>
-                </div>
+                </div>}
                 <div>
                   <div className="text-slate-500">Receipts</div>
                   <div className="font-semibold text-emerald-700">
@@ -1930,10 +1988,32 @@ export default function OfficeLogClient() {
                   </div>
                 </div>
                 <div>
-                  <div className="text-slate-500">Expenses / Wallet</div>
+                  <div className="text-slate-500">Allocated / Spent / Wallet Balance</div>
                   <div className="font-semibold text-slate-900">
-                    {formatCurrency(selectedStaff.finance.expenseTotal)} / {formatCurrency(selectedStaff.finance.walletBalance)}
+                    {formatCurrency(selectedStaff.finance.allocationTotal)} / {formatCurrency(selectedStaff.finance.expenseTotal)} / {formatCurrency(selectedStaff.finance.walletBalance)}
                   </div>
+                </div>
+              </div>
+              <div className="mt-4 rounded-xl border border-slate-200 p-4">
+                <h3 className="mb-3 text-xs font-semibold text-slate-700">Staff Wallet Activity</h3>
+                <div className="space-y-2">
+                  {selectedStaff.finance.activity.map((item) => (
+                    <div key={item.id} className="rounded-lg bg-slate-50 px-3 py-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-800">{item.title}</span>
+                        <span className="font-semibold text-slate-900">{formatCurrency(item.amount)}</span>
+                      </div>
+                      <div className="mt-1 text-slate-500">
+                        {formatTime(item.date)}{item.description ? ` · ${item.description}` : ""}
+                      </div>
+                      <div className="mt-1 text-slate-500">
+                        Wallet {formatCurrency(item.previousBalance)} → {formatCurrency(item.newBalance)}
+                      </div>
+                    </div>
+                  ))}
+                  {!selectedStaff.finance.activity.length && (
+                    <p className="text-xs text-slate-400">No wallet activity recorded on {date}.</p>
+                  )}
                 </div>
               </div>
             </div>

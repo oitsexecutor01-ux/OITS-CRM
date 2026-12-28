@@ -129,7 +129,7 @@ export function ModulePermissions({
       <legend className="text-sm font-medium">Module permissions</legend>
       <p className="mb-3 text-xs text-muted-foreground">These actions apply within this member’s reporting branch.</p>
       <div className="mb-3 rounded-lg bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-        <span className="font-semibold text-foreground">Always visible (common):</span> Dashboard · Attendance · Staff Tasks · Daily Logs · OITS Chat · My Profile
+        <span className="font-semibold text-foreground">Always visible (common):</span> Dashboard · Attendance · Staff Tasks · Daily Logs · OITS Chat
       </div>
 
       <fieldset className="mb-3 min-w-0 rounded-lg border border-border bg-muted/20 p-3">

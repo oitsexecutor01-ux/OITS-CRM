@@ -27,6 +27,7 @@ export function ChatCallProvider({ children }: { children: ReactNode }) {
   const [sound, setSound] = useState(true);
   const [unlocked, setUnlocked] = useState(false);
   const [volume, setVolume] = useState(0.35);
+  const [incomingBusy, setIncomingBusy] = useState(false);
   const [callingEnabled, setCallingEnabled] = useState(true);
   const audio = useRef<AudioContext | null>(null);
   const busy = useRef(false);
@@ -158,6 +159,10 @@ export function ChatCallProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(timer);
   }, [calls.length]);
   const incoming = calls.find(call => call.callerId !== user?.id && !call.declined.includes(user?.id || "") && !call.participants[user?.id || ""] && clock - call.createdAt < RING_MS);
+  const incomingChannel = incoming?.channel.startsWith("department:")
+    ? `${incoming.channel.slice("department:".length)} Department`
+    : "Direct call";
+  const incomingInitials = incoming?.callerName.trim().split(/\s+/).filter(Boolean).slice(0, 2).map(name => name[0]).join("").toUpperCase() || "?";
   const outgoing = active && calls.find(call => call.id === active.call.id && !call.answeredAt && !callEnded(call, clock));
   const ringing = !active && incoming ? incoming.id : outgoing?.id;
   const ringback = !!outgoing;
@@ -193,6 +198,19 @@ export function ChatCallProvider({ children }: { children: ReactNode }) {
     catch (error) { setError(error instanceof Error ? error.message : "Unable to start call."); }
     finally { busy.current = false; }
   }
+  async function declineIncoming() {
+    if (!incoming || incomingBusy) return;
+    setIncomingBusy(true);
+    try { await action({ action: "decline", id: incoming.id }); await load(); }
+    catch (error) { setError(error instanceof Error ? error.message : "Unable to decline call."); }
+    finally { setIncomingBusy(false); }
+  }
+  async function answerIncoming() {
+    if (!incoming || incomingBusy) return;
+    setIncomingBusy(true);
+    try { await connect({ action: "join", id: incoming.id }); }
+    finally { setIncomingBusy(false); }
+  }
   async function leave(end = false) {
     if (!active || busy.current) return;
     busy.current = true;
@@ -220,11 +238,44 @@ export function ChatCallProvider({ children }: { children: ReactNode }) {
   return <Context.Provider value={{ sound, volume, unlocked, setSoundEnabled, changeVolume, enableSound: unlock, calls, activeId: active?.call.id || null, error, start: (channel, mode) => void connect({ action: "start", channel, mode }), join: call => void connect({ action: "join", id: call.id }) }}>
     {children}
     {error && <div role="alert" className="fixed bottom-24 right-4 z-[90] max-w-sm rounded-xl border border-rose-200 bg-white p-4 text-sm text-rose-700 shadow-xl">{error}<button aria-label="Dismiss call error" onClick={() => setError("")} className="ml-3"><X size={16} /></button></div>}
-    {!active && incoming && <div role="dialog" aria-modal="false" aria-label="Incoming call" className="fixed right-4 top-20 z-[80] w-[min(92vw,22rem)] rounded-2xl border border-indigo-200 bg-white p-6 text-slate-900 shadow-xl">
-      <p className="text-xs font-semibold uppercase text-indigo-600">Incoming {incoming.channel.startsWith("department:") ? "group " : ""}{incoming.mode} call</p>
-      <p className="mt-2 text-lg font-bold">{incoming.callerName}</p>
-      <div className="mt-4 flex gap-3"><button onClick={() => void connect({ action: "join", id: incoming.id })} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white">{incoming.channel.startsWith("department:") ? "Join call" : "Accept"}</button><button onClick={() => { void action({ action: "decline", id: incoming.id }).then(load).catch(error => setError(error.message)); }} className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white">Decline</button></div>
-      {!unlocked && <button onClick={unlock} className="mt-3 text-sm font-semibold text-indigo-600">Enable call sound</button>}
+    {!active && incoming && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
+      <section role="dialog" aria-modal="true" aria-label={`Incoming call from ${incoming.callerName}`} className="w-full max-w-sm overflow-hidden rounded-3xl border border-white/10 bg-slate-950 text-white shadow-2xl shadow-black/40">
+        <header className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-indigo-500/15 text-indigo-300">
+              {incoming.mode === "video" ? <Video size={18} /> : <Phone size={18} />}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold">{incomingChannel}</p>
+              <p className="text-xs text-slate-400">Incoming {incoming.mode} call</p>
+            </div>
+          </div>
+          <button type="button" onClick={() => void declineIncoming()} disabled={incomingBusy} aria-label="Decline incoming call" className="grid size-8 shrink-0 place-items-center rounded-lg text-slate-400 transition hover:bg-white/10 hover:text-white disabled:opacity-50">
+            <X size={18} />
+          </button>
+        </header>
+        <div className="px-6 pb-6 pt-7 text-center">
+          <div className="relative mx-auto grid size-24 place-items-center">
+            <span aria-hidden="true" className="absolute inset-0 rounded-full bg-indigo-400/20 motion-safe:animate-ping" />
+            <span className="relative grid size-20 place-items-center rounded-full bg-gradient-to-br from-indigo-400 to-violet-600 text-2xl font-bold text-white ring-4 ring-indigo-300/15 shadow-lg shadow-indigo-950/60">
+              {incomingInitials}
+            </span>
+          </div>
+          <h2 className="mt-4 text-xl font-semibold tracking-tight">{incoming.callerName}</h2>
+          <p className="mt-1 text-sm text-slate-400">
+            is calling {incoming.channel.startsWith("department:") ? incomingChannel : "you"}
+          </p>
+          <div className="mt-7 grid grid-cols-2 gap-3">
+            <button type="button" onClick={() => void declineIncoming()} disabled={incomingBusy} className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50">
+              <PhoneOff size={17} />Decline
+            </button>
+            <button type="button" onClick={() => void answerIncoming()} disabled={incomingBusy} className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50">
+              <Phone size={17} />{incoming.channel.startsWith("department:") ? "Join call" : "Accept"}
+            </button>
+          </div>
+          {!unlocked && <button type="button" onClick={unlock} className="mt-4 text-xs font-medium text-slate-400 underline decoration-slate-600 underline-offset-4 hover:text-white">Enable call sound</button>}
+        </div>
+      </section>
     </div>}
     {active && <CallRoom key={active.call.id} active={active} status={calls.find(call => call.id === active.call.id) || active.call} userId={user?.id || ""} onLeave={() => void leave()} onEnd={() => void leave(true)} onError={message => setError(message)} />}
   </Context.Provider>;

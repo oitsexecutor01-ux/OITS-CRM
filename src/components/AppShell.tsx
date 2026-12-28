@@ -147,12 +147,11 @@ const NAV_ITEMS = [
   { href: "/finance/subscriptions", label: "Subscriptions", icon: Repeat },
   { href: "/finance/analytics", label: "Analytics", icon: PieChart },
   { href: "/integrations", label: "Integrations", icon: PlugZap },
-  { href: "/profile", label: "My Profile", icon: UserRound },
 ];
 
 const SIDEBAR_GROUPS = [
   { title: "My Workspace", icon: UserRound, routes: [
-    "/attendance", "/tasks", "/regular-tasks", "/daily-logs", "/group-chat", "/whatsapp", "/notes", "/handoffs", "/production", "/profile",
+    "/attendance", "/tasks", "/regular-tasks", "/daily-logs", "/group-chat", "/whatsapp", "/notes", "/handoffs", "/production",
   ] },
   { title: "Sales Management", icon: BriefcaseBusiness, routes: [
     "/data", "/companies", "/leads", "/enquiries", "/clients",
@@ -291,7 +290,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { href: "/settings", label: "Settings", icon: Settings },
   ];
 
-  // Dashboard, Attendance, Staff Tasks, Daily Logs, OITS Chat, My Profile and Calendar are common for all team members.
+  // Dashboard, Attendance, Staff Tasks, Daily Logs, OITS Chat and Calendar are common for all team members.
   // Optional features below appear only when the member has the matching permission.
   const navPermissions: Partial<Record<string, import("@/lib/rbac").Permission>> = {
     "/follow-ups": "followups:read",
@@ -466,13 +465,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             </div>
           ) : (
-            <div className="space-y-3">
-              <Link href="/profile" onClick={() => setMobileOpen(false)} className="block rounded-xl bg-slate-800/80 px-3 py-2.5 transition hover:bg-slate-700" aria-label="Open my profile">
+            <div className="space-y-2">
+              <Link
+                href="/profile"
+                onClick={() => setMobileOpen(false)}
+                className="block rounded-xl bg-slate-800/80 px-3 py-2.5 transition hover:bg-slate-700"
+                aria-label="Open my profile"
+              >
+                <div className="text-[11px] font-medium text-slate-400">My Profile</div>
                 <div className="truncate text-sm font-semibold text-white">{user.name}</div>
                 <div className="truncate text-xs text-slate-400">{user.email}</div>
-                <div className="mt-1.5 inline-flex items-center rounded-md bg-indigo-500/20 px-2 py-0.5 text-[11px] font-medium text-indigo-300">
-                  {(user.roleTitle || (user.orgRole ? ORG_LABELS[user.orgRole] : ROLE_LABELS[user.role]))}
-                </div>
               </Link>
               <button
                 type="button"

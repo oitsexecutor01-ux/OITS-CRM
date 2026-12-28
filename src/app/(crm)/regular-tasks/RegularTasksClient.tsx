@@ -27,6 +27,7 @@ import {
   SCHEDULE_LABELS,
   formatScheduleLabel,
   type RegularTaskEntryView,
+  type RegularTaskSavedTemplate,
   type RegularTaskTemplate,
   type RoutineSchedule,
 } from "@/lib/regular-tasks";
@@ -61,16 +62,22 @@ interface RegularTasksResponse {
   };
   entries: RegularTaskEntryView[];
   templates: TemplateView[];
+  savedTemplates: RegularTaskSavedTemplate[];
+}
+
+interface RoutineTaskDraft {
+  id: string;
+  title: string;
+  dueTime: string;
+  description: string;
+  project: string;
 }
 
 interface FormState {
-  title: string;
-  description: string;
-  project: string;
+  tasks: RoutineTaskDraft[];
   assigneeIds: string[];
   schedule: RoutineSchedule;
   daysOfWeek: number[];
-  dueTime: string;
   carryForward: boolean;
 }
 
@@ -78,13 +85,10 @@ const inputClass =
   "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none";
 
 const blankForm = (): FormState => ({
-  title: "",
-  description: "",
-  project: "",
+  tasks: [{ id: "new-task", title: "", dueTime: "", description: "", project: "" }],
   assigneeIds: [],
   schedule: "DAILY",
   daysOfWeek: [1, 2, 3, 4, 5, 6],
-  dueTime: "",
   carryForward: false,
 });
 
@@ -149,7 +153,11 @@ export default function RegularTasksClient() {
   // Create / Edit modal state
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<TemplateView | null>(null);
+  const [modalMode, setModalMode] = useState<"assign" | "template">("assign");
   const [form, setForm] = useState<FormState>(blankForm);
+  const [templateName, setTemplateName] = useState("");
+  const [saveAsTemplate, setSaveAsTemplate] = useState(false);
+  const [selectedSavedTemplateId, setSelectedSavedTemplateId] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -245,6 +253,10 @@ export default function RegularTasksClient() {
 
   const openCreateModal = (selfOnly = false) => {
     setEditing(null);
+    setModalMode("assign");
+    setTemplateName("");
+    setSaveAsTemplate(false);
+    setSelectedSavedTemplateId("");
     const selfId = selfOnly
       ? data?.currentUserId || data?.assignableStaff.find((u) => u.isSelf)?.id
       : undefined;
@@ -256,16 +268,55 @@ export default function RegularTasksClient() {
     setModalOpen(true);
   };
 
+  const openCreateTemplateModal = () => {
+    setEditing(null);
+    setModalMode("template");
+    setTemplateName("");
+    setSaveAsTemplate(false);
+    setSelectedSavedTemplateId("");
+    setForm(blankForm());
+    setFormError(null);
+    setModalOpen(true);
+  };
+
+  const applySavedTemplate = (templateId: string) => {
+    setSelectedSavedTemplateId(templateId);
+    const savedTemplate = data?.savedTemplates.find((template) => template.id === templateId);
+    if (!savedTemplate) {
+      setForm((prev) => ({ ...blankForm(), assigneeIds: prev.assigneeIds }));
+      return;
+    }
+    setForm((prev) => ({
+      ...prev,
+      tasks: savedTemplate.tasks.map((task, index) => ({
+        ...task,
+        dueTime: task.dueTime ?? "",
+        id: `${savedTemplate.id}-${index}`,
+      })),
+      schedule: savedTemplate.schedule,
+      daysOfWeek: savedTemplate.daysOfWeek,
+      carryForward: savedTemplate.carryForward,
+    }));
+    setFormError(null);
+  };
+
   const openEditModal = (tpl: TemplateView) => {
     setEditing(tpl);
+    setModalMode("assign");
+    setTemplateName("");
+    setSaveAsTemplate(false);
+    setSelectedSavedTemplateId("");
     setForm({
-      title: tpl.title,
-      description: tpl.description,
-      project: tpl.project,
+      tasks: [{
+        id: tpl.id,
+        title: tpl.title,
+        dueTime: tpl.dueTime ?? "",
+        description: tpl.description,
+        project: tpl.project,
+      }],
       assigneeIds: [tpl.assigneeId],
       schedule: tpl.schedule,
       daysOfWeek: tpl.daysOfWeek?.length ? tpl.daysOfWeek : [1, 2, 3, 4, 5, 6],
-      dueTime: tpl.dueTime ?? "",
       carryForward: !!tpl.carryForward,
     });
     setFormError(null);
@@ -278,6 +329,27 @@ export default function RegularTasksClient() {
       assigneeIds: prev.assigneeIds.includes(id)
         ? prev.assigneeIds.filter((x) => x !== id)
         : [...prev.assigneeIds, id],
+    }));
+  };
+
+  const addTaskDraft = () => {
+    setForm((prev) => ({
+      ...prev,
+      tasks: [...prev.tasks, { id: crypto.randomUUID(), title: "", dueTime: "", description: "", project: "" }],
+    }));
+  };
+
+  const updateTaskDraft = (id: string, updates: Partial<RoutineTaskDraft>) => {
+    setForm((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((task) => task.id === id ? { ...task, ...updates } : task),
+    }));
+  };
+
+  const removeTaskDraft = (id: string) => {
+    setForm((prev) => ({
+      ...prev,
+      tasks: prev.tasks.filter((task) => task.id !== id),
     }));
   };
 
@@ -303,18 +375,39 @@ export default function RegularTasksClient() {
           body: JSON.stringify({
             action: "update",
             routineId: editing.id,
-            title: form.title,
-            description: form.description,
-            project: form.project,
+            title: form.tasks[0]?.title ?? "",
+            description: form.tasks[0]?.description ?? "",
+            project: form.tasks[0]?.project ?? "",
             schedule: form.schedule,
             daysOfWeek: form.schedule === "CUSTOM" ? form.daysOfWeek : undefined,
-            dueTime: form.dueTime || null,
+            dueTime: form.tasks[0]?.dueTime || null,
             carryForward: form.carryForward,
           }),
         });
         const json = await res.json().catch(() => null);
         if (!res.ok) throw new Error(json?.error || "Unable to update routine task.");
         setNotice("Routine task updated.");
+      } else if (modalMode === "template") {
+        const res = await fetch("/api/regular-tasks", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "saveTemplate",
+            name: templateName,
+            tasks: form.tasks.map(({ title, dueTime, description, project }) => ({
+              title,
+              dueTime: dueTime || null,
+              description,
+              project,
+            })),
+            schedule: form.schedule,
+            daysOfWeek: form.schedule === "CUSTOM" ? form.daysOfWeek : undefined,
+            carryForward: form.carryForward,
+          }),
+        });
+        const json = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(json?.error || "Unable to save routine task template.");
+        setNotice(`Template "${templateName.trim()}" saved and ready to assign.`);
       } else {
         if (form.assigneeIds.length === 0) {
           throw new Error("Select at least one staff member.");
@@ -323,20 +416,25 @@ export default function RegularTasksClient() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            title: form.title,
-            description: form.description,
-            project: form.project,
+            tasks: form.tasks.map(({ title, dueTime, description, project }) => ({
+              title,
+              dueTime: dueTime || null,
+              description,
+              project,
+            })),
             assigneeIds: form.assigneeIds,
             schedule: form.schedule,
             daysOfWeek: form.schedule === "CUSTOM" ? form.daysOfWeek : undefined,
-            dueTime: form.dueTime || null,
             carryForward: form.carryForward,
             startDate: date,
+            saveAsTemplate,
+            ...(saveAsTemplate ? { templateName: templateName.trim() } : {}),
           }),
         });
         const json = await res.json().catch(() => null);
         if (!res.ok) throw new Error(json?.error || "Unable to create routine task.");
-        setNotice(`Routine task assigned to ${form.assigneeIds.length} staff member${form.assigneeIds.length > 1 ? "s" : ""}.`);
+        const assignedNotice = `${form.tasks.length} routine task${form.tasks.length === 1 ? "" : "s"} assigned to ${form.assigneeIds.length} staff member${form.assigneeIds.length === 1 ? "" : "s"}.`;
+        setNotice(saveAsTemplate ? `${assignedNotice} "${templateName.trim()}" saved as a template.` : assignedNotice);
       }
       setModalOpen(false);
       await load(true);
@@ -512,6 +610,14 @@ export default function RegularTasksClient() {
               >
                 <Plus className="h-3.5 w-3.5" />
                 My Regular Work
+              </button>
+              <button
+                type="button"
+                onClick={openCreateTemplateModal}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Create Template
               </button>
               <button
                 type="button"
@@ -941,61 +1047,130 @@ export default function RegularTasksClient() {
         onClose={() => {
           if (!saving) setModalOpen(false);
         }}
-        title={editing ? "Edit Routine Task" : "Create Routine Task"}
+        title={editing ? "Edit Routine Task" : modalMode === "template" ? "Create Task Template" : "Create Routine Task"}
         subtitle={
           editing
             ? `Editing routine for ${editing.assigneeName}`
-            : "Assign daily routine work to staff reporting under you."
+            : modalMode === "template"
+              ? "Save a reusable set of routine tasks to assign to staff later."
+              : "Assign daily routine work to staff reporting under you."
         }
         maxWidth="2xl"
       >
         <form onSubmit={submitForm} className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="grid gap-1 text-xs font-semibold text-slate-600 sm:col-span-2">
-              Routine task title *
+          {modalMode === "template" && (
+            <label className="grid gap-1 text-xs font-semibold text-slate-600">
+              Template name *
               <input
                 type="text"
                 required
-                maxLength={200}
-                value={form.title}
-                onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
-                placeholder="e.g. Check pending WhatsApp replies & update sheet"
+                maxLength={100}
+                value={templateName}
+                onChange={(e) => setTemplateName(e.target.value)}
+                placeholder="e.g. Morning Sales Routine"
                 className={inputClass}
               />
             </label>
-            <label className="grid gap-1 text-xs font-semibold text-slate-600">
-              Category / Project
-              <input
-                type="text"
-                maxLength={150}
-                value={form.project}
-                onChange={(e) => setForm((p) => ({ ...p, project: e.target.value }))}
-                placeholder="Optional (e.g. Marketing, Sales)"
-                className={inputClass}
-              />
-            </label>
-            <label className="grid gap-1 text-xs font-semibold text-slate-600">
-              Optional Reminder Time (IST)
-              <input
-                type="time"
-                value={form.dueTime}
-                onChange={(e) => setForm((p) => ({ ...p, dueTime: e.target.value }))}
-                className={inputClass}
-              />
-            </label>
-          </div>
+          )}
 
-          <label className="grid gap-1 text-xs font-semibold text-slate-600">
-            Instructions / Details
-            <textarea
-              rows={3}
-              maxLength={2000}
-              value={form.description}
-              onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
-              placeholder="Optional checklist or instructions..."
-              className={inputClass}
-            />
-          </label>
+          {modalMode === "assign" && !editing && (
+            <label className="grid gap-1 text-xs font-semibold text-slate-600">
+              Use a saved template
+              <select
+                value={selectedSavedTemplateId}
+                onChange={(e) => applySavedTemplate(e.target.value)}
+                disabled={!data?.savedTemplates.length}
+                className={inputClass}
+              >
+                <option value="">
+                  {data?.savedTemplates.length ? "Start with blank tasks" : "No templates saved yet"}
+                </option>
+                {(data?.savedTemplates ?? []).map((template) => (
+                  <option key={template.id} value={template.id}>
+                    {template.name} · {template.tasks.length} task{template.tasks.length === 1 ? "" : "s"}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs font-semibold text-slate-600">Routine Tasks &amp; Times *</span>
+              {!editing && (
+                <button
+                  type="button"
+                  onClick={addTaskDraft}
+                  disabled={form.tasks.length >= 50}
+                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-40"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add task
+                </button>
+              )}
+            </div>
+            {form.tasks.map((task, index) => (
+              <div key={task.id} className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_auto]">
+                  <label className="grid gap-1 text-xs font-semibold text-slate-600">
+                    Task {index + 1} title *
+                    <input
+                      type="text"
+                      required
+                      maxLength={200}
+                      value={task.title}
+                      onChange={(e) => updateTaskDraft(task.id, { title: e.target.value })}
+                      placeholder="e.g. Check pending WhatsApp replies"
+                      className={inputClass}
+                    />
+                  </label>
+                  <label className="grid gap-1 text-xs font-semibold text-slate-600">
+                    Reminder Time (IST)
+                    <input
+                      type="time"
+                      value={task.dueTime}
+                      onChange={(e) => updateTaskDraft(task.id, { dueTime: e.target.value })}
+                      className={inputClass}
+                    />
+                  </label>
+                  {!editing && form.tasks.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeTaskDraft(task.id)}
+                      aria-label={`Remove task ${index + 1}`}
+                      className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="grid gap-1 text-xs font-semibold text-slate-600">
+                    Category / Project
+                    <input
+                      type="text"
+                      maxLength={150}
+                      value={task.project}
+                      onChange={(e) => updateTaskDraft(task.id, { project: e.target.value })}
+                      placeholder="Optional (e.g. Marketing, Sales)"
+                      className={inputClass}
+                    />
+                  </label>
+                  <label className="grid gap-1 text-xs font-semibold text-slate-600">
+                    Instructions / Details
+                    <textarea
+                      rows={2}
+                      maxLength={2000}
+                      value={task.description}
+                      onChange={(e) => updateTaskDraft(task.id, { description: e.target.value })}
+                      placeholder="Optional checklist or instructions..."
+                      className={inputClass}
+                    />
+                  </label>
+                </div>
+              </div>
+            ))}
+          </div>
 
           {/* Schedule selector */}
           <div className="space-y-2">
@@ -1055,7 +1230,7 @@ export default function RegularTasksClient() {
           </label>
 
           {/* Assignees (create mode only) */}
-          {!editing && data && (
+          {!editing && modalMode === "assign" && data && (
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-600">
@@ -1109,6 +1284,40 @@ export default function RegularTasksClient() {
             </div>
           )}
 
+          {!editing && modalMode === "assign" && (
+            <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <label className="flex cursor-pointer items-start gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={saveAsTemplate}
+                  onChange={(e) => {
+                    setSaveAsTemplate(e.target.checked);
+                    if (!e.target.checked) setTemplateName("");
+                  }}
+                  className="mt-0.5 h-4 w-4 rounded accent-indigo-600"
+                />
+                <span>
+                  <strong className="block text-slate-800">Save this setup as a reusable template</strong>
+                  <span className="text-slate-500">Use it later when assigning tasks to other staff.</span>
+                </span>
+              </label>
+              {saveAsTemplate && (
+                <label className="grid gap-1 text-xs font-semibold text-slate-600">
+                  Template name *
+                  <input
+                    type="text"
+                    required
+                    maxLength={100}
+                    value={templateName}
+                    onChange={(e) => setTemplateName(e.target.value)}
+                    placeholder="e.g. Morning Sales Routine"
+                    className={inputClass}
+                  />
+                </label>
+              )}
+            </div>
+          )}
+
           {formError && (
             <p role="alert" className="text-sm text-rose-600">
               {formError}
@@ -1129,7 +1338,7 @@ export default function RegularTasksClient() {
               disabled={saving}
               className="rounded-xl bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
             >
-              {saving ? "Saving…" : editing ? "Save Changes" : "Create & Assign"}
+              {saving ? "Saving…" : editing ? "Save Changes" : modalMode === "template" ? "Save Template" : "Create & Assign"}
             </button>
           </div>
         </form>
