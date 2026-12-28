@@ -14,7 +14,7 @@ import { assignableStaffPermissions, hasUserPermission, permissionsForRole, ROLE
 import { planLimits } from "@/lib/subscription-limits";
 import { SIDEBAR_VISIBILITY_FEATURES } from "@/lib/sidebar-features";
 import { SearchBox } from "@/components/SearchBox";
-import { Check, Copy, Link2, Loader2 } from "lucide-react";
+import { Check, Copy, Link2, Loader2, Pencil, Trash2 } from "lucide-react";
 import { matchesSearch } from "@/lib/search";
 
 type Member = { id: string; name: string; email: string; role: UserRole; orgRole: OrgRole | null; department: Department | null; division: string | null; reportsToId: string | null; reportsTo: { name: string } | null; isActive: boolean; roleTitle?: string | null; departmentName?: string | null; isOwner?: boolean; manageTeam?: boolean; permissions?: string[]; hiddenSidebarItems?: string[] };
@@ -22,6 +22,7 @@ const label = (m: Member) => m.roleTitle || (m.orgRole ? ORG_LABELS[m.orgRole] :
 const department = (m: Member) => m.departmentName || (m.department ? DEPARTMENT_LABELS[m.department] : "");
 const field = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
 const button = "rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50";
+const actionBtn = "inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-medium transition";
 const empty = { name: "", email: "", password: "", roleTitle: "", departmentName: "", reportsToId: "", manageTeam: false, permissions: [] as string[], hiddenSidebarItems: [] as string[], invite: true };
 export default function TeamPage() {
   const { user } = useAuth();
@@ -112,10 +113,20 @@ export default function TeamPage() {
     try { const r = await fetch(`/api/users/${deleting.id}`, { method: "DELETE" }); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "Unable to remove account."); setDeleting(null); await load(); }
     catch (e) { setError(e instanceof Error ? e.message : "Unable to remove account."); } finally { setBusy(false); }
   }
-  const actions = (m: Member) => canManage && (!m.isOwner || m.id === user?.id) ? <span className="inline-flex flex-wrap gap-3 text-xs">
-    <button onClick={() => start(m)} className="underline">Edit</button>
-    {!m.isOwner && <button onClick={() => void invite(m.id, m.name, m.isActive).catch(e => setError(e.message))} className="underline">{m.isActive ? "Reset password link" : "Invitation link"}</button>}
-    {isLeadership(user!) && !m.isOwner && m.id !== user?.id && <button onClick={() => setDeleting(m)} className="text-red-600 underline">Delete</button>}
+  const actions = (m: Member) => canManage && (!m.isOwner || m.id === user?.id) ? <span className="inline-flex flex-wrap items-center gap-1.5">
+    <button type="button" onClick={() => start(m)} className={`${actionBtn} border-border bg-background text-foreground hover:bg-muted`}>
+      <Pencil className="h-3.5 w-3.5" />Edit
+    </button>
+    {!m.isOwner && (
+      <button type="button" onClick={() => void invite(m.id, m.name, m.isActive).catch(e => setError(e.message))} className={`${actionBtn} border-primary/30 bg-primary/5 text-primary hover:bg-primary/10`}>
+        <Link2 className="h-3.5 w-3.5" />{m.isActive ? "Reset password link" : "Invitation link"}
+      </button>
+    )}
+    {isLeadership(user!) && !m.isOwner && m.id !== user?.id && (
+      <button type="button" onClick={() => setDeleting(m)} className={`${actionBtn} border-red-200 bg-red-50 text-red-600 hover:bg-red-100`}>
+        <Trash2 className="h-3.5 w-3.5" />Delete
+      </button>
+    )}
   </span> : null;
   return <div className="space-y-5">
     <header className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-bold">Team & Roles</h1>{canManage && <button type="button" className={button} disabled={atUserLimit} title={atUserLimit ? `${plan === "plus" ? "Plus" : "Starter"} plan allows up to ${maxUsers} users. Upgrade to add more.` : undefined} onClick={() => start()}>Add Team Member</button>}</header>
