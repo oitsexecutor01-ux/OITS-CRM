@@ -9,11 +9,12 @@ import { matchesSearch } from "@/lib/search";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Clock3, MapPin } from "lucide-react";
 import { WorkSummaryModal } from "./WorkSummaryModal";
+import type { AttendanceShift } from "@/lib/attendance-shift";
 import type { CheckoutReview } from "@/lib/attendance-review";
 import { useAuth } from "@/components/AppShell";
 import { attendanceDate, canReadTeamAttendance, resolveUserGeofence, type OfficeGeofence } from "@/lib/attendance";
 
-interface Attendance {
+interface Attendance extends AttendanceShift {
   id: string;
   workDate: string;
   checkInAt: string;
@@ -77,7 +78,7 @@ export default function AttendancePage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [summaryDate, setSummaryDate] = useState<string | null>(null);
-  const [summaryCheckInAt, setSummaryCheckInAt] = useState<string | null>(null);
+  const [summaryRecord, setSummaryRecord] = useState<Attendance | null>(null);
   const [checkoutDate, setCheckoutDate] = useState<string | null>(null);
   const [geofence, setGeofence] = useState<OfficeGeofence | null>(null);
   const sequence = useRef(0);
@@ -162,7 +163,7 @@ export default function AttendancePage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Unable to save attendance. Refresh to check your status before retrying.");
       setMessage(`${action === "CHECK_IN" ? "Checked in" : "Checked out"} successfully with your location.`);
-      if (action === "CHECK_IN") { setSummaryDate(json.record.workDate); setSummaryCheckInAt(json.record.checkInAt ?? null); }
+      if (action === "CHECK_IN") { setSummaryDate(json.record.workDate); setSummaryRecord(json.record); }
       else setCheckoutDate(null);
       await load();
     } catch (err) {
@@ -181,13 +182,14 @@ export default function AttendancePage() {
 
   const visibleRecords = (data?.records || []).filter(record => matchesSearch(search, record.user?.name, record.workDate, time(record.checkInAt), record.checkOutAt ? time(record.checkOutAt) : record.workDate < (data?.today || "") ? "Missing checkout" : "Checked in"));
   return <div className="space-y-6">
-    {summaryDate && <WorkSummaryModal date={summaryDate} checkInAt={summaryCheckInAt} onClose={() => { setSummaryDate(null); setSummaryCheckInAt(null); }} />}
-    {checkoutDate && <WorkSummaryModal date={checkoutDate} onClose={() => setCheckoutDate(null)} onCheckout={(review, earlyCheckoutReason) => void mark("CHECK_OUT", review, earlyCheckoutReason)} busy={busy} saveError={error} />}
+    {summaryDate && <WorkSummaryModal date={summaryDate} checkInAt={summaryRecord?.checkInAt} shift={summaryRecord} onClose={() => { setSummaryDate(null); setSummaryRecord(null); }} />}
+    {checkoutDate && <WorkSummaryModal date={checkoutDate} shift={current} onClose={() => setCheckoutDate(null)} onCheckout={(review, earlyCheckoutReason) => void mark("CHECK_OUT", review, earlyCheckoutReason)} busy={busy} saveError={error} />}
     <div><h1 className="text-2xl font-bold text-slate-900">Staff Attendance<PageHelp page="attendance" /></h1><p className="mt-1 text-sm text-slate-500">Check in and out with your current location. All times are in India Standard Time.</p></div>
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div><h2 className="flex items-center gap-2 font-semibold text-slate-900"><Clock3 className="h-5 w-5 text-indigo-600" />My attendance today</h2>
           <p className="mt-2 text-sm text-slate-600">{loading ? "Loading attendance…" : !data ? "Attendance unavailable. Refresh to retry." : current ? `Checked in: ${time(current.checkInAt)}` : today ? `Completed · ${duration(today, data.today)}` : "Ready to check in"}</p>
+          {today?.shiftStart && today.shiftEnd && <p className="mt-1 text-sm text-slate-600">Part Time shift · {today.shiftStart}–{today.shiftEnd} IST</p>}
           {(() => {
             const rule = user ? resolveUserGeofence(user.id, geofence) : null;
             if (!rule) return null;

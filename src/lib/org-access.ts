@@ -5,7 +5,7 @@ import { isLeadership, reportingIds, type OrgAccount } from "./organization";
 
 export const orgNodeSelect = { id: true, role: true, orgRole: true, reportsToId: true, isActive: true, organizationId: true, roleTitle: true, departmentName: true, isOwner: true, manageTeam: true, permissions: true, hiddenSidebarItems: true } as const;
 export const teamUserSelect = {
-  ...orgNodeSelect, name: true, email: true, department: true, division: true, createdAt: true,
+  ...orgNodeSelect, shiftStart: true, shiftEnd: true, name: true, email: true, department: true, division: true, createdAt: true,
   reportsTo: { select: { name: true } },
 } as const;
 

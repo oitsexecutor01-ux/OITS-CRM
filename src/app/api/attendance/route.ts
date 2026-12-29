@@ -4,9 +4,10 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
-import { attendanceActionSchema, attendanceDate, attendanceMonthSchema, canReadTeamAttendance, distanceMeters, earlyCheckoutNoteId, isEarlyCheckOut, officeGeofenceNoteId, parseOfficeGeofence, resolveUserGeofence } from "@/lib/attendance";
+import { attendanceActionSchema, attendanceDate, attendanceMonthSchema, attendanceShiftTimes, canReadTeamAttendance, distanceMeters, earlyCheckoutNoteId, isEarlyCheckOut, officeGeofenceNoteId, parseOfficeGeofence, resolveUserGeofence } from "@/lib/attendance";
 import { crmReadScopes } from "@/lib/org-access";
 import { saveCheckoutReview } from "@/lib/attendance-review-server";
+import type { AttendanceShift } from "@/lib/attendance-shift";
 import { notifyRealtimeOwners } from "@/lib/realtime/publish";
 
 const person = { id: true, name: true, role: true } as const;
@@ -48,7 +49,9 @@ async function POSTHandler(request: Request) {
     let taskCreators: string[] = [];
     const record = await prisma.$transaction(async (tx) => {
       // Serialize all attendance writes for this user, including requests across midnight.
-      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.id} FOR UPDATE`;
+      const [shift] = await tx.$queryRaw<AttendanceShift[]>`
+        SELECT "shiftStart", "shiftEnd" FROM "User" WHERE "id" = ${user.id} FOR UPDATE
+      `;
       const now = new Date();
       const workDate = attendanceDate(now);
       // Previous days without checkout remain visible as missing checkout in history.
@@ -72,13 +75,14 @@ async function POSTHandler(request: Request) {
         }
         return tx.attendance.create({ data: {
           userId: user.id, workDate, checkInAt: now,
+          shiftStart: shift?.shiftStart ?? null, shiftEnd: shift?.shiftEnd ?? null,
           checkInLatitude: input.latitude, checkInLongitude: input.longitude, checkInAccuracy: input.accuracy,
         } });
       }
       if (!open) throw new ApiError("Check in today before checking out.", 409);
       if (now < open.checkInAt) throw new ApiError("Server time is earlier than your check-in. Please try again.", 409);
-      if (isEarlyCheckOut(now) && !input.earlyCheckoutReason) {
-        throw new ApiError("Please enter why you are leaving early before 7:00 PM IST.", 400);
+      if (isEarlyCheckOut(now, open) && !input.earlyCheckoutReason) {
+        throw new ApiError(`Please enter why you are leaving early before ${attendanceShiftTimes(open).end} IST.`, 400);
       }
       if (input.review) {
         if (input.review.workDate !== workDate) throw new ApiError("The attendance date changed. Refresh and try again.", 409);

@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Bell, CheckSquare, Plus } from "lucide-react";
 import { Modal } from "@/components/Modal";
-import { earlyCheckoutMinutes, isLateCheckIn, lateMinutes } from "@/lib/attendance";
+import type { AttendanceShift } from "@/lib/attendance-shift";
+import { attendanceShiftTimes, earlyCheckoutMinutes, isLateCheckIn, lateMinutes } from "@/lib/attendance";
 import type { CheckoutItem, CheckoutReview } from "@/lib/attendance-review";
 import { formatReminderTime, type DailyLogTodoView } from "@/lib/daily-log-todos";
 
@@ -23,9 +24,10 @@ interface WorkSection {
   items: WorkItem[];
 }
 
-export function WorkSummaryModal({ date, checkInAt = null, onClose, onCheckout, busy = false, saveError = "" }: {
+export function WorkSummaryModal({ date, checkInAt = null, shift, onClose, onCheckout, busy = false, saveError = "" }: {
   date: string;
   checkInAt?: string | null;
+  shift?: AttendanceShift | null;
   onClose: () => void;
   onCheckout?: (review?: CheckoutReview, earlyCheckoutReason?: string) => void;
   busy?: boolean;
@@ -58,10 +60,11 @@ export function WorkSummaryModal({ date, checkInAt = null, onClose, onCheckout, 
     return () => window.clearInterval(timer);
   }, [checkout]);
 
-  const isLate = !checkout && (checkInAt ? isLateCheckIn(checkInAt) : serverIsLate);
-  const minutesLate = checkInAt ? lateMinutes(checkInAt) : serverLateMinutes;
+  const shiftTimes = attendanceShiftTimes(shift);
+  const isLate = !checkout && (checkInAt ? isLateCheckIn(checkInAt, shift) : serverIsLate);
+  const minutesLate = checkInAt ? lateMinutes(checkInAt, shift) : serverLateMinutes;
   const requiresLateReason = isLate && !savedLateReason;
-  const minutesEarly = checkout ? earlyCheckoutMinutes(now) : 0;
+  const minutesEarly = checkout ? earlyCheckoutMinutes(now, shift) : 0;
   const isEarlyCheckout = checkout && minutesEarly > 0;
 
   useEffect(() => {
@@ -396,7 +399,7 @@ export function WorkSummaryModal({ date, checkInAt = null, onClose, onCheckout, 
           Why are you leaving early? <span className="text-rose-600" aria-hidden="true">*</span>
           <span className="sr-only">(required)</span>
         </label>
-        <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">{Math.floor(minutesEarly / 60) > 0 ? `${Math.floor(minutesEarly / 60)}h ${minutesEarly % 60}m` : `${minutesEarly}m`} early (before 7:00 PM)</span>
+        <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">{Math.floor(minutesEarly / 60) > 0 ? `${Math.floor(minutesEarly / 60)}h ${minutesEarly % 60}m` : `${minutesEarly}m`} early (before {shiftTimes.end} IST)</span>
       </div>
       <textarea
         id="early-check-out-reason"
@@ -407,10 +410,10 @@ export function WorkSummaryModal({ date, checkInAt = null, onClose, onCheckout, 
         maxLength={1000}
         value={earlyReason}
         onChange={event => setEarlyReason(event.target.value)}
-        placeholder="Enter the reason for checking out before 7:00 PM…"
+        placeholder={`Enter the reason for checking out before ${shiftTimes.end} IST…`}
         className="mt-2 w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
       />
-      <p className="mt-1.5 text-xs text-amber-800">This field is required for early check-out before 7:00 PM IST.</p>
+      <p className="mt-1.5 text-xs text-amber-800">This field is required for early check-out before {shiftTimes.end} IST.</p>
     </div>}
     {!checkout && isLate && <div className="mt-5 rounded-xl border border-rose-200 bg-rose-50/70 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -418,7 +421,7 @@ export function WorkSummaryModal({ date, checkInAt = null, onClose, onCheckout, 
           Why you are late <span className="text-rose-600" aria-hidden="true">*</span>
           <span className="sr-only">(required)</span>
         </label>
-        {minutesLate > 0 && <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-semibold text-rose-700">{Math.floor(minutesLate / 60) > 0 ? `${Math.floor(minutesLate / 60)}h ${minutesLate % 60}m` : `${minutesLate}m`} late (after 10:00 AM)</span>}
+        {minutesLate > 0 && <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-semibold text-rose-700">{Math.floor(minutesLate / 60) > 0 ? `${Math.floor(minutesLate / 60)}h ${minutesLate % 60}m` : `${minutesLate}m`} late (after {shiftTimes.start} IST)</span>}
       </div>
       <textarea
         id="late-check-in-reason"
@@ -432,7 +435,7 @@ export function WorkSummaryModal({ date, checkInAt = null, onClose, onCheckout, 
           setLateReason(event.target.value);
           if (lateReasonError) setLateReasonError("");
         }}
-        placeholder="Enter the reason for checking in after 10:00 AM…"
+        placeholder={`Enter the reason for checking in after ${shiftTimes.start} IST…`}
         className="mt-2 w-full rounded-lg border border-rose-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-200"
       />
       {requiresLateReason && <p className="mt-1.5 text-xs text-rose-700">This field is required. Enter your reason to close this popup.</p>}

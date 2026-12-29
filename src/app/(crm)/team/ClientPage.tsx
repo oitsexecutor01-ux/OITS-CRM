@@ -13,6 +13,7 @@ import { TeamPageAccessModal } from "./TeamPageAccessModal";
 import type { AdminPageAccessMap } from "@/lib/admin-page-access";
 import { ModulePermissions } from "@/components/ModulePermissions";
 import { ORG_LABELS, DEPARTMENT_LABELS, isLeadership, creatableRoles, reportingBranchIds } from "@/lib/organization";
+import type { AttendanceSchedule } from "@/lib/attendance-shift";
 import { resolveUserGeofence, type OfficeGeofence } from "@/lib/attendance";
 import { assignableStaffPermissions, hasUserPermission, permissionsForRole, ROLE_LABELS } from "@/lib/rbac";
 import { planLimits } from "@/lib/subscription-limits";
@@ -24,13 +25,13 @@ import { matchesSearch } from "@/lib/search";
 const RADIUS_PRESETS = [50, 100, 200, 500] as const;
 type AttendanceMode = "none" | "restricted" | "field";
 
-type Member = { id: string; name: string; email: string; role: UserRole; orgRole: OrgRole | null; department: Department | null; division: string | null; reportsToId: string | null; reportsTo: { name: string } | null; isActive: boolean; roleTitle?: string | null; departmentName?: string | null; isOwner?: boolean; manageTeam?: boolean; permissions?: string[]; hiddenSidebarItems?: string[] };
+type Member = { id: string; shiftStart?: string | null; shiftEnd?: string | null; name: string; email: string; role: UserRole; orgRole: OrgRole | null; department: Department | null; division: string | null; reportsToId: string | null; reportsTo: { name: string } | null; isActive: boolean; roleTitle?: string | null; departmentName?: string | null; isOwner?: boolean; manageTeam?: boolean; permissions?: string[]; hiddenSidebarItems?: string[] };
 const label = (m: Member) => m.roleTitle || (m.orgRole ? ORG_LABELS[m.orgRole] : ROLE_LABELS[m.role]);
 const department = (m: Member) => m.departmentName || (m.department ? DEPARTMENT_LABELS[m.department] : "");
 const field = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
 const button = "rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50";
 const actionBtn = "inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-medium transition";
-const empty = { name: "", email: "", password: "", roleTitle: "", departmentName: "", reportsToId: "", manageTeam: false, permissions: [] as string[], hiddenSidebarItems: [] as string[], invite: true };
+const empty = { scheduleType: "FULL_TIME" as AttendanceSchedule["type"], shiftStart: "", shiftEnd: "", name: "", email: "", password: "", roleTitle: "", departmentName: "", reportsToId: "", manageTeam: false, permissions: [] as string[], hiddenSidebarItems: [] as string[], invite: true };
 export default function TeamPage() {
   const { user } = useAuth();
   const [members, setMembers] = useState<Member[]>([]);
@@ -90,7 +91,7 @@ export default function TeamPage() {
   const parents = members.filter(m => m.isActive && !descendants.includes(m.id));
   const start = useCallback((member?: Member) => {
     setEditing(member || null); setFormError(""); setInviteUrl("");
-    setForm(member ? { ...empty, name: member.name, email: member.email, roleTitle: label(member), departmentName: department(member), reportsToId: member.reportsToId || "", manageTeam: !!member.manageTeam, permissions: member.roleTitle ? member.permissions || [] : permissionsForRole(member.role), hiddenSidebarItems: member.hiddenSidebarItems || [], invite: false } : { ...empty, reportsToId: user?.id || "", permissions: [], hiddenSidebarItems: SIDEBAR_VISIBILITY_FEATURES.map(feature => feature.id) });
+    setForm(member ? { ...empty, scheduleType: member.shiftStart && member.shiftEnd ? "PART_TIME" : "FULL_TIME", shiftStart: member.shiftStart ?? "", shiftEnd: member.shiftEnd ?? "", name: member.name, email: member.email, roleTitle: label(member), departmentName: department(member), reportsToId: member.reportsToId || "", manageTeam: !!member.manageTeam, permissions: member.roleTitle ? member.permissions || [] : permissionsForRole(member.role), hiddenSidebarItems: member.hiddenSidebarItems || [], invite: false } : { ...empty, reportsToId: user?.id || "", permissions: [], hiddenSidebarItems: SIDEBAR_VISIBILITY_FEATURES.map(feature => feature.id) });
     if (member) {
       const rule = resolveUserGeofence(member.id, geofence);
       if (rule?.mode === "exempt") {
@@ -182,7 +183,10 @@ export default function TeamPage() {
     }
     setBusy(true);
     try {
-      const payload = { name: form.name, email: form.email, roleTitle: form.roleTitle, departmentName: form.departmentName,
+      const schedule: AttendanceSchedule = form.scheduleType === "PART_TIME"
+        ? { type: "PART_TIME", start: form.shiftStart, end: form.shiftEnd }
+        : { type: "FULL_TIME" };
+      const payload = { ...(!editing || editing.id !== user?.id || user?.isOwner || user?.role === "FOUNDER_ADMIN" ? { schedule } : {}), name: form.name, email: form.email, roleTitle: form.roleTitle, departmentName: form.departmentName,
         ...(!editing?.isOwner ? { reportsToId: form.reportsToId, manageTeam: form.manageTeam, permissions: form.permissions, hiddenSidebarItems: form.hiddenSidebarItems } : {}),
         ...(!editing ? { invite: form.invite } : {}), password: form.password || (!editing ? crypto.randomUUID() : undefined) };
       const r = await fetch(editing ? `/api/users/${editing.id}` : "/api/users", { method: editing ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
@@ -279,6 +283,18 @@ export default function TeamPage() {
         <label className="grid gap-1 text-sm">Role<input required maxLength={100} placeholder="e.g. Creative Head" className={field} value={form.roleTitle} onChange={e => setForm({ ...form, roleTitle: e.target.value })} /></label>
         <label className="grid gap-1 text-sm">Department<input maxLength={100} placeholder="e.g. Production" className={field} value={form.departmentName} onChange={e => setForm({ ...form, departmentName: e.target.value })} /></label>
       </div>
+      {(!editing || editing.id !== user?.id || user?.isOwner || user?.role === "FOUNDER_ADMIN") && <>
+        <label className="grid gap-1 text-sm">Employment type
+          <select className={field} value={form.scheduleType} onChange={event => setForm({ ...form, scheduleType: event.target.value === "PART_TIME" ? "PART_TIME" : "FULL_TIME" })}>
+            <option value="FULL_TIME">Full Time</option>
+            <option value="PART_TIME">Part Time</option>
+          </select>
+        </label>
+        {form.scheduleType === "PART_TIME" && <div className="grid gap-3 sm:grid-cols-2">
+          <label className="grid gap-1 text-sm">Start time (IST)<input type="time" required className={field} value={form.shiftStart} onChange={event => setForm({ ...form, shiftStart: event.target.value })} /></label>
+          <label className="grid gap-1 text-sm">End time (IST)<input type="time" required className={field} value={form.shiftEnd} onChange={event => setForm({ ...form, shiftEnd: event.target.value })} /></label>
+        </div>}
+      </>}
       {!editing?.isOwner && <><label className="grid gap-1 text-sm">Reports To<select required className={field} value={form.reportsToId} onChange={e => setForm({ ...form, reportsToId: e.target.value })}><option value="">Choose reporting person</option>{parents.map(m => <option key={m.id} value={m.id}>{m.name} · {label(m)}</option>)}</select></label><label className="flex gap-2 text-sm"><input type="checkbox" checked={form.manageTeam} onChange={e => setForm({ ...form, manageTeam: e.target.checked })} />Allow team management</label><ModulePermissions available={eligiblePermissions} selected={form.permissions} onChange={permissions => setForm(current => ({ ...current, permissions }))} hiddenSidebarItems={form.hiddenSidebarItems} onHiddenSidebarChange={hiddenSidebarItems => setForm(current => ({ ...current, hiddenSidebarItems }))} /></>}
       {canEditGeofence && (!editing || manageableIds === null || manageableIds.includes(editing.id)) && (
         <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3.5">

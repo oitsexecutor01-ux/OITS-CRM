@@ -7,6 +7,7 @@ import bcrypt from "bcryptjs";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
+import { attendanceShiftData } from "@/lib/attendance-shift";
 import { updateUserSchema } from "@/lib/validators";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { orgNodeSelect, teamUserSelect } from "@/lib/org-access";
@@ -23,6 +24,10 @@ async function PATCHHandler(request: Request, context: Context) {
     if (user.roleTitle && !user.isOwner && !user.manageTeam && !hasUserPermission(user, "users:manage")) throw new ApiError("Team management permission required.", 403);
     const target = await prisma.user.findUnique({ where: { id, archivedAt: null }, select: teamUserSelect });
     if (!target) throw new ApiError("Account not found.", 404);
+    if (id === user.id && input.schedule && !user.isOwner && user.role !== "FOUNDER_ADMIN") {
+      throw new ApiError("Ask your manager to change your attendance schedule.", 403);
+    }
+    const shift = attendanceShiftData(input.schedule);
     if (input.roleTitle || input.departmentName !== undefined || input.permissions || input.manageTeam !== undefined || target.roleTitle) {
       if ((!user.isOwner && !user.manageTeam && !hasUserPermission(user, "users:manage") && (user.roleTitle || !creatableRoles(user).length)) || !(await accessibleOwnerIds(user)).includes(id)) throw new ApiError("You cannot manage this account.", 403);
       if (target.isOwner && target.id !== user.id) throw new ApiError("The company owner manages their own account.", 403);
@@ -46,6 +51,7 @@ async function PATCHHandler(request: Request, context: Context) {
         if (!parent || descendants.includes(parent.id) || !(await accessibleOwnerIds(user)).includes(parent.id)) throw new ApiError("Choose a reporting person outside this member's reporting branch.");
       }
       const updated = await prisma.user.update({ where: { id }, data: {
+        ...shift,
         name: input.name, email: input.email?.toLowerCase(), roleTitle: input.roleTitle, departmentName: input.departmentName,
         reportsToId: input.reportsToId, permissions, hiddenSidebarItems: input.hiddenSidebarItems !== undefined ? [...new Set(input.hiddenSidebarItems)] : undefined, manageTeam: input.manageTeam, isActive: input.isActive,
         passwordHash: input.password ? await bcrypt.hash(input.password, 12) : undefined,
@@ -60,6 +66,7 @@ async function PATCHHandler(request: Request, context: Context) {
       throw new ApiError("You cannot deactivate or remove administrator access from your own account.");
     }
     const data: Prisma.UserUncheckedUpdateInput = {
+      ...shift,
       name: input.name, email: input.email?.toLowerCase(), isActive: input.isActive,
       passwordHash: input.password ? await bcrypt.hash(input.password, 10) : undefined,
     };

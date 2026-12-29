@@ -5,6 +5,7 @@ import { MAX_PROFILE_CONTACTS, profileContacts, profileContactKey, profileContac
 import { locationSchema } from "./location";
 import { DEPARTMENTS, ORG_ROLES } from "./organization";
 import { SIDEBAR_FEATURE_IDS } from "./sidebar-features";
+import { attendanceScheduleSchema } from "./attendance-shift";
 import { z } from "zod";
 import { PERMISSION_KEYS } from "./rbac";
 import { parseIstDateTime } from "./timezone";
@@ -30,6 +31,7 @@ const staffPermissionsSchema = z.array(z.enum(PERMISSION_KEYS))
   .transform(permissions => [...new Set(permissions)]);
 
 export const createUserSchema = z.object({
+  schedule: attendanceScheduleSchema.optional(),
   reportsToId: z.string().min(1).optional(),
   roleTitle: z.string().trim().min(1).max(100).optional(),
   departmentName: z.string().trim().max(100).optional(),
@@ -47,6 +49,7 @@ export const createUserSchema = z.object({
 });
 
 export const updateUserSchema = z.object({
+  schedule: attendanceScheduleSchema.optional(),
   roleTitle: z.string().trim().min(1).max(100).optional(),
   departmentName: z.string().trim().max(100).optional(),
   manageTeam: z.boolean().optional(),

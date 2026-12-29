@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AttendanceShift } from "./attendance-shift";
 import { checkoutReviewSchema } from "./attendance-review";
 import { isLeadership, type OrgAccount } from "./organization";
 
@@ -38,20 +39,36 @@ function istMinutesSinceMidnight(value: Date | string): number {
   return hour * 60 + minute;
 }
 
-export function lateMinutes(checkInAt: Date | string): number {
-  return Math.max(0, istMinutesSinceMidnight(checkInAt) - (OFFICE_START_HOUR * 60 + OFFICE_START_MINUTE));
+export function attendanceShiftTimes(shift?: AttendanceShift | null) {
+  return {
+    start: shift?.shiftStart ?? formatClock(OFFICE_START_HOUR, OFFICE_START_MINUTE),
+    end: shift?.shiftEnd ?? formatClock(OFFICE_END_HOUR, OFFICE_END_MINUTE),
+  };
 }
 
-export function isLateCheckIn(checkInAt: Date | string): boolean {
-  return lateMinutes(checkInAt) > 0;
+function formatClock(hour: number, minute: number) {
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 }
 
-export function earlyCheckoutMinutes(checkOutAt: Date | string): number {
-  return Math.max(0, (OFFICE_END_HOUR * 60 + OFFICE_END_MINUTE) - istMinutesSinceMidnight(checkOutAt));
+function clockMinutes(value: string) {
+  const [hours, minutes] = value.split(":").map(Number);
+  return hours * 60 + minutes;
 }
 
-export function isEarlyCheckOut(checkOutAt: Date | string): boolean {
-  return earlyCheckoutMinutes(checkOutAt) > 0;
+export function lateMinutes(checkInAt: Date | string, shift?: AttendanceShift | null): number {
+  return Math.max(0, istMinutesSinceMidnight(checkInAt) - clockMinutes(attendanceShiftTimes(shift).start));
+}
+
+export function isLateCheckIn(checkInAt: Date | string, shift?: AttendanceShift | null): boolean {
+  return lateMinutes(checkInAt, shift) > 0;
+}
+
+export function earlyCheckoutMinutes(checkOutAt: Date | string, shift?: AttendanceShift | null): number {
+  return Math.max(0, clockMinutes(attendanceShiftTimes(shift).end) - istMinutesSinceMidnight(checkOutAt));
+}
+
+export function isEarlyCheckOut(checkOutAt: Date | string, shift?: AttendanceShift | null): boolean {
+  return earlyCheckoutMinutes(checkOutAt, shift) > 0;
 }
 
 export function earlyCheckoutNoteId(userId: string, date: string): string {

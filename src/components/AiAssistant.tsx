@@ -151,7 +151,7 @@ export function AiAssistant() {
       const data = await response.json();
       const checkInAt = data?.todayRecord?.checkInAt;
       if (!signal?.aborted) {
-        setIsLateToday(typeof checkInAt === "string" && isLateCheckIn(checkInAt));
+        setIsLateToday(typeof checkInAt === "string" && isLateCheckIn(checkInAt, data.todayRecord));
       }
     } catch {
       // Keep default robot mood if attendance cannot be read.

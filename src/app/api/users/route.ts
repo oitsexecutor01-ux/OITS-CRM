@@ -4,6 +4,7 @@ import { assignableStaffPermissions, hasUserPermission } from "@/lib/rbac";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
+import { attendanceShiftData } from "@/lib/attendance-shift";
 import { createUserSchema } from "@/lib/validators";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { crmReadScopes, teamUserSelect } from "@/lib/org-access";
@@ -28,6 +29,7 @@ async function POSTHandler(request: Request) {
   if (errorResponse) return errorResponse;
   try {
     const input = createUserSchema.parse(await request.json());
+    const shift = attendanceShiftData(input.schedule);
     if (input.roleTitle) {
       if (!user.isOwner && !user.manageTeam && !hasUserPermission(user, "users:manage") && (user.roleTitle || !creatableRoles(user).length)) throw new ApiError("Team management permission required.", 403);
       const ids = (await crmReadScopes(user)).ownerIds;
@@ -37,6 +39,7 @@ async function POSTHandler(request: Request) {
       const permissions = input.permissions || [];
       if (permissions.some(permission => !assignable.includes(permission))) throw new ApiError("You cannot grant these permissions.", 403);
       const created = await prisma.user.create({ data: {
+        ...shift,
         name: input.name, email: input.email.toLowerCase(), passwordHash: await bcrypt.hash(input.password, 12),
         role: "SALES_STAFF", orgRole: "EXECUTIVE", roleTitle: input.roleTitle, departmentName: input.departmentName || null,
         reportsToId: parent.id, manageTeam: input.manageTeam || false, permissions, hiddenSidebarItems: [...new Set(input.hiddenSidebarItems || [])], isActive: !input.invite,
@@ -68,6 +71,7 @@ async function POSTHandler(request: Request) {
     }
     const created = await prisma.user.create({
       data: {
+        ...shift,
         name: input.name, email: input.email.toLowerCase(), passwordHash: await bcrypt.hash(input.password, 10),
         role: orgRole ? (orgRole === "FOUNDER" ? "FOUNDER_ADMIN" : "SALES_STAFF") : input.role,
         orgRole,

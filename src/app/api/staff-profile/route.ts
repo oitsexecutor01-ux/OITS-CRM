@@ -400,10 +400,10 @@ export async function GET(request: Request) {
     const rule = resolveUserGeofence(staffId, geofence);
 
     const attendanceList = attendanceRecords.map((att) => {
-      const late = isLateCheckIn(att.checkInAt);
-      const lateMins = lateMinutes(att.checkInAt);
-      const early = att.checkOutAt ? isEarlyCheckOut(att.checkOutAt) : false;
-      const earlyMins = att.checkOutAt ? earlyCheckoutMinutes(att.checkOutAt) : 0;
+      const late = isLateCheckIn(att.checkInAt, att);
+      const lateMins = lateMinutes(att.checkInAt, att);
+      const early = att.checkOutAt ? isEarlyCheckOut(att.checkOutAt, att) : false;
+      const earlyMins = att.checkOutAt ? earlyCheckoutMinutes(att.checkOutAt, att) : 0;
       const workedMins = att.checkOutAt
         ? Math.max(0, Math.floor((att.checkOutAt.getTime() - att.checkInAt.getTime()) / 60_000))
         : att.workDate === today

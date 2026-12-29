@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import { attendanceActionSchema, attendanceDate, distanceMeters, earlyCheckoutMinutes, earlyCheckoutNoteId, isEarlyCheckOut, isLateCheckIn, isWithinOfficeGeofence, lateMinutes, lateReasonNoteId, lateReasonSchema, officeGeofenceNoteId, officeGeofenceSchema, parseOfficeGeofence, resolveUserGeofence } from "../src/lib/attendance";
+import { attendanceScheduleSchema, attendanceShiftData } from "../src/lib/attendance-shift";
 import { nextWorkDate, priorityNoteId } from "../src/lib/attendance-review";
 
 test("attendance validates GPS and uses IST at midnight", () => {
@@ -55,8 +56,9 @@ test("attendance API enforces identity, read access and check-in/out transitions
       return model === "staffTask" ? rows.filter(row => row.status !== "COMPLETED") : rows;
     });
   }
+  let configuredShift: { shiftStart?: string; shiftEnd?: string } = {};
   const tx = {
-    $queryRaw: async () => { locks++; return [{ id: person.id }]; },
+    $queryRaw: async () => { locks++; return [configuredShift]; },
     staffTask: {
       findFirst: async ({ where }: { where: { id: string; assigneeId: string } }) => task.id === where.id && task.assigneeId === where.assigneeId ? task : null,
       updateMany: async ({ where, data }: { where: { id: string; assigneeId: string; version: number }; data: { status: string } }) => {
@@ -130,7 +132,12 @@ test("attendance API enforces identity, read access and check-in/out transitions
     assert.equal((await post("CHECK_IN", { userId: "someone-else" })).status, 400);
     assert.equal(writes, 0);
     assert.equal((await post("CHECK_OUT")).status, 409);
+    const checkInShift = { shiftStart: "14:00", shiftEnd: "18:00" };
+    configuredShift = checkInShift;
     assert.equal((await post("CHECK_IN")).status, 201);
+    assert.equal(record!.shiftStart, "14:00");
+    assert.equal(record!.shiftEnd, "18:00");
+    configuredShift = {};
     assert.equal(record!.userId, "staff");
     assert.equal(record!.workDate, attendanceDate());
     assert.equal(record!.checkInLatitude, 13.08);
@@ -138,8 +145,8 @@ test("attendance API enforces identity, read access and check-in/out transitions
     assert.equal(record!.checkInAccuracy, 12);
     assert(record!.checkInAt instanceof Date);
     assert.equal((await post("CHECK_IN")).status, 409);
-    const earlyExtra = isEarlyCheckOut(new Date()) ? { earlyCheckoutReason: "Personal appointment" } : {};
-    if (isEarlyCheckOut(new Date())) assert.equal((await post("CHECK_OUT", { latitude: 13.1, accuracy: 20 })).status, 400);
+    const earlyExtra = isEarlyCheckOut(new Date(), checkInShift) ? { earlyCheckoutReason: "Personal appointment" } : {};
+    if (isEarlyCheckOut(new Date(), checkInShift)) assert.equal((await post("CHECK_OUT", { latitude: 13.1, accuracy: 20 })).status, 400);
     assert.equal((await post("CHECK_OUT", { latitude: 13.1, accuracy: 20, ...earlyExtra })).status, 200);
     assert.equal(record!.checkOutLatitude, 13.1);
     assert.equal(record!.checkOutAccuracy, 20);
@@ -277,4 +284,16 @@ test("office geofence calculates distance and respects radius and exemptions", (
   assert.equal(parseOfficeGeofence("invalid-json"), null);
   assert.equal(officeGeofenceNoteId("org-1"), "attendance-office-geofence:org-1");
   assert.equal(officeGeofenceSchema.safeParse({ ...office, radiusMeters: 5 }).success, false);
+});
+
+test("part-time attendance uses the scheduled IST start and end", () => {
+  const schedule = attendanceScheduleSchema.parse({ type: "PART_TIME", start: "14:00", end: "18:00" });
+  const shift = attendanceShiftData(schedule);
+  assert.equal(lateMinutes("2026-12-01T08:30:00Z", shift), 0);
+  assert.equal(lateMinutes("2026-12-01T08:45:00Z", shift), 15);
+  assert.equal(earlyCheckoutMinutes("2026-12-01T12:15:00Z", shift), 15);
+  assert.equal(isEarlyCheckOut("2026-12-01T12:30:00Z", shift), false);
+  assert.equal(attendanceScheduleSchema.safeParse({ type: "PART_TIME", start: "18:00", end: "14:00" }).success, false);
+  assert.equal(attendanceScheduleSchema.safeParse({ type: "PART_TIME", start: "14:00" }).success, false);
+  assert.deepEqual(attendanceShiftData({ type: "FULL_TIME" }), { shiftStart: null, shiftEnd: null });
 });

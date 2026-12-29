@@ -530,10 +530,10 @@ export async function GET(request: Request) {
 
     const staffRows = users.map((u) => {
       const att = attendanceMap.get(u.id) ?? null;
-      const isLate = att ? isLateCheckIn(att.checkInAt) : false;
-      const lateMins = att ? lateMinutes(att.checkInAt) : 0;
-      const isEarly = att?.checkOutAt ? isEarlyCheckOut(att.checkOutAt) : false;
-      const earlyMins = att?.checkOutAt ? earlyCheckoutMinutes(att.checkOutAt) : 0;
+      const isLate = att ? isLateCheckIn(att.checkInAt, att) : false;
+      const lateMins = att ? lateMinutes(att.checkInAt, att) : 0;
+      const isEarly = att?.checkOutAt ? isEarlyCheckOut(att.checkOutAt, att) : false;
+      const earlyMins = att?.checkOutAt ? earlyCheckoutMinutes(att.checkOutAt, att) : 0;
 
       const rule = resolveUserGeofence(u.id, geofence);
       let geofenceStatus: "office" | "custom" | "exempt" | "outside" | "none" = "none";

@@ -207,6 +207,8 @@ enum PendingAiDestination {
 }
 
 model User {
+  shiftStart String?
+  shiftEnd   String?
   whatsAppConversations WhatsAppConversation[]
   whatsAppReadCursors WhatsAppReadCursor[]
   whatsAppAuditLogs WhatsAppAuditLog[]
@@ -424,6 +426,8 @@ model DailyLogHistory {
 }
 
 model Attendance {
+  shiftStart String?
+  shiftEnd   String?
   organizationId String @default("legacy-sivan-films")
   @@index([organizationId])
   id                String   @id @default(cuid())

@@ -47,7 +47,7 @@ export async function GET(request: Request) {
         orderBy: { targetDeliveryDate: { sort: "asc", nulls: "last" } },
       }) : [],
       prisma.personalNote.findFirst({ where: { id: priorityNoteId(user.id, date), ownerId: user.id }, select: { content: true } }),
-      prisma.attendance.findUnique({ where: { userId_workDate: { userId: user.id, workDate: date } }, select: { checkInAt: true } }),
+      prisma.attendance.findUnique({ where: { userId_workDate: { userId: user.id, workDate: date } }, select: { checkInAt: true, shiftStart: true, shiftEnd: true } }),
       prisma.personalNote.findFirst({ where: { id: lateReasonNoteId(user.id, date), ownerId: user.id }, select: { content: true } }),
       prisma.personalNote.findFirst({ where: { id: dailyLogTodosNoteId(user.id), ownerId: user.id }, select: { content: true } }),
     ]);
@@ -64,8 +64,8 @@ export async function GET(request: Request) {
     return NextResponse.json({
       priority: priority?.content ?? "",
       checkInAt: attendance?.checkInAt ? attendance.checkInAt.toISOString() : null,
-      isLate: attendance?.checkInAt ? isLateCheckIn(attendance.checkInAt) : false,
-      lateMinutes: attendance?.checkInAt ? lateMinutes(attendance.checkInAt) : 0,
+      isLate: attendance?.checkInAt ? isLateCheckIn(attendance.checkInAt, attendance) : false,
+      lateMinutes: attendance?.checkInAt ? lateMinutes(attendance.checkInAt, attendance) : 0,
       lateReason: lateReasonNote?.content ?? "",
       todos,
       sections: [
