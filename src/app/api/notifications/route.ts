@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { reminderSoundId } from "@/lib/alert-sounds";
 import { requireAuth } from "@/lib/auth";
 import { prisma, systemPrisma } from "@/lib/prisma";
 import { dailyLogAuthorScope } from "@/lib/org-access";
@@ -20,7 +21,7 @@ export async function GET() {
     const reads = await prisma.chatRead.findMany({ where: { userId: user.id, channel: { in: channels } } });
     const readAt = new Map(reads.map((read) => [read.channel, read.readAt]));
 
-    const [tasks, logs, reminders, chat, inAppNotifications, announcements] = await Promise.all([
+    const [tasks, logs, reminders, chat, inAppNotifications, announcements, reminderAlerts] = await Promise.all([
       prisma.staffTask.count({ where: { assigneeId: user.id, status: { not: "COMPLETED" } } }),
       prisma.dailyLog.count({
         where: {
@@ -61,6 +62,12 @@ export async function GET() {
           },
         },
       }),
+      prisma.reminder.findMany({
+        where: { userId: user.id, status: "DELIVERED" },
+        orderBy: { deliveredAt: "desc" },
+        select: { id: true, remindAt: true },
+        take: 30,
+      }),
     ]);
 
     return NextResponse.json(
@@ -72,6 +79,7 @@ export async function GET() {
           { href: "/reminders", label: "Due reminders", count: reminders },
         ],
         notifications: inAppNotifications,
+        reminderAlerts: reminderAlerts.map(r => ({ id: r.id, alarmId: reminderSoundId(r.id, r.remindAt) })),
         announcements: announcements.map((a) => ({
           id: a.id,
           category: a.category,

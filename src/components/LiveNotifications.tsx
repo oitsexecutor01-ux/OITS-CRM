@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Bell, Megaphone, Sparkles, Check } from "lucide-react";
+import { newSoundAlerts, type AlertSnapshot } from "@/lib/alert-sounds";
+import { useAlertSounds } from "./AlertSoundProvider";
 import { useLiveRefresh, useRealtimeConnected } from "./RealtimeProvider";
 
 type NotificationAlert = {
@@ -37,26 +39,45 @@ export function LiveNotifications() {
   const root = useRef<HTMLDivElement>(null);
   const fetching = useRef(false);
   const connected = useRealtimeConnected();
+  const { notify } = useAlertSounds();
+  const previous = useRef<AlertSnapshot | null>(null);
+  const requestSequence = useRef(0);
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     if (signal?.aborted || fetching.current) return;
     fetching.current = true;
+    const sequence = ++requestSequence.current;
     try {
       const response = await fetch("/api/notifications", { cache: "no-store", signal });
       if (!response.ok) throw new Error("Unable to load updates.");
       const data = await response.json();
-      if (!signal?.aborted) {
+      if (!signal?.aborted && active.current && sequence === requestSequence.current) {
+        const alerts = newSoundAlerts(previous.current, data);
+        previous.current = data;
+        if (!document.hidden && document.hasFocus()) {
+          // One sound per refresh, preferring the reminder if both arrived.
+          if (alerts.reminders.length) {
+            void notify("reminder", alerts.reminders).then(result => {
+              if (alerts.notification && (result === "muted" || result === "unavailable") && active.current) void notify("notification");
+            });
+          } else if (alerts.notification) void notify("notification");
+        }
         setItems(data.items || []);
         setNotifications(data.notifications || []);
         setAnnouncements(data.announcements || []);
         setError("");
       }
     } catch {
-      if (!signal?.aborted) setError("Unable to load updates. Try again shortly.");
+      if (!signal?.aborted && active.current && sequence === requestSequence.current) setError("Unable to load updates. Try again shortly.");
     } finally {
       fetching.current = false;
     }
-  }, []);
+  }, [notify]);
 
   useLiveRefresh(["chat", "tasks", "daily-logs", "reminders", "follow-ups", "team"], load, true, true);
   useEffect(() => {

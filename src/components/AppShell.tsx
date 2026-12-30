@@ -2,6 +2,7 @@
 
 import { RealtimeProvider, useLiveRefresh } from "@/components/RealtimeProvider";
 import { ChatCallProvider } from "./ChatCalls";
+import { AlertSoundProvider } from "@/components/AlertSoundProvider";
 import { LiveNotifications } from "@/components/LiveNotifications";
 import { AiAssistant } from "@/components/AiAssistant";
 import { detachDevicePush, SyncDevicePush } from "@/components/PushNotifications";
@@ -502,6 +503,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <DashboardShortcutsProvider userId={user?.id}>
       <SubscriptionNotices canUpgrade={!!user && isLeadership(user)} />
       <RealtimeProvider key={user?.id || "anonymous"} userId={user?.id}>
+      <AlertSoundProvider userId={user?.id}>
       <ChatCallProvider>
       <div className="relative isolate flex min-h-screen w-full overflow-x-clip bg-slate-50">
         <ParallaxBackground />
@@ -627,6 +629,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </div>
       </ChatCallProvider>
+      </AlertSoundProvider>
       </RealtimeProvider>
       </DashboardShortcutsProvider>
     </AuthContext.Provider>

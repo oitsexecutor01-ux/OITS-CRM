@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { BellRing } from "lucide-react";
-import { playAlarmChime, prepareAlarmAudio } from "@/lib/alarm";
+import { useAlertSounds } from "@/components/AlertSoundProvider";
 
 type FirebaseConfig = { apiKey: string; appId: string; messagingSenderId: string; projectId: string };
 type PushConfig = { vapidConfigured: boolean; publicKey: string | null; firebase: FirebaseConfig | null };
@@ -80,6 +80,7 @@ async function syncSubscription(registration: ServiceWorkerRegistration, subscri
 
 // Existing opt-in follows the authenticated account on a shared browser.
 export function SyncDevicePush({ userId }: { userId?: string }) {
+  const { notify } = useAlertSounds();
   useEffect(() => {
     if (!userId || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
     async function sync() {
@@ -91,22 +92,15 @@ export function SyncDevicePush({ userId }: { userId?: string }) {
     void sync().catch(() => {});
   }, [userId]);
   useEffect(() => {
-    if (!userId || !("serviceWorker" in navigator) || !("Notification" in window)) return;
-    let lastAlarmId: string | undefined;
-    const unlock = () => { if (Notification.permission === "granted") void prepareAlarmAudio(); };
+    if (!userId || !("serviceWorker" in navigator)) return;
     const onAlarm = (event: MessageEvent) => {
       if (event.data?.type !== "crm-reminder-alarm" || typeof event.data.id !== "string") return;
-      if (event.data.id !== lastAlarmId && playAlarmChime()) lastAlarmId = event.data.id;
+      if (typeof event.data.userId === "string" && event.data.userId !== userId) return;
+      void notify("reminder", [typeof event.data.alarmId === "string" ? event.data.alarmId : event.data.id]);
     };
-    window.addEventListener("pointerdown", unlock);
-    window.addEventListener("keydown", unlock);
     navigator.serviceWorker.addEventListener("message", onAlarm);
-    return () => {
-      window.removeEventListener("pointerdown", unlock);
-      window.removeEventListener("keydown", unlock);
-      navigator.serviceWorker.removeEventListener("message", onAlarm);
-    };
-  }, [userId]);
+    return () => navigator.serviceWorker.removeEventListener("message", onAlarm);
+  }, [userId, notify]);
   return null;
 }
 
@@ -218,6 +212,6 @@ export function PushNotifications() {
       <button disabled={busy} onClick={() => void run(enabled ? "disable" : "enable")} className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">{busy ? "Please wait…" : enabled ? "Disable on this device" : "Enable notifications"}</button>
       {enabled && <button disabled={busy} onClick={() => void run("test")} className="rounded-xl border border-border px-4 py-2 text-sm disabled:opacity-50">Send test notification</button>}
     </div>}
-    <p className="mt-3 text-xs text-muted-foreground">Enable separately on each device. CRM plays a reminder chime while the page is open and browser audio is enabled. Background sound follows your device settings.</p>
+    <p className="mt-3 text-xs text-muted-foreground">Enable separately on each device. CRM plays your selected reminder sound while the page is open and browser audio is enabled. Background sound follows your device settings.</p>
   </section>;
 }

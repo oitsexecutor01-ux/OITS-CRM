@@ -1,3 +1,4 @@
+import { reminderSoundId } from "./alert-sounds";
 import { organizationAllowsAccess } from "./organization-status";
 import { withOrganization } from "./tenant-context";
 import { configureWebPush, sendDevicePush } from "./web-push";
@@ -68,6 +69,8 @@ async function processOrganizationReminders(): Promise<number> {
             ? "/follow-ups"
             : "/reminders",
           reminderId: reminder.id,
+          alarmId: reminderSoundId(reminder.id, reminder.remindAt),
+          userId: reminder.userId,
           alarm: "1",
           ...(reminder.callPhone ? { canCall: "1" } : {}),
         });

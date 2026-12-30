@@ -24,7 +24,9 @@ import {
 import { useAuth } from "@/components/AppShell";
 import { canEditWork } from "@/lib/work-permissions";
 import { Modal } from "@/components/Modal";
-import { playAlarmChime, prepareAlarmAudio, showBrowserNotification } from "@/lib/alarm";
+import { showBrowserNotification } from "@/lib/alarm";
+import { reminderSoundId } from "@/lib/alert-sounds";
+import { useAlertSounds } from "@/components/AlertSoundProvider";
 import { formatInTimezone, toIstDateTimeInput } from "@/lib/timezone";
 import { attendanceDate } from "@/lib/attendance";
 
@@ -48,6 +50,7 @@ interface ReminderRow {
 
 export default function RemindersPage() {
   const { user } = useAuth();
+  const { notify } = useAlertSounds();
   const [search, setSearch] = useState("");
   const [date, setDate] = useState(() => attendanceDate());
   const [error, setError] = useState("");
@@ -122,14 +125,13 @@ export default function RemindersPage() {
 
   const handleTestAlarm = async () => {
     setError("");
-    await prepareAlarmAudio();
-    const played = playAlarmChime();
     try {
       await showBrowserNotification("Test Alarm — OITS CRM", "This is a reminder alarm preview.");
       const res = await fetch("/api/reminders/test-alarm", { method: "POST" });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Failed to log test alarm.");
-      setAlarmMessage(played ? "Test alarm logged and chime played." : "Test alarm logged. Browser audio wasn’t available.");
+      const result = await notify("reminder", [reminderSoundId(json.reminder.id, json.reminder.remindAt)]);
+      setAlarmMessage(result === "played" ? "Test alarm logged. Your reminder sound was triggered." : result === "duplicate" ? "Test alarm logged. Your reminder sound follows your saved settings." : result === "muted" ? "Test alarm logged. Your reminder sound is muted." : "Test alarm logged. Browser audio wasn’t available.");
       void loadReminders();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to trigger test alarm.");

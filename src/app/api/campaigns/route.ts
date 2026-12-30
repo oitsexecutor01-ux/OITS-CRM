@@ -4,7 +4,7 @@ import { requireAuth } from "@/lib/auth";
 import { crmReadScopes } from "@/lib/org-access";
 import { handleApiError } from "@/lib/api-helpers";
 import { campaignSchema } from "@/lib/campaigns";
-import { campaignModel, createCampaign } from "@/lib/campaign-access";
+import { campaignAudienceCounts, campaignModel, createCampaign } from "@/lib/campaign-access";
 
 export async function GET() {
   const { user, errorResponse } = await requireAuth("leads:read");
@@ -13,10 +13,11 @@ export async function GET() {
     const scope = await crmReadScopes(user);
     const campaigns = await campaignModel().findMany({
       where: { ownerId: scope.ownerIds },
-      include: { owner: { select: { name: true } }, _count: { select: { members: { where: { dataRecord: { ownerId: scope.ownerIds, company: scope.sheetCompany } } } } } },
+      include: { owner: { select: { name: true } }, _count: campaignAudienceCounts(user, scope) },
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
     });
-    return NextResponse.json({ campaigns });
+    const uniqueCampaigns = new Map(campaigns.map(campaign => [campaign.id, campaign]));
+    return NextResponse.json({ campaigns: [...uniqueCampaigns.values()] });
   } catch (error) { return handleApiError(error); }
 }
 

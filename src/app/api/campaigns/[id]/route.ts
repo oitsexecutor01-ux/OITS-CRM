@@ -8,7 +8,7 @@ import { requireAuth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { crmReadScopes } from "@/lib/org-access";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
-import { campaignModel } from "@/lib/campaign-access";
+import { campaignAudienceCounts, campaignModel } from "@/lib/campaign-access";
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, errorResponse } = await requireAuth("leads:read");
@@ -16,7 +16,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   try {
     const { id } = await params;
     const scope = await crmReadScopes(user);
-    const campaign = await campaignModel().findFirst({ where: { id, ownerId: scope.ownerIds }, include: { owner: { select: { name: true } } } });
+    const campaign = await campaignModel().findFirst({ where: { id, ownerId: scope.ownerIds }, include: { owner: { select: { name: true } }, _count: campaignAudienceCounts(user, scope) } });
     if (!campaign) throw new ApiError("Campaign not found.", 404);
     if (new URL(request.url).searchParams.get("summary") === "1") return NextResponse.json({ campaign });
     const records = await prisma.dataRecord.findMany({

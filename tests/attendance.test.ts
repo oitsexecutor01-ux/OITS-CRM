@@ -35,7 +35,7 @@ test("attendance API enforces identity, read access and check-in/out transitions
   const summaryWhere = new Map<string, unknown>();
   const summaryDate = "2026-12-01";
   const log = { id: "today", title: "Planned yesterday", project: "", workDate: summaryDate, status: "APPROVED", pendingWork: "", version: 1 };
-  const task = { id: "task", title: "Assigned work", project: "", dueDate: summaryDate, status: "TODO", priority: "HIGH", version: 1, assigneeId: person.id, createdById: "manager" };
+  const task = { id: "task", title: "Assigned work", project: "", dueDate: summaryDate, status: "VIEWED", priority: "HIGH", version: 1, assigneeId: person.id, createdById: "manager" };
   const taskUpdates: Record<string, unknown>[] = [];
   const reminderTime = new Date("2026-12-01T00:30:00Z");
   const reminder = { id: "reminder", userId: person.id, title: "Missed call", status: "DELIVERED", remindAt: reminderTime, updatedAt: reminderTime, message: "Call in the morning" };
@@ -203,7 +203,7 @@ test("attendance API enforces identity, read access and check-in/out transitions
     assert.equal((await post("CHECK_OUT", { review: { ...review, items: [{ ...review.items[0], id: "other-task" }] }, ...earlyExtra })).status, 409);
     assert.equal((await post("CHECK_OUT", { review: { ...review, items: [{ ...review.items[0], version: 99 }] }, ...earlyExtra })).status, 409);
     assert.equal(record!.checkOutAt, null);
-    assert.equal(task.status, "TODO");
+    assert.equal(task.status, "VIEWED");
     assert.equal((await post("CHECK_OUT", { review, ...earlyExtra })).status, 200);
     assert.equal(task.status, "COMPLETED");
     assert.equal(task.version, 2);

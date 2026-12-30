@@ -9,7 +9,8 @@ const updateInput = { version: 1, status: "IN_PROGRESS", details: "Started the w
 test("private tasks reject blank instructions, invalid dates/time/status and author injection", () => {
   assert(createTaskSchema.safeParse(taskInput).success); assert(taskUpdateSchema.safeParse(updateInput).success);
   for (const change of [{ title: " " }, { description: " " }, { dueDate: "2026-02-30" }, { createdById: "other" }, { status: "COMPLETED" }]) assert.equal(createTaskSchema.safeParse({ ...taskInput, ...change }).success, false);
-  for (const change of [{ details: " " }, { minutes: -1 }, { minutes: 1.5 }, { status: "UNKNOWN" }, { authorId: "other" }, { taskId: "other" }, { version: 0 }]) assert.equal(taskUpdateSchema.safeParse({ ...updateInput, ...change }).success, false);
+  assert(taskUpdateSchema.safeParse({ ...updateInput, status: "VIEWED" }).success);
+  for (const change of [{ details: " " }, { minutes: -1 }, { minutes: 1.5 }, { status: "UNKNOWN" }, { status: "TODO" }, { authorId: "other" }, { taskId: "other" }, { version: 0 }]) assert.equal(taskUpdateSchema.safeParse({ ...updateInput, ...change }).success, false);
 });
 
 test("tasks enforce downward assignment and reporting-team reads, counts, details and logs", async () => {
@@ -22,7 +23,7 @@ test("tasks enforce downward assignment and reporting-team reads, counts, detail
   const detail = await import("../src/app/api/tasks/[id]/route");
   const updates = await import("../src/app/api/tasks/[id]/updates/route");
   const user: { id: string; role: string; name: string; email: string; isActive: boolean; orgRole?: string } = { id: "staff-a", role: "SALES_STAFF", name: "Staff", email: "staff@example.invalid", isActive: true };
-  const task = { id: "private", assigneeId: "staff-a", createdById: "admin", status: "TODO", version: 1 };
+  const task = { id: "private", assigneeId: "staff-a", createdById: "admin", status: "VIEWED", version: 1 };
   let listWhere: Record<string, unknown> = {};
   let countWhere: unknown;
   let logReads = 0, taskWrites = 0, logWrites = 0;
@@ -48,7 +49,7 @@ test("tasks enforce downward assignment and reporting-team reads, counts, detail
   const tx = { staffTask: { findFirst: findTask, updateMany: async ({ where }: { where: { OR: Array<{ assigneeId?: string; createdById?: string }>; version: number } }) => {
     assert.equal(where.version, 1); assert.deepEqual(where.OR, [{ assigneeId: user.id }, { createdById: user.id }]);
     if (stale) return { count: 0 }; taskWrites++; return { count: 1 };
-  } }, taskUpdate: { create: async ({ data }: { data: Record<string, unknown> }) => { logWrites++; assert.equal(data.taskId, "private"); assert.equal(data.authorId, user.id); assert.equal(data.fromStatus, "TODO"); return data; } } };
+  } }, taskUpdate: { create: async ({ data }: { data: Record<string, unknown> }) => { logWrites++; assert.equal(data.taskId, "private"); assert.equal(data.authorId, user.id); assert.equal(data.fromStatus, "VIEWED"); return data; } } };
   stub(prisma, "$transaction", async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx));
   const token = await signSessionToken({ sub: user.id, name: user.name, email: user.email, role: "SALES_STAFF" });
   let authenticated = true;
@@ -100,7 +101,7 @@ test("tasks enforce downward assignment and reporting-team reads, counts, detail
     assert.equal((await get("date=2026-02-30")).status, 400);
     assert.equal((await get("date=invalid")).status, 400);
     user.id = "staff-a"; user.role = "SALES_STAFF";
-    const calendarResponse = await get("calendar=true&month=2026-12&status=TODO");
+    const calendarResponse = await get("calendar=true&month=2026-12&status=VIEWED");
     assert.equal(calendarResponse.status, 200);
     assert.deepEqual((await calendarResponse.json()).counts, {});
     assert.deepEqual(listWhere.AND, [
@@ -110,7 +111,8 @@ test("tasks enforce downward assignment and reporting-team reads, counts, detail
         { dueDate: null, createdAt: { gte: new Date("2026-11-30T18:30:00Z"), lt: new Date("2026-12-31T18:30:00Z") } },
       ] },
     ]);
-    assert.equal(listWhere.status, "TODO");
+    assert.equal(listWhere.status, "VIEWED");
+    assert.equal((await get("status=TODO")).status, 400, "The removed To do status is no longer accepted by task filters");
     assert.equal((await get("calendar=true&month=2026-13")).status, 400);
 
     assert.equal((await get("page=0")).status, 400);

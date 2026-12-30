@@ -58,7 +58,7 @@ test("push displays branded device notification and confines clicks to CRM origi
   };
   let shown: { title: string; options: NotificationOptions } | undefined;
   let opened: string | undefined;
-  let alarmMessage: { type: string; id: string } | undefined;
+  let alarmMessage: { type: string; id: string; alarmId?: string; userId?: string } | undefined;
   runInNewContext(readFileSync(new URL("../public/sw.js", import.meta.url), "utf8"), {
     URL,
     self: {
@@ -66,7 +66,7 @@ test("push displays branded device notification and confines clicks to CRM origi
       addEventListener: (name: string, handler: (event: unknown) => void) => handlers.set(name, handler),
       registration: { showNotification: async (title: string, options: NotificationOptions) => { shown = { title, options }; } },
       clients: {
-        matchAll: async () => [{ url: "https://crm.test/reminders", focused: true, postMessage: (message: { type: string; id: string }) => { alarmMessage = message; } }],
+        matchAll: async () => [{ url: "https://crm.test/reminders", focused: true, postMessage: (message: { type: string; id: string; alarmId?: string; userId?: string }) => { alarmMessage = message; } }],
         openWindow: async (url: string) => { opened = url; },
       },
     },
@@ -81,7 +81,7 @@ test("push displays branded device notification and confines clicks to CRM origi
   assert.equal(Boolean(alarmMessage), false);
   assert.equal(shown?.options.actions, undefined);
   handlers.get("push")!({
-    data: { json: () => ({ from: "123456", data: { crmReminder: "1", alarm: "1", title: "Firebase reminder", body: "Due now", reminderId: "r2", url: "/reminders", canCall: "1" } }) },
+    data: { json: () => ({ from: "123456", data: { crmReminder: "1", alarm: "1", title: "Firebase reminder", body: "Due now", reminderId: "r2", alarmId: "r2:due", userId: "staff2", url: "/reminders", canCall: "1" } }) },
     waitUntil,
   });
   await work;
@@ -91,6 +91,8 @@ test("push displays branded device notification and confines clicks to CRM origi
   assert.equal(shown?.options.vibrate?.join(","), "300,150,300,150,450");
   assert.equal(alarmMessage?.id, "r2");
   assert.equal(alarmMessage?.type, "crm-reminder-alarm");
+  assert.equal(alarmMessage?.alarmId, "r2:due");
+  assert.equal(alarmMessage?.userId, "staff2");
   assert.equal(JSON.stringify(shown?.options.actions), JSON.stringify([{ action: "call", title: "Call" }]));
   assert.equal(shown?.options.data.url, "/reminders/r2/call");
   for (const action of ["call", ""]) {

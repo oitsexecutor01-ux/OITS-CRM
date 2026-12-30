@@ -1,5 +1,6 @@
 "use client";
 
+import { AddPageRecordsToCampaign } from "@/components/CampaignRecordActions";
 import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { RecordLocations } from "@/components/RecordLocations";
 import { hasCoordinates, locationSchema, type LocationCompany } from "@/lib/location";
@@ -13,7 +14,7 @@ import { DashboardCalendar } from "@/components/DashboardCalendar";
 import { PipelineRemoveButton } from "@/components/PipelineRemoveButton";
 import { WorkflowActions } from "@/components/WorkflowActions";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -25,6 +26,7 @@ import {
   Pencil,
   Phone,
   Mail,
+  GripVertical,
 } from "lucide-react";
 import { CompanyContactSelect } from "@/components/CompanyContactSelect";
 import { FormScanner } from "@/components/FormScanner";
@@ -82,6 +84,8 @@ export default function LeadsPage() {
   const [categoryFilter, setCategoryFilter] = useState("all");
   const catalogCategories = useServiceCategories();
   const [movingId, setMovingId] = useState<string | null>(null);
+  const [draggedLeadId, setDraggedLeadId] = useState<string | null>(null);
+  const [dragOverStatus, setDragOverStatus] = useState<LeadRow["status"] | null>(null);
   const [leads, setLeads] = useState<LeadRow[]>([]);
   const [staff, setStaff] = useState<{ id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
@@ -331,6 +335,54 @@ export default function LeadsPage() {
     finally { stagePending.current = false; setMovingId(null); }
   };
 
+  const canMoveLead = (lead: LeadRow) =>
+    canWrite && movingId === null && canEditWork(user, lead.assignedStaffId);
+
+  const handleLeadDragStart = (event: DragEvent<HTMLElement>, lead: LeadRow) => {
+    if (!canMoveLead(lead)) {
+      event.preventDefault();
+      return;
+    }
+    event.dataTransfer.setData("text/plain", lead.id);
+    event.dataTransfer.effectAllowed = "move";
+    setDraggedLeadId(lead.id);
+  };
+
+  const handleLeadDragOver = (event: DragEvent<HTMLElement>, status: LeadRow["status"]) => {
+    const draggedLead = leads.find(lead => lead.id === draggedLeadId);
+    if (draggedLead && canMoveLead(draggedLead)) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      setDragOverStatus(status);
+    }
+  };
+
+  const handleLeadDrop = (event: DragEvent<HTMLElement>, status: LeadRow["status"]) => {
+    event.preventDefault();
+    const leadId = event.dataTransfer.getData("text/plain") || draggedLeadId;
+    const lead = leads.find(row => row.id === leadId);
+    setDraggedLeadId(null);
+    setDragOverStatus(null);
+    if (!lead || !canMoveLead(lead) || leadPipelineStage(lead.status) === status) return;
+    void moveLead(lead, status);
+  };
+
+  const handleLeadKeyDown = (event: KeyboardEvent<HTMLElement>, lead: LeadRow) => {
+    if (event.target !== event.currentTarget || !canMoveLead(lead)) return;
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    const currentIndex = LEAD_PIPELINE.findIndex(stage => stage.key === leadPipelineStage(lead.status));
+    if (currentIndex < 0) return;
+    const nextIndex = Math.max(0, Math.min(LEAD_PIPELINE.length - 1, currentIndex + (event.key === "ArrowRight" ? 1 : -1)));
+    if (nextIndex === currentIndex) return;
+    event.preventDefault();
+    void moveLead(lead, LEAD_PIPELINE[nextIndex].key);
+  };
+
+  const handleLeadDragEnd = () => {
+    setDraggedLeadId(null);
+    setDragOverStatus(null);
+  };
+
   const limit = usePlanLimit("Lead");
 
   const countBaseLeads = viewMode === "pipeline"
@@ -375,7 +427,10 @@ export default function LeadsPage() {
             New → Proposal Send → Qualified → Quotation. Send a lead to the Enquiry Pipeline when ready.
           </p>
         </div>
-        {canWrite && <Link href="/data" className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"><Plus className="h-4 w-4" />Add Data</Link>}
+        <div className="flex flex-wrap gap-2">
+          <AddPageRecordsToCampaign type="lead" />
+          {canWrite && <Link href="/data" className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"><Plus className="h-4 w-4" />Add Data</Link>}
+        </div>
 
       </div>
 
@@ -438,6 +493,7 @@ export default function LeadsPage() {
       />
       {viewMode === "pipeline" ? <>
         {loadError && <p role="alert" className="text-sm text-rose-600">{loadError}</p>}
+        <p className="text-xs text-slate-500">Drag lead cards between stages, or focus a card and use the left/right arrow keys.</p>
         {loading ? <p className="text-sm text-slate-500">Loading leads…</p> : leadSections ? (
           <div className="space-y-6">
             {leadSections.map(sec => (
@@ -449,17 +505,32 @@ export default function LeadsPage() {
                 <div className="flex gap-4 overflow-x-auto pb-4">
                   {LEAD_PIPELINE.filter((column) => !statusFilter || column.key === statusFilter).map((column) => {
                     const items = sec.items.filter((lead) => leadPipelineStage(lead.status) === column.key);
-                    return <section key={`${sec.id}-${column.key}`} className="w-72 shrink-0 space-y-3 rounded-2xl border border-slate-200 bg-slate-100/70 p-3">
+                    return <section
+                      key={`${sec.id}-${column.key}`}
+                      onDragOver={(event) => handleLeadDragOver(event, column.key)}
+                      onDrop={(event) => handleLeadDrop(event, column.key)}
+                      className={`w-72 shrink-0 space-y-3 rounded-2xl border p-3 transition-colors ${dragOverStatus === column.key ? "border-indigo-400 bg-indigo-50" : "border-slate-200 bg-slate-100/70"}`}
+                    >
                       <h3 className="flex justify-between px-1 text-sm font-bold text-slate-700"><span>{column.label}</span><span>{items.length}</span></h3>
-                      {items.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-400">No leads</p>}
+                      {items.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-400">{canWrite ? "Drop lead here" : "No leads"}</p>}
                       {items.map((lead) => {
                         const matchedNames = (leadCategoryMap.get(lead.id) ?? []).map(id => catalogCategories.find(c => c.id === id)?.name).filter(Boolean) as string[];
-                        return <article key={lead.id} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-                          <div><h4 className="text-sm font-bold text-slate-900">{lead.companyName}</h4><RecordDataStatus step="LEADS" recordId={lead.id} /><p className="text-xs text-slate-500">{lead.contactName}</p></div>
+                        const canMove = canMoveLead(lead);
+                        return <article
+                          key={lead.id}
+                          draggable={canMove}
+                          tabIndex={canMove ? 0 : undefined}
+                          aria-label={`${lead.companyName}, ${column.label} stage. Use left or right arrow keys to move stages.`}
+                          aria-keyshortcuts={canMove ? "ArrowLeft ArrowRight" : undefined}
+                          onDragStart={(event) => handleLeadDragStart(event, lead)}
+                          onDragEnd={handleLeadDragEnd}
+                          onKeyDown={(event) => handleLeadKeyDown(event, lead)}
+                          className={`space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs ${canMove ? "cursor-grab focus:outline-none focus:ring-2 focus:ring-indigo-500 active:cursor-grabbing" : ""} ${draggedLeadId === lead.id ? "opacity-50" : ""}`}
+                        >
+                          <div className="flex items-start justify-between gap-2"><div><h4 className="text-sm font-bold text-slate-900">{lead.companyName}</h4><RecordDataStatus step="LEADS" recordId={lead.id} /><p className="text-xs text-slate-500">{lead.contactName}</p></div>{canMove && <GripVertical aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-300" />}</div>
                           {matchedNames.length > 0 && <div className="flex flex-wrap gap-1">{matchedNames.map(name => <span key={name} className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">{name}</span>)}</div>}
                           <p className="text-xs text-slate-600">{[lead.phone, lead.email].filter(Boolean).join(" · ")}</p>
                           <p className="text-xs text-slate-500">{lead.source} · {lead.assignedStaff?.name || "Unassigned"}</p>
-                          {canWrite && canEditWork(user, lead.assignedStaffId) && <select aria-label={`Stage for ${lead.companyName}`} value={leadPipelineStage(lead.status)} disabled={movingId !== null} onChange={(event) => { void moveLead(lead, event.target.value as LeadRow["status"]); }} className="w-full rounded-lg border border-slate-200 p-2 text-xs">{LEAD_PIPELINE.map((stage) => <option key={stage.key} value={stage.key}>{stage.label}</option>)}</select>}
                           <div className="flex flex-wrap gap-2">
                             <WorkflowActions step="LEADS" recordId={lead.id} />
                             <PipelineRemoveButton resource="leads" id={lead.id} name={lead.companyName} onRemoved={() => setLeads(rows => rows.filter(row => row.id !== lead.id))} />
@@ -479,17 +550,32 @@ export default function LeadsPage() {
         ) : <div className="flex gap-4 overflow-x-auto pb-4">
           {LEAD_PIPELINE.filter((column) => !statusFilter || column.key === statusFilter).map((column) => {
             const items = visibleLeads.filter((lead) => leadPipelineStage(lead.status) === column.key);
-            return <section key={`${effectiveLeadCategory}-${column.key}`} className="w-72 shrink-0 space-y-3 rounded-2xl border border-slate-200 bg-slate-100/70 p-3">
+            return <section
+              key={`${effectiveLeadCategory}-${column.key}`}
+              onDragOver={(event) => handleLeadDragOver(event, column.key)}
+              onDrop={(event) => handleLeadDrop(event, column.key)}
+              className={`w-72 shrink-0 space-y-3 rounded-2xl border p-3 transition-colors ${dragOverStatus === column.key ? "border-indigo-400 bg-indigo-50" : "border-slate-200 bg-slate-100/70"}`}
+            >
               <h3 className="flex justify-between px-1 text-sm font-bold text-slate-700"><span>{column.label}</span><span>{items.length}</span></h3>
-              {items.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-400">No leads</p>}
+              {items.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-400">{canWrite ? "Drop lead here" : "No leads"}</p>}
               {items.map((lead) => {
                 const matchedNames = (leadCategoryMap.get(lead.id) ?? []).map(id => catalogCategories.find(c => c.id === id)?.name).filter(Boolean) as string[];
-                return <article key={lead.id} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-                  <div><h4 className="text-sm font-bold text-slate-900">{lead.companyName}</h4><RecordDataStatus step="LEADS" recordId={lead.id} /><p className="text-xs text-slate-500">{lead.contactName}</p></div>
+                const canMove = canMoveLead(lead);
+                return <article
+                  key={lead.id}
+                  draggable={canMove}
+                  tabIndex={canMove ? 0 : undefined}
+                  aria-label={`${lead.companyName}, ${column.label} stage. Use left or right arrow keys to move stages.`}
+                  aria-keyshortcuts={canMove ? "ArrowLeft ArrowRight" : undefined}
+                  onDragStart={(event) => handleLeadDragStart(event, lead)}
+                  onDragEnd={handleLeadDragEnd}
+                  onKeyDown={(event) => handleLeadKeyDown(event, lead)}
+                  className={`space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs ${canMove ? "cursor-grab focus:outline-none focus:ring-2 focus:ring-indigo-500 active:cursor-grabbing" : ""} ${draggedLeadId === lead.id ? "opacity-50" : ""}`}
+                >
+                  <div className="flex items-start justify-between gap-2"><div><h4 className="text-sm font-bold text-slate-900">{lead.companyName}</h4><RecordDataStatus step="LEADS" recordId={lead.id} /><p className="text-xs text-slate-500">{lead.contactName}</p></div>{canMove && <GripVertical aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-300" />}</div>
                   {matchedNames.length > 0 && <div className="flex flex-wrap gap-1">{matchedNames.map(name => <span key={name} className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">{name}</span>)}</div>}
                   <p className="text-xs text-slate-600">{[lead.phone, lead.email].filter(Boolean).join(" · ")}</p>
                   <p className="text-xs text-slate-500">{lead.source} · {lead.assignedStaff?.name || "Unassigned"}</p>
-                  {canWrite && canEditWork(user, lead.assignedStaffId) && <select aria-label={`Stage for ${lead.companyName}`} value={leadPipelineStage(lead.status)} disabled={movingId !== null} onChange={(event) => { void moveLead(lead, event.target.value as LeadRow["status"]); }} className="w-full rounded-lg border border-slate-200 p-2 text-xs">{LEAD_PIPELINE.map((stage) => <option key={stage.key} value={stage.key}>{stage.label}</option>)}</select>}
                   <div className="flex flex-wrap gap-2">
                     <WorkflowActions step="LEADS" recordId={lead.id} />
                     <PipelineRemoveButton resource="leads" id={lead.id} name={lead.companyName} onRemoved={() => setLeads(rows => rows.filter(row => row.id !== lead.id))} />

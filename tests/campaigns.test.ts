@@ -8,6 +8,7 @@ import { campaignSchema, campaignMembersSchema } from "../src/lib/campaigns";
 import { dataRecordsCsv, type ExportDataRow } from "../src/lib/data-export";
 import { campaignModel } from "../src/lib/campaign-access";
 import { POST as addMembers } from "../src/app/api/campaigns/[id]/members/route";
+import { GET as listCrmRecords } from "../src/app/api/campaigns/records/route";
 import { GET as list, POST as create } from "../src/app/api/campaigns/route";
 import { GET as detail, PATCH as edit, DELETE as remove } from "../src/app/api/campaigns/[id]/route";
 import { SESSION_COOKIE_NAME, signSessionToken } from "../src/lib/auth";
@@ -79,7 +80,8 @@ test("campaigns save exactly selected IDs and enforce reporting access on create
   stub(prisma.campaignMember, "createMany", async ({ data, skipDuplicates }: { data: typeof members; skipDuplicates?: boolean }) => { const additions = skipDuplicates ? data.filter(row => !members.some(member => member.campaignId === row.campaignId && member.dataRecordId === row.dataRecordId)) : data; members.push(...additions); return { count: additions.length }; });
   stub(prisma.campaign, "findMany", async ({ where, include }: { where: { ownerId: Scope }; include: unknown }) => {
     assert(JSON.stringify(include).includes("dataRecord"), "Campaign counts are limited to accessible members");
-    return saved.filter(row => visible(row.ownerId, where.ownerId));
+    assert(JSON.stringify(include).includes("crmRecords"), "Campaign counts include scoped CRM records");
+    return saved.filter(row => visible(row.ownerId, where.ownerId)).flatMap(row => [row, row]);
   });
   stub(prisma.campaign, "findFirst", async ({ where }: { where: { id: string; ownerId: Scope } }) => saved.find(row => row.id === where.id && visible(row.ownerId, where.ownerId)) || null);
   stub(prisma.campaign, "update", async ({ where, data }: { where: { id: string; ownerId: Scope }; data: Partial<Saved> }) => {
@@ -164,6 +166,54 @@ test("campaigns save exactly selected IDs and enforce reporting access on create
   assert.equal((await addition.json()).addedRecords, 1);
   assert.equal((await (await add(["d1", "later"])).json()).addedRecords, 0, "Repeated moves skip duplicates");
   assert.deepEqual(members.map(member => member.dataRecordId), ["d1", "d2", "later"]);
+  viewer = users[4];
+  const directResponse = await post({ ...input, recordIds: [] });
+  assert.equal(directResponse.status, 201);
+  const directId = (await directResponse.json()).campaign.id;
+  const crmMembers: { campaignId: string; leadId?: string; enquiryId?: string; clientId?: string }[] = [];
+  stub(prisma.campaignRecord, "createMany", async ({ data, skipDuplicates }: { data: typeof crmMembers; skipDuplicates: boolean }) => {
+    assert.equal(skipDuplicates, true);
+    const added = data.filter(row => !crmMembers.some(existing => JSON.stringify(existing) === JSON.stringify(row)));
+    crmMembers.push(...added);
+    return { count: added.length };
+  });
+  for (const [type, delegate] of [["lead", prisma.lead], ["enquiry", prisma.enquiry], ["client", prisma.client]] as const) {
+    const recordId = `${type}-1`;
+    stub(delegate, "count", async ({ where }: { where: { AND: [unknown, { id: { in: string[] } }] } }) => {
+      assert(where.AND[0], "Record membership applies the source visibility scope");
+      return where.AND[1].id.in.filter(id => id === recordId).length;
+    });
+    stub(delegate, "findMany", async ({ where }: { where: { AND: [unknown, { campaignRecords?: object }] } }) => {
+      assert(where.AND[0]);
+      assert(where.AND[1].campaignRecords);
+      return [{ id: recordId, title: "Enquiry", companyName: "Lead", company: { name: "Client company" } }];
+    });
+    viewer = users[4];
+    const addCrm = (ids: string[], id = directId) => call(() => addMembers(new Request(`http://localhost/api/campaigns/${id}/members`, {
+      method: "POST", body: JSON.stringify({ crmSelection: { type, ids } }),
+    }), { params: Promise.resolve({ id }) }));
+    assert.equal((await addCrm([recordId], "c1")).status, 409, "Data-sourced campaigns have no CRM picker");
+    assert.equal((await addCrm([recordId, "outside-scope"])).status, 409);
+    assert.equal((await (await addCrm([recordId])).json()).addedRecords, 1);
+    assert.equal((await (await addCrm([recordId])).json()).addedRecords, 0);
+    for (const members of ["0", "1"]) {
+      const result = await call(() => listCrmRecords(new Request(`http://localhost/api/campaigns/records?type=${type}&campaignId=${directId}&members=${members}`)));
+      assert.equal(result.status, 200);
+      assert.equal((await result.json()).records[0].id, recordId);
+    }
+    const created = await post({ ...input, recordIds: [], crmSelection: { type, ids: [recordId] } });
+    assert.equal(created.status, 201);
+    const payload = await created.json();
+    assert.equal(payload.recordCount, 1);
+    assert.equal(payload.campaign.source, type);
+    const otherType = type === "lead" ? "enquiry" : "lead";
+    const mismatched = await call(() => listCrmRecords(new Request(`http://localhost/api/campaigns/records?type=${otherType}&campaignId=${payload.campaign.id}`)));
+    assert.equal(mismatched.status, 409);
+    saved.pop();
+  }
+  assert.equal(crmMembers.filter(member => member.campaignId === directId).length, 3);
+  saved = saved.filter(campaign => campaign.id !== directId);
+  viewer = users[1];
   const rowCount = rows.length;
   assert.equal((await mutate(remove, "DELETE", { confirm: true })).status, 200);
   assert.equal(saved.length, 0); assert.equal(members.length, 0);

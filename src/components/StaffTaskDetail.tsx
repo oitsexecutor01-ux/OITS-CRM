@@ -33,7 +33,7 @@ export function StaffTaskDetail({ id, onUpdated, onClose }: { id: string; onUpda
   const [error, setError] = useState("");
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
-  const [status, setStatus] = useState<Status>("TODO");
+  const [status, setStatus] = useState<Status>("VIEWED");
   const [details, setDetails] = useState("");
   const [minutes, setMinutes] = useState(0);
   const [blockers, setBlockers] = useState("");

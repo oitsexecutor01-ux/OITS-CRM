@@ -32,8 +32,8 @@ test("calendar counts include every monthly record, grouped by its IST day", () 
 });
 
 test("work calendars keep completed, ongoing, next and blocked counts separate on mixed dates", () => {
-  const rows = ["COMPLETED", "COMPLETED", "IN_PROGRESS", "TODO", "PENDING_APPROVAL", "APPROVED", "BLOCKED", "CHANGES_REQUESTED"].map(status => ({ date: "2026-12-10", status }));
-  rows.push({ date: "2026-12-11", status: "TODO" });
+  const rows = ["COMPLETED", "COMPLETED", "IN_PROGRESS", "VIEWED", "PENDING_APPROVAL", "APPROVED", "BLOCKED", "CHANGES_REQUESTED"].map(status => ({ date: "2026-12-10", status }));
+  rows.push({ date: "2026-12-11", status: "VIEWED" });
   assert.deepEqual(countCalendarStatuses(rows), {
     "2026-12-10": { completed: 2, progress: 1, next: 3, blocked: 2 },
     "2026-12-11": { next: 1 },
@@ -76,7 +76,7 @@ test("calendar events respect reporting visibility, assignment authors and exclu
   const company = { name: "Test company", sheetOwnerId: null, assignedStaffId: "ae" };
   const followUp = { id: "follow", title: "AE Follow-up", dueAt: start, status: "PENDING", notes: "Private note", assignedToId: "ae", assignedTo: users[8], createdById: "ae", createdBy: users[8], company };
   const appointment = { ...followUp, id: "appointment", title: "Migrated AE Appointment", type: "IN_PERSON", purpose: "NEGOTIATION", dueAt: new Date(+end - 1), endsAt: end, location: "Salem" };
-  const task = { id: "task", title: "Founder assigned AE task", dueDate: "2026-12-04", createdAt: start, status: "TODO", description: "Instructions", project: "CRM", assigneeId: "ae", assignee: users[8], createdById: "founder", createdBy: users[0] };
+  const task = { id: "task", title: "Founder assigned AE task", dueDate: "2026-12-04", createdAt: start, status: "VIEWED", description: "Instructions", project: "CRM", assigneeId: "ae", assignee: users[8], createdById: "founder", createdBy: users[0] };
   const rows = {
     followUp: [followUp, appointment, { ...followUp, id: "too-early", dueAt: before }, { ...followUp, id: "next-month", dueAt: end }],
     staffTask: [task, { ...task, id: "undated", dueDate: null }, { ...task, id: "next-month", dueDate: "2027-01-01" }, { ...task, id: "early-undated", dueDate: null, createdAt: before }],

@@ -1,13 +1,12 @@
 "use client";
 
 import { useId } from "react";
-import { ChevronDown } from "lucide-react";
 import { profileContacts, primaryProfileContact } from "@/lib/profile-contact";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { DataRecordStatus, type DataStatus } from "./DataRecordStatus";
 import { DataRecordRemark } from "./DataRecordRemark";
 import { DataRowActions, type ActionDataRecord } from "./DataRowActions";
-import "./DataRecordCard.css";
+import { CampaignRecordCardFrame } from "./CampaignRecordCardFrame";
 
 type Props = {
   record: ActionDataRecord & { payload: { status?: DataStatus } };
@@ -35,16 +34,7 @@ export function DataRecordCard({
   const contact = people[contactIndex] ?? primaryContact;
 
   return (
-    <li>
-      <details name={groupName} className="data-record-card group rounded-xl border border-slate-200 bg-white shadow-sm transition-colors duration-300 motion-reduce:transition-none open:border-indigo-200">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo-600 group-open:rounded-b-none sm:px-5 [&::-webkit-details-marker]:hidden">
-          <span className="min-w-0">
-            <span className="block wrap-break-word font-semibold text-slate-900">{company.name}</span>
-            <span className="mt-0.5 block wrap-break-word text-sm text-slate-600">{primaryContact?.name || "Name not provided"}</span>
-          </span>
-          <ChevronDown aria-hidden="true" className="h-5 w-5 shrink-0 text-slate-500 transition-transform duration-300 motion-reduce:transition-none group-open:rotate-180" />
-        </summary>
-        <div className="min-h-0 min-w-0">
+    <CampaignRecordCardFrame title={company.name} subtitle={primaryContact?.name || "Name not provided"} groupName={groupName}>
           <div className="space-y-4 border-t border-slate-100 px-4 py-4 sm:px-5">
             <dl className="grid grid-cols-2 items-start gap-x-4 gap-y-3 text-sm lg:grid-cols-3 lg:gap-x-6 [&_dt]:mb-1 [&_dt]:text-xs [&_dt]:font-semibold [&_dt]:text-slate-500 [&_dd]:wrap-break-word [&_dd]:text-slate-800">
               <div className="min-w-0">
@@ -92,8 +82,6 @@ export function DataRecordCard({
               <DataRowActions record={record} contact={contact} campaignId={campaignId} onChanged={onChanged} onMoveToCampaign={onMoveToCampaign} onClient360Saved={onClient360Saved} />
             </div>
           </div>
-        </div>
-      </details>
-    </li>
+    </CampaignRecordCardFrame>
   );
 }

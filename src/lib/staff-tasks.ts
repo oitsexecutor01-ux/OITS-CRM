@@ -2,9 +2,9 @@ import { z } from "zod";
 import type { UserRole } from "@prisma/client";
 import { logDateSchema } from "./daily-logs";
 
-export const TASK_STATUSES = { TODO: "To do", IN_PROGRESS: "In progress", BLOCKED: "Blocked", COMPLETED: "Completed" } as const;
+export const TASK_STATUSES = { VIEWED: "Viewed", IN_PROGRESS: "In progress", COMPLETED: "Completed", BLOCKED: "Blocked" } as const;
 export const TASK_PRIORITIES = { LOW: "Low", NORMAL: "Normal", HIGH: "High", URGENT: "Urgent" } as const;
-export const taskStatusSchema = z.enum(["TODO", "IN_PROGRESS", "BLOCKED", "COMPLETED"]);
+export const taskStatusSchema = z.enum(["VIEWED", "IN_PROGRESS", "COMPLETED", "BLOCKED"]);
 export const createTaskSchema = z.object({
   title: z.string().trim().min(1, "Enter a task title.").max(200),
   description: z.string().trim().min(1, "Enter the work instructions.").max(10000),

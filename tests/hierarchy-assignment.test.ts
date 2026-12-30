@@ -82,7 +82,7 @@ test("skipped-level accounts retain the selected reporting person; task reads fo
   stub(prisma.user, "findFirst", async ({ where }: { where: Row }) => users.find(row => matches(row, where)) ?? null);
   stub(prisma.user, "create", async ({ data }: { data: Row }) => { accountWrites++; return data; });
   stub(prisma.staffTask, "create", async ({ data }: { data: Row }) => {
-    const task = { id: `task-${tasks.length}`, ...data, version: 1, status: "TODO", createdBy: actor, assignee: users.find(user => user.id === data.assigneeId) };
+    const task = { id: `task-${tasks.length}`, ...data, version: 1, status: "VIEWED", createdBy: actor, assignee: users.find(user => user.id === data.assigneeId) };
     tasks.push(task); return task;
   });
   stub(prisma.staffTask, "findMany", async ({ where }: { where: Row }) => tasks.filter(row => matches(row, where)));

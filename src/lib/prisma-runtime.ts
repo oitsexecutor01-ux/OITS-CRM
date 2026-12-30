@@ -9,6 +9,8 @@ function supportsCurrentSchema(runtime: Runtime) {
     models.some(model => model.name === "FeatureLaunch") &&
     models.some(model => model.name === "FinanceTransaction") &&
     models.some(model => model.name === "SupportTicket") &&
+    models.some(model => model.name === "CampaignRecord") &&
+    models.some(model => model.name === "Campaign" && model.fields.some(field => field.name === "source")) &&
     models.some(model => model.name === "Organization" && model.fields.some(field => field.name === "isSuspended")) &&
     models.some(model => model.name === "User" && model.fields.some(field => field.name === "organizationId") && model.fields.some(field => field.name === "shiftStart")) &&
     models.some(model => model.name === "Attendance" && model.fields.some(field => field.name === "shiftStart"));

@@ -1,5 +1,6 @@
 "use client";
 
+import { AddPageRecordsToCampaign } from "@/components/CampaignRecordActions";
 import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { RecordDataStatus } from "@/components/RecordDataStatus";
 import { PageHelp } from "@/components/PageHelp";
@@ -165,6 +166,7 @@ export default function ClientsPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <AddPageRecordsToCampaign type="client" />
           <Link
             href="/handoffs"
             className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"

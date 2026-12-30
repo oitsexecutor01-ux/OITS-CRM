@@ -1,5 +1,6 @@
 "use client";
 
+import { AddPageRecordsToCampaign } from "@/components/CampaignRecordActions";
 import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { RecordLocations } from "@/components/RecordLocations";
 import type { LocationCompany } from "@/lib/location";
@@ -299,6 +300,7 @@ function EnquiriesPageContent() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <AddPageRecordsToCampaign type="enquiry" />
           <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
             <button
               type="button"

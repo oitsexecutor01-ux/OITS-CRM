@@ -63,7 +63,11 @@ self.addEventListener("push", (event) => {
       if (!alarm) return;
       const clients = await self.clients.matchAll({ type: "window" });
       const visible = clients.find(client => client.focused) || clients.find(client => client.visibilityState === "visible");
-      visible?.postMessage({ type: "crm-reminder-alarm", id: data.reminderId });
+      visible?.postMessage({
+        type: "crm-reminder-alarm", id: data.reminderId,
+        ...(typeof data.alarmId === "string" ? { alarmId: data.alarmId } : {}),
+        ...(typeof data.userId === "string" ? { userId: data.userId } : {}),
+      });
     })
   );
 });

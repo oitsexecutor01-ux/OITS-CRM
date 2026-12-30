@@ -349,7 +349,7 @@ model StaffTask {
   createdBy   User     @relation("StaffTaskCreator", fields: [createdById], references: [id], onDelete: Restrict)
   dueDate     String?
   priority    String   @default("NORMAL")
-  status      String   @default("TODO")
+  status      String   @default("VIEWED")
   version     Int      @default(1)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -568,6 +568,8 @@ model DataFolder {
 }
 
 model Campaign {
+  source String?
+  crmRecords CampaignRecord[]
   organizationId String @default("legacy-sivan-films")
   @@index([organizationId])
   id          String @id @default(cuid())
@@ -582,6 +584,27 @@ model Campaign {
   createdAt   DateTime @default(now())
 
   @@index([ownerId, createdAt])
+}
+
+model CampaignRecord {
+  id             String   @id @default(cuid())
+  organizationId String   @default("legacy-sivan-films")
+  campaignId     String
+  campaign       Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  leadId         String?
+  lead           Lead?    @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  enquiryId      String?
+  enquiry        Enquiry? @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  clientId       String?
+  client         Client?  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, leadId])
+  @@unique([campaignId, enquiryId])
+  @@unique([campaignId, clientId])
+  @@index([organizationId])
+  @@index([leadId])
+  @@index([enquiryId])
+  @@index([clientId])
 }
 
 model CampaignMember {
@@ -619,6 +642,7 @@ model DataRecord {
 }
 
 model Lead {
+  campaignRecords CampaignRecord[]
   organizationId String @default("legacy-sivan-films")
   @@index([organizationId])
   id                 String     @id @default(cuid())
@@ -656,6 +680,7 @@ model Lead {
 }
 
 model Enquiry {
+  campaignRecords CampaignRecord[]
   whatsAppConversations WhatsAppConversation[]
   organizationId String @default("legacy-sivan-films")
   @@index([organizationId])
@@ -697,6 +722,7 @@ model Enquiry {
 }
 
 model Client {
+  campaignRecords CampaignRecord[]
   whatsAppConversations WhatsAppConversation[]
   organizationId String @default("legacy-sivan-films")
   @@index([organizationId])

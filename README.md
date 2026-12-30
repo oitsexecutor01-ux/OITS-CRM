@@ -348,3 +348,13 @@ scanned, hidden or renamed service snapshots stay selected until explicitly
 unchecked. Hiding categories/services removes them from new choices while
 preserving saved records. A catalogue version check rejects concurrent edits
 with 409; reload and reapply your changes in that case.
+
+### Personal notification and reminder sounds
+
+Open **Settings → Notification & Sounds** while signed in. Each sound has its own enabled switch and System Default, Custom MP3 or Silent mode. Select an MP3 from the device (up to 5 MB), preview it, set the shared volume, and choose **Save Preferences**. Use **Reset to Default** followed by **Save Preferences** to remove saved MP3s and restore the default chime. Custom clips play for at most 30 seconds.
+
+Preferences and MP3 blobs are stored together in the browser's IndexedDB under the signed-in staff ID. They persist across reloads and sign-out/sign-in on that browser, without adding server storage or a database migration. Other browsers/devices need separate configuration; clearing site data removes the saved sounds. No MP3 is uploaded to the server.
+
+The bell's existing live updates trigger notification sound for new unread notifications, announcements or increases in task/chat/review counts, and a separate sound for newly delivered reminders. The service worker uses the same reminder occurrence ID for foreground push alarms, avoiding duplicate live-refresh/push playback; a snoozed reminder can sound again. Open and interact with CRM to enable browser audio. When the browser/app is closed or audio is blocked, native notification sound follows device settings. Incoming chat-call ringtones remain separate.
+
+Validation: `node --import tsx --test tests/alert-sounds.test.ts tests/pwa-push.test.ts`. On a real device, also test a valid MP3, a corrupt file, mute/volume, account switching, page reload, a due reminder and its snooze, and background push delivery.
