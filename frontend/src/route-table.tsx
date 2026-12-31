@@ -1,5 +1,6 @@
 import { lazy } from "react";
 export const crmRoutes = [
+  ["/announcements", lazy(() => import("@/app/(crm)/announcements/page"))],
   ["/attendance", lazy(() => import("@/app/(crm)/attendance/page"))],
   ["/bulk-import", lazy(() => import("@/app/(crm)/bulk-import/page"))],
   ["/campaigns", lazy(() => import("@/app/(crm)/campaigns/page"))],

@@ -4,6 +4,8 @@ import { LogoLoader } from "@/components/LogoLoader";
 import { useLocation, usePathname, useParams, RouteParams, navigate } from "./next/navigation";
 import { crmRoutes } from "./route-table";
 import { ProductionComingSoon } from "@/components/ProductionComingSoon";
+import SocialMediaManagementClientPage from "@/app/(crm)/social-media/ClientPage";
+import StockManagementClientPage from "@/app/(crm)/stock-management/ClientPage";
 import { SubscriptionPlans } from "@/components/SubscriptionPlans";
 import { CampaignDetail } from "@/components/CampaignDetail";
 import FinanceEventDetail from "@/app/(crm)/finance/events/[id]/ClientPage";
@@ -38,11 +40,13 @@ function RemoteView<T>({ endpoint, render, onDenied }: { endpoint: string; rende
   return state.data ? <>{render(state.data)}</> : <LogoLoader />;
 }
 function Production() { return <RemoteView<{canAccess: boolean}> endpoint="/api/production/status" render={data => data.canAccess ? <ProductionComingSoon /> : <NotFound />} />; }
+function SocialMedia() { return <RemoteView<{socialMediaCanAccess: boolean}> endpoint="/api/production/status" render={data => data.socialMediaCanAccess ? <SocialMediaManagementClientPage /> : <NotFound />} />; }
+function StockManagement() { return <RemoteView<{stockManagementCanAccess: boolean}> endpoint="/api/production/status" render={data => data.stockManagementCanAccess ? <StockManagementClientPage /> : <NotFound />} />; }
 function Subscription() { return <RemoteView<ComponentProps<typeof SubscriptionPlans>> endpoint="/api/subscription/view" onDenied="/" render={data => <SubscriptionPlans {...data} />} />; }
 function Campaign() { const { id } = useParams<{id: string}>(); return <CampaignDetail key={id} id={id} />; }
 function FinanceEvent() { const { id } = useParams<{id: string}>(); return <FinanceEventDetail key={id} eventId={id} />; }
 function ReminderCall() { const { id } = useParams<{id: string}>(); return <RemoteView<{title: string; companyName: string; callPhone: string}> endpoint={`/api/reminders/${encodeURIComponent(id)}/call`} render={reminder => <section className="mx-auto max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-6"><h1 className="text-xl font-bold text-slate-900">{reminder.title}</h1><p className="text-sm text-slate-600">{reminder.companyName}</p><a className="inline-flex rounded-xl bg-emerald-600 px-4 py-2 font-semibold text-white" href={`tel:+${reminder.callPhone}`}>Call +{reminder.callPhone}</a><a className="block text-sm text-slate-600 underline" href="/reminders">Back to Reminders</a></section>} />; }
-const specialRoutes = [["/production", Production], ["/subscription", Subscription], ["/campaigns/[id]", Campaign], ["/finance/events/[id]", FinanceEvent], ["/reminders/[id]/call", ReminderCall], ["/appointments", () => <Redirect to="/follow-ups?view=ALL" />], ["/quotations", () => <Redirect to="/enquiries?stage=QUOTATION" />], ["/sheet-categories", () => <Redirect to="/bulk-import" />]] as const;
+const specialRoutes = [["/production", Production], ["/social-media", SocialMedia], ["/stock-management", StockManagement], ["/subscription", Subscription], ["/campaigns/[id]", Campaign], ["/finance/events/[id]", FinanceEvent], ["/reminders/[id]/call", ReminderCall], ["/appointments", () => <Redirect to="/follow-ups?view=ALL" />], ["/quotations", () => <Redirect to="/enquiries?stage=QUOTATION" />], ["/sheet-categories", () => <Redirect to="/bulk-import" />]] as const;
 
 export function Routes() {
   useLocation();
