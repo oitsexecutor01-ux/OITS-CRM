@@ -7,6 +7,7 @@ import { withRealtime } from "@/lib/realtime/publish";
 import { attendanceDate } from "@/lib/attendance";
 import { logDateSchema } from "@/lib/daily-logs";
 import { isLeadership } from "@/lib/organization";
+import { getOnLeaveUserIds } from "@/lib/leave-requests-server";
 import { accessibleOwnerIds } from "@/lib/org-access";
 import {
   createRegularTaskSchema,
@@ -80,6 +81,7 @@ export async function GET(request: Request) {
     const date = logDateSchema.parse(searchParams.get("date") ?? today);
 
     const { orgId, leadership, visibleIds, subordinateIds, users } = await resolveHierarchy(user);
+    const onLeaveIds = await getOnLeaveUserIds(orgId, date);
     const visibleSet = new Set(visibleIds);
     const canCreate = leadership || subordinateIds.length > 0;
     const assignableStaff = users
@@ -89,6 +91,7 @@ export async function GET(request: Request) {
         name: u.name,
         role: u.roleTitle || u.orgRole || u.role,
         isSelf: u.id === user.id,
+        onLeave: onLeaveIds.has(u.id),
       }));
 
     const userNameMap = new Map(users.map((u) => [u.id, u.name]));
@@ -141,14 +144,21 @@ export async function GET(request: Request) {
       const scheduledToday = isRoutineScheduledOnDate(tpl, date);
       // If carryForward is true and template is active, show even if not scheduled on this exact weekday
       // as long as startDate <= date and not completed earlier today.
-      const showCarry = tpl.isActive && tpl.carryForward && (!tpl.startDate || date >= tpl.startDate);
+      // Custom-day schedules (e.g. Friday-only or Monday-only) strictly show only on their selected days.
+      const showCarry =
+        tpl.isActive &&
+        tpl.carryForward &&
+        tpl.schedule !== "CUSTOM" &&
+        (!tpl.startDate || date >= tpl.startDate);
       if (!scheduledToday && !showCarry && !doneForDate) continue;
 
       const status: RegularTaskEntryView["status"] = doneForDate
         ? "COMPLETED"
-        : date < today
-          ? "MISSED"
-          : "PENDING";
+        : onLeaveIds.has(tpl.assigneeId)
+          ? "ON_LEAVE"
+          : date < today
+            ? "MISSED"
+            : "PENDING";
 
       const canManage = leadership || tpl.createdById === user.id || subordinateIds.includes(tpl.assigneeId);
 

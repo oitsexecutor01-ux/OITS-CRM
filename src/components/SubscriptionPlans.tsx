@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type PointerEvent } from "react";
-import { Check, CreditCard, ExternalLink, ShieldCheck, Sparkles } from "lucide-react";
+import { Check, CreditCard, ExternalLink, FileText, Printer, Receipt, ShieldCheck, Sparkles } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { SUBSCRIPTION_PRICES, subscriptionAmountPaise, type PaidPlan, type SubscriptionPlan } from "@/lib/subscription-pricing";
 import { demoRazorpayKeyId, openSubscriptionCheckout, type CheckoutOrder, type PaymentResult } from "@/lib/razorpay-checkout-client";
@@ -127,7 +127,39 @@ const PLAN_DETAILS: Record<
   },
 };
 
+export interface SubscriptionBill {
+  id: string;
+  plan: string;
+  billingPeriod: string;
+  amountPaise: number;
+  currency: string;
+  status: string;
+  verified: boolean;
+  provider: string;
+  orderId: string | null;
+  paymentId: string | null;
+  invoiceRef: string | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+  verifiedAt: string | null;
+  createdAt: string;
+}
+
 function formatAmount(paise: number) { return `₹${(paise / 100).toLocaleString("en-IN")}`; }
+
+function formatBillDate(value: string | null) {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+}
+
+function formatBillDateTime(value: string | null) {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
+}
 
 async function postCheckout<T>(path: string, input: object): Promise<T> {
   const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
@@ -153,7 +185,19 @@ function resetTilt(event: PointerEvent<HTMLElement>) {
   event.currentTarget.style.setProperty("--rotate-y", "0deg");
 }
 
-export function SubscriptionPlans({ initialPlan = "starter", paymentStatus, checkoutPrefill }: { initialPlan?: SubscriptionPlan; paymentStatus: "configured" | "missing" | "invalid"; checkoutPrefill?: { name: string; email: string } }) {
+export function SubscriptionPlans({
+  initialPlan = "starter",
+  paymentStatus,
+  checkoutPrefill,
+  organizationName = "",
+  initialBills = [],
+}: {
+  initialPlan?: SubscriptionPlan;
+  paymentStatus: "configured" | "missing" | "invalid";
+  checkoutPrefill?: { name: string; email: string };
+  organizationName?: string;
+  initialBills?: SubscriptionBill[];
+}) {
   const [yearly, setYearly] = useState(false);
   const [currentPlan, setCurrentPlan] = useState<SubscriptionPlan>(initialPlan);
   const [selected, setSelected] = useState<SubscriptionPlan>(initialPlan);
@@ -163,13 +207,27 @@ export function SubscriptionPlans({ initialPlan = "starter", paymentStatus, chec
   const [pendingVerification, setPendingVerification] = useState<PaymentResult | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [detailPlan, setDetailPlan] = useState<SubscriptionPlan | null>(null);
+  const [bills, setBills] = useState<SubscriptionBill[]>(initialBills);
+  const [activeBill, setActiveBill] = useState<SubscriptionBill | null>(null);
   const locked = useRef(false);
 
   function unlock() { locked.current = false; setBusy(false); }
 
-  async function activatePlan(plan: SubscriptionPlan) {
-    await postCheckout<{ plan: SubscriptionPlan }>("/api/subscription/plan", { plan });
+  async function refreshBills() {
+    try {
+      const response = await fetch("/api/subscription/bills", { cache: "no-store" });
+      if (!response.ok) return;
+      const data = await response.json().catch(() => null);
+      if (Array.isArray(data?.bills)) setBills(data.bills);
+    } catch {
+      // Keep existing bills list on transient network error.
+    }
+  }
+
+  async function activatePlan(plan: SubscriptionPlan, paymentMeta?: { period: "monthly" | "yearly"; paymentId?: string; amountPaise?: number }) {
+    await postCheckout<{ plan: SubscriptionPlan }>("/api/subscription/plan", { plan, ...paymentMeta });
     showActivePlan(plan);
+    if (plan !== "starter") void refreshBills();
   }
 
   function showActivePlan(plan: SubscriptionPlan) {
@@ -195,6 +253,7 @@ export function SubscriptionPlans({ initialPlan = "starter", paymentStatus, chec
       showActivePlan(verified.plan);
       setPendingVerification(null);
       setNotice(`Razorpay test payment verified · ${formatAmount(verified.amount)} · ${verified.paymentId}. Active plan updated to ${plans.find(p => p.id === plan)?.name}.`);
+      void refreshBills();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to verify test payment.");
     } finally { unlock(); }
@@ -228,7 +287,7 @@ export function SubscriptionPlans({ initialPlan = "starter", paymentStatus, chec
           if (order.orderId) {
             void verifyPayment(result, plan);
           } else {
-            void activatePlan(plan)
+            void activatePlan(plan, { period, paymentId: result.razorpay_payment_id, amountPaise: order.amount })
               .then(() => {
                 setNotice(`Razorpay demo payment completed · ${formatAmount(order.amount)} · ${result.razorpay_payment_id}. Active plan updated to ${plans.find(p => p.id === plan)?.name}.`);
               })
@@ -331,6 +390,169 @@ export function SubscriptionPlans({ initialPlan = "starter", paymentStatus, chec
         {error && <p role="alert" className="subscription-payment-error">{error}</p>}
         {pendingVerification && selected !== "starter" && <button type="button" className="subscription-choose subscription-retry" disabled={busy} onClick={() => { if (locked.current) return; locked.current = true; setBusy(true); void verifyPayment(pendingVerification, selected); }}>Check Test Payment Again</button>}
       </footer>
+
+      <section aria-labelledby="subscription-bills-heading" className="mt-8 rounded-3xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+          <div>
+            <h2 id="subscription-bills-heading" className="flex items-center gap-2 text-lg font-bold text-slate-900">
+              <Receipt className="h-5 w-5 text-indigo-600" aria-hidden="true" />
+              Subscription Bills &amp; Payment History
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Every subscription payment generates a bill below with your plan, period, and payment reference.
+            </p>
+          </div>
+          {bills.length > 0 && (
+            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
+              {bills.length} {bills.length === 1 ? "Bill" : "Bills"}
+            </span>
+          )}
+        </div>
+
+        {bills.length === 0 ? (
+          <p className="py-6 text-center text-sm text-slate-500">
+            No subscription bills generated yet. Complete a paid plan checkout above to generate your first bill.
+          </p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {bills.map((bill) => {
+              const planLabel = plans.find((p) => p.id === bill.plan)?.name ?? bill.plan;
+              const periodLabel = bill.billingPeriod === "yearly" ? "Yearly" : "Monthly";
+              const billRef = bill.invoiceRef || bill.orderId || bill.id.slice(-10).toUpperCase();
+              return (
+                <li key={bill.id} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-slate-900">
+                        {planLabel} Plan · {periodLabel}
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                        <Check size={12} aria-hidden="true" />
+                        {bill.verified ? "Paid & Verified" : "Paid"}
+                      </span>
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-600">
+                        {billRef}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600">
+                      You have paid <strong className="text-slate-900">{formatAmount(bill.amountPaise)}</strong> for{" "}
+                      <strong className="text-slate-900">{planLabel}</strong> ({periodLabel})
+                      {bill.periodStart && bill.periodEnd
+                        ? ` · Valid ${formatBillDate(bill.periodStart)} – ${formatBillDate(bill.periodEnd)}`
+                        : ""}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Paid on {formatBillDateTime(bill.verifiedAt || bill.createdAt)}
+                      {bill.paymentId ? ` · Payment ID: ${bill.paymentId}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="text-base font-bold text-slate-900 sm:mr-2">{formatAmount(bill.amountPaise)}</span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveBill(bill)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <FileText size={14} aria-hidden="true" />
+                      View Bill
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <Modal
+        open={Boolean(activeBill)}
+        onClose={() => setActiveBill(null)}
+        title="Subscription Bill & Receipt"
+        subtitle={activeBill ? `Invoice ${activeBill.invoiceRef || activeBill.orderId || activeBill.id}` : undefined}
+        maxWidth="lg"
+      >
+        {activeBill && (() => {
+          const planLabel = plans.find((p) => p.id === activeBill.plan)?.name ?? activeBill.plan;
+          const periodLabel = activeBill.billingPeriod === "yearly" ? "Yearly" : "Monthly";
+          const billRef = activeBill.invoiceRef || activeBill.orderId || activeBill.id.slice(-10).toUpperCase();
+          return (
+            <div className="space-y-4 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Payment Confirmed</p>
+                  <p className="text-sm font-bold text-emerald-950">
+                    You have paid {formatAmount(activeBill.amountPaise)} for {planLabel} ({periodLabel})
+                  </p>
+                </div>
+                <span className="rounded-full bg-emerald-600 px-3 py-1 text-xs font-semibold text-white">
+                  {activeBill.verified ? "VERIFIED" : "PAID"}
+                </span>
+              </div>
+
+              <div className="grid gap-3 rounded-xl border border-slate-200 p-4 text-xs sm:grid-cols-2">
+                <div>
+                  <p className="text-slate-500">Billed To</p>
+                  <p className="mt-0.5 font-semibold text-slate-900">{organizationName || "Organization"}</p>
+                  {checkoutPrefill?.name && <p className="text-slate-600">{checkoutPrefill.name}</p>}
+                  {checkoutPrefill?.email && <p className="text-slate-600">{checkoutPrefill.email}</p>}
+                </div>
+                <div className="sm:text-right">
+                  <p className="text-slate-500">Invoice / Bill No.</p>
+                  <p className="mt-0.5 font-mono font-semibold text-slate-900">{billRef}</p>
+                  <p className="mt-1 text-slate-500">Paid On: {formatBillDateTime(activeBill.verifiedAt || activeBill.createdAt)}</p>
+                </div>
+              </div>
+
+              <div className="overflow-hidden rounded-xl border border-slate-200">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-600">
+                    <tr>
+                      <th className="p-3 font-semibold">Subscription Item</th>
+                      <th className="p-3 font-semibold">Validity Period</th>
+                      <th className="p-3 text-right font-semibold">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    <tr>
+                      <td className="p-3">
+                        <p className="font-semibold text-slate-900">OITS CRM — {planLabel} Plan ({periodLabel})</p>
+                        <p className="text-slate-500">
+                          {activeBill.paymentId ? `Payment ID: ${activeBill.paymentId}` : `Provider: ${activeBill.provider}`}
+                        </p>
+                      </td>
+                      <td className="p-3 text-slate-700">
+                        {activeBill.periodStart && activeBill.periodEnd
+                          ? `${formatBillDate(activeBill.periodStart)} – ${formatBillDate(activeBill.periodEnd)}`
+                          : periodLabel}
+                      </td>
+                      <td className="p-3 text-right font-bold text-slate-900">
+                        {formatAmount(activeBill.amountPaise)}
+                      </td>
+                    </tr>
+                  </tbody>
+                  <tfoot className="bg-slate-50">
+                    <tr>
+                      <td colSpan={2} className="p-3 text-right font-semibold text-slate-700">Total Paid ({activeBill.currency})</td>
+                      <td className="p-3 text-right text-sm font-bold text-slate-900">{formatAmount(activeBill.amountPaise)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                >
+                  <Printer size={14} aria-hidden="true" />
+                  Print Bill
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
 
       <Modal
         open={detailsOpen}

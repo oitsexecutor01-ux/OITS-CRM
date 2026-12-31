@@ -10,7 +10,7 @@ import { useLiveRefresh } from "@/components/RealtimeProvider";
 
 import { PageHelp } from "@/components/PageHelp";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BookOpen, Plus, Pencil, Search } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronUp, Plus, Pencil, Search } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { useAuth } from "@/components/AppShell";
 import { attendanceDate } from "@/lib/attendance";
@@ -47,6 +47,7 @@ export default function DailyLogsPage() {
   const { user } = useAuth();
   const userId = user?.id;
   const [date, setDate] = useState(() => attendanceDate());
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [member, setMember] = useState("");
   const [status, setStatus] = useState("");
   const [searchInput, setSearchInput] = useState("");
@@ -157,24 +158,51 @@ export default function DailyLogsPage() {
     </CollapsibleFilters>
     <WorkDateCalendar resource="daily-logs" label="Logs" date={date} onChange={value => { setDate(value); setPage(1); }} filters={new URLSearchParams({ ...(member ? { userId: member } : {}), ...(status ? { status } : {}), ...(search ? { search } : {}) }).toString()} />
     {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{error}<button type="button" onClick={() => void load()} className="ml-3 underline">Retry</button></div>}
-    {loading ? <WorkListSkeleton kind="logs" /> : results?.logs.length ? <div className="space-y-4">{results.logs.map((log) => <article key={log.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><div className="flex flex-wrap items-center gap-2"><span className="text-xs font-medium text-slate-500">{log.workDate}</span><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[log.status]}`}>{DAILY_LOG_STATUSES[log.status]}</span><span className="text-xs text-slate-500">Total time spent: {formatDailyLogTime(log.totalSpentSeconds ?? dailyLogTime(log).totalSpentSeconds)}</span></div><h2 className="mt-2 break-words text-lg font-semibold text-slate-900">{log.title}</h2><p className="mt-1 text-sm text-slate-600">{log.author.name} · {roleDisplayName(log.author)}</p></div>
-        <div className="flex flex-wrap gap-2">
-        {log.canReview && <button type="button" disabled={saving} onClick={() => { setReviewing(log); setRemark(""); setReviewError(""); }} className={buttonClass}>Review submission</button>}
-        {user?.id === log.authorId && log.status === "APPROVED" && <button type="button" disabled={saving} onClick={() => void act(log, "START")} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Start Work</button>}
-        {user?.id === log.authorId && <button type="button" onClick={() => start(log)} className={`${buttonClass} inline-flex items-center gap-1.5`}><Pencil className="h-3.5 w-3.5" />{log.status === "CHANGES_REQUESTED" ? "Correct & Resubmit" : "Edit"}</button>}
-        </div>
-      </div>
-      {log.startedAt && <p className="mt-3 text-xs text-slate-500">Started: {stamp(log.startedAt)} IST{log.completedAt ? ` · Completed: ${stamp(log.completedAt)} IST` : ""}</p>}
-      {log.reviewRemark && <p className="mt-3 whitespace-pre-wrap rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><strong>Review remark: </strong>{log.reviewRemark}</p>}
-      {log.status === "PENDING_APPROVAL" && <p className="mt-3 text-sm text-amber-700">Waiting for a reporting superior to approve. Work has not started.</p>}
-      {log.status === "CHANGES_REQUESTED" && <p className="mt-3 text-sm text-rose-700">Correct the work details and resubmit for approval.</p>}
-      {log.project && <p className="mt-3 whitespace-pre-wrap break-words text-sm font-medium text-indigo-700">Client / Project: {log.project}</p>}
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">{[["Work details", log.details], ["Pending work", log.pendingWork], ["Blockers / Help needed", log.blockers], ["Next plan", log.nextPlan]].map(([label, value]) => <div key={label}><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</h3><p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-slate-800">{value || "—"}</p></div>)}</div>
-      {!!log.history?.length && <details className="mt-4 rounded-xl border border-slate-200 p-3"><summary className="cursor-pointer text-sm font-semibold text-slate-700">Submission & approval history ({log.history.length})</summary><ol className="mt-3 space-y-3">{log.history.map(entry => <li key={entry.id} className="border-t border-slate-100 pt-2 text-xs text-slate-600"><p className="font-semibold">{entry.actor.name} · {entry.action.replaceAll("_", " ")} · {DAILY_LOG_STATUSES[entry.toStatus]} · {stamp(entry.createdAt)} IST</p>{entry.remark && <p className="mt-1 whitespace-pre-wrap">Remark: {entry.remark}</p>}<details className="mt-1"><summary className="cursor-pointer">View saved submission</summary><div className="mt-2 space-y-1">{Object.entries({ "Work date": entry.snapshot.workDate, Title: entry.snapshot.title, Project: entry.snapshot.project, Details: entry.snapshot.details, "Time spent (minutes)": entry.snapshot.minutes, "Pending work": entry.snapshot.pendingWork, Blockers: entry.snapshot.blockers, "Next plan": entry.snapshot.nextPlan }).map(([label, value]) => <p className="whitespace-pre-wrap break-words" key={label}><strong>{label}: </strong>{value ?? "—"}</p>)}</div></details></li>)}</ol></details>}
-      <p className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-400">Added {stamp(log.createdAt)} IST{log.version > 1 ? ` · Updated by ${log.updatedBy.name} at ${stamp(log.updatedAt)} IST` : ""}</p>
-    </article>)}</div> : !error && <div className="rounded-2xl border border-dashed border-slate-300 p-10 text-center"><BookOpen className="mx-auto h-8 w-8 text-slate-300" /><p className="mt-3 text-sm font-semibold text-slate-700">No daily logs found</p><p className="mt-1 text-sm text-slate-500">Add your work update or change the filters.</p></div>}
+    {loading ? <WorkListSkeleton kind="logs" /> : results?.logs.length ? <div className="space-y-2.5">{results.logs.map((log) => {
+      const isExpanded = !!expandedIds[log.id];
+      return <article key={log.id} className="rounded-2xl border border-slate-200 bg-white shadow-2xs transition">
+        <button
+          type="button"
+          aria-expanded={isExpanded}
+          onClick={() => setExpandedIds(prev => ({ ...prev, [log.id]: !prev[log.id] }))}
+          className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-slate-50/70 rounded-2xl"
+        >
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-sm font-semibold text-slate-900 sm:text-base">{log.title}</h2>
+            <p className="mt-0.5 truncate text-xs text-slate-500">
+              {log.author.name} · {roleDisplayName(log.author)}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusStyles[log.status]}`}>{DAILY_LOG_STATUSES[log.status]}</span>
+            {isExpanded ? <ChevronUp className="h-4 w-4 text-slate-500" /> : <ChevronDown className="h-4 w-4 text-slate-500" />}
+          </div>
+        </button>
+        {isExpanded && (
+          <div className="border-t border-slate-100 px-5 pb-5 pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                <span className="font-medium">{log.workDate}</span>
+                <span>· Total time spent: {formatDailyLogTime(log.totalSpentSeconds ?? dailyLogTime(log).totalSpentSeconds)}</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {log.canReview && <button type="button" disabled={saving} onClick={() => { setReviewing(log); setRemark(""); setReviewError(""); }} className={buttonClass}>Review submission</button>}
+                {user?.id === log.authorId && log.status === "APPROVED" && <button type="button" disabled={saving} onClick={() => void act(log, "START")} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Start Work</button>}
+                {user?.id === log.authorId && <button type="button" onClick={() => start(log)} className={`${buttonClass} inline-flex items-center gap-1.5`}><Pencil className="h-3.5 w-3.5" />{log.status === "CHANGES_REQUESTED" ? "Correct & Resubmit" : "Edit"}</button>}
+              </div>
+            </div>
+            {log.startedAt && <p className="mt-3 text-xs text-slate-500">Started: {stamp(log.startedAt)} IST{log.completedAt ? ` · Completed: ${stamp(log.completedAt)} IST` : ""}</p>}
+            {log.reviewRemark && <p className="mt-3 whitespace-pre-wrap rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><strong>Review remark: </strong>{log.reviewRemark}</p>}
+            {log.status === "PENDING_APPROVAL" && <p className="mt-3 text-sm text-amber-700">Waiting for a reporting superior to approve. Work has not started.</p>}
+            {log.status === "CHANGES_REQUESTED" && <p className="mt-3 text-sm text-rose-700">Correct the work details and resubmit for approval.</p>}
+            {log.project && <p className="mt-3 whitespace-pre-wrap break-words text-sm font-medium text-indigo-700">Client / Project: {log.project}</p>}
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">{[["Work details", log.details], ["Pending work", log.pendingWork], ["Blockers / Help needed", log.blockers], ["Next plan", log.nextPlan]].map(([label, value]) => <div key={label}><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</h3><p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-slate-800">{value || "—"}</p></div>)}</div>
+            {!!log.history?.length && <details className="mt-4 rounded-xl border border-slate-200 p-3"><summary className="cursor-pointer text-sm font-semibold text-slate-700">Submission & approval history ({log.history.length})</summary><ol className="mt-3 space-y-3">{log.history.map(entry => <li key={entry.id} className="border-t border-slate-100 pt-2 text-xs text-slate-600"><p className="font-semibold">{entry.actor.name} · {entry.action.replaceAll("_", " ")} · {DAILY_LOG_STATUSES[entry.toStatus]} · {stamp(entry.createdAt)} IST</p>{entry.remark && <p className="mt-1 whitespace-pre-wrap">Remark: {entry.remark}</p>}<details className="mt-1"><summary className="cursor-pointer">View saved submission</summary><div className="mt-2 space-y-1">{Object.entries({ "Work date": entry.snapshot.workDate, Title: entry.snapshot.title, Project: entry.snapshot.project, Details: entry.snapshot.details, "Time spent (minutes)": entry.snapshot.minutes, "Pending work": entry.snapshot.pendingWork, Blockers: entry.snapshot.blockers, "Next plan": entry.snapshot.nextPlan }).map(([label, value]) => <p className="whitespace-pre-wrap break-words" key={label}><strong>{label}: </strong>{value ?? "—"}</p>)}</div></details></li>)}</ol></details>}
+            <p className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-400">Added {stamp(log.createdAt)} IST{log.version > 1 ? ` · Updated by ${log.updatedBy.name} at ${stamp(log.updatedAt)} IST` : ""}</p>
+          </div>
+        )}
+      </article>;
+    })}</div> : !error && <div className="rounded-2xl border border-dashed border-slate-300 p-10 text-center"><BookOpen className="mx-auto h-8 w-8 text-slate-300" /><p className="mt-3 text-sm font-semibold text-slate-700">No daily logs found</p><p className="mt-1 text-sm text-slate-500">Add your work update or change the filters.</p></div>}
     {results && !loading && <div className="flex items-center justify-between gap-3 text-sm text-slate-500"><span>{results.total} logs · Page {page} of {Math.max(1, Math.ceil(results.total / results.pageSize))}</span><div className="flex gap-2"><button className={buttonClass} disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button><button className={buttonClass} disabled={page * results.pageSize >= results.total} onClick={() => setPage(page + 1)}>Next</button></div></div>}
     <Modal open={!!reviewing} onClose={() => { if (!submitting.current) setReviewing(null); }} title="Review Daily Work" subtitle={reviewing ? `${reviewing.author.name} · ${reviewing.title}` : ""}>
       {reviewing && <div className="space-y-4"><p className="whitespace-pre-wrap break-words text-sm text-slate-700">{reviewing.details}</p><label className="grid gap-1 text-xs font-semibold text-slate-600">Review remark (required when returning)<textarea value={remark} maxLength={5000} rows={4} onChange={event => setRemark(event.target.value)} className={inputClass} /></label>{reviewError && <p role="alert" className="text-sm text-rose-600">{reviewError}</p>}<div className="flex flex-wrap justify-end gap-2"><button type="button" disabled={saving} onClick={() => setReviewing(null)} className={buttonClass}>Cancel</button><button type="button" disabled={saving || !remark.trim()} onClick={() => void act(reviewing, "RETURN")} className={buttonClass}>Return for Correction</button><button type="button" disabled={saving} onClick={() => void act(reviewing, "APPROVE")} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Approve Work</button></div></div>}

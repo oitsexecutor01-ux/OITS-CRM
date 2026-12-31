@@ -87,7 +87,7 @@ export default function LeadsPage() {
   const [draggedLeadId, setDraggedLeadId] = useState<string | null>(null);
   const [dragOverStatus, setDragOverStatus] = useState<LeadRow["status"] | null>(null);
   const [leads, setLeads] = useState<LeadRow[]>([]);
-  const [staff, setStaff] = useState<{ id: string; name: string }[]>([]);
+  const [staff, setStaff] = useState<{ id: string; name: string; onLeave?: boolean }[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -695,7 +695,7 @@ export default function LeadsPage() {
                           <option value="">Unassigned</option>
                           {staff.map((s) => (
                             <option key={s.id} value={s.id}>
-                              {s.name}
+                              {s.name}{s.onLeave ? " (On Leave)" : ""}
                             </option>
                           ))}
                         </select>
@@ -921,7 +921,7 @@ export default function LeadsPage() {
                 <option value="">Unassigned</option>
                 {staff.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.name}
+                    {s.name}{s.onLeave ? " (On Leave)" : ""}
                   </option>
                 ))}
               </select>

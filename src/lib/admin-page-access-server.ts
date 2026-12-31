@@ -12,8 +12,10 @@ import {
 export type ResolvedUserPageAccess = {
   officeLog: boolean;
   staffProfile: boolean;
+  billing: boolean;
   officeLogExpiresAt: string | null;
   staffProfileExpiresAt: string | null;
+  billingExpiresAt: string | null;
 };
 
 export async function getAdminPageAccessMap(organizationId?: string | null): Promise<AdminPageAccessMap> {
@@ -53,8 +55,10 @@ export async function getUserAdminPageAccess(
     return {
       officeLog: true,
       staffProfile: true,
+      billing: true,
       officeLogExpiresAt: null,
       staffProfileExpiresAt: null,
+      billingExpiresAt: null,
     };
   }
   const map = await getAdminPageAccessMap(user.organizationId);
@@ -62,11 +66,14 @@ export async function getUserAdminPageAccess(
   const now = Date.now();
   const officeGrant = grantForPage(entry, "office-log");
   const staffGrant = grantForPage(entry, "staff-profile");
+  const billingGrant = grantForPage(entry, "billing");
   return {
     officeLog: isGrantActive(officeGrant, now),
     staffProfile: isGrantActive(staffGrant, now),
+    billing: isGrantActive(billingGrant, now),
     officeLogExpiresAt: isGrantActive(officeGrant, now) ? officeGrant?.expiresAt ?? null : null,
     staffProfileExpiresAt: isGrantActive(staffGrant, now) ? staffGrant?.expiresAt ?? null : null,
+    billingExpiresAt: isGrantActive(billingGrant, now) ? billingGrant?.expiresAt ?? null : null,
   };
 }
 

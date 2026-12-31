@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   defaultSoundPreferences, isSoundMuted, MAX_SOUND_BYTES, newSoundAlerts,
-  readMp3, RecentSoundAlerts, reminderSoundId, validateSoundPreferences,
-  type AlertSnapshot,
+  readMp3, RecentSoundAlerts, reminderSoundId, resolveReminderSoundPreferences,
+  validateSoundPreferences, type AlertSnapshot,
 } from "../src/lib/alert-sounds";
 
 test("notification and reminder preferences start independently at system defaults", () => {
@@ -68,4 +68,19 @@ test("push and refresh report the same occurrence; snoozing can sound again", ()
   assert.equal(tracked.claim([first, snoozed]), true);
   assert.equal(tracked.claim([snoozed]), false);
   assert.equal(new RecentSoundAlerts().claim([first]), true);
+});
+
+test("resolves per-reminder custom MP3 overrides by reminder ID while preserving defaults for others", async () => {
+  const custom = await readMp3(new File([new Uint8Array([0x49, 0x44, 0x33, 0])], "special.mp3"));
+  const preferences = {
+    ...defaultSoundPreferences(),
+    reminderSounds: { "rem-1": custom },
+  };
+  const matched = resolveReminderSoundPreferences(preferences, [reminderSoundId("rem-1", "2026-12-30T09:00:00Z")]);
+  assert.equal(matched.reminder.mode, "custom");
+  assert.equal(matched.reminder.file?.name, "special.mp3");
+
+  const fallback = resolveReminderSoundPreferences(preferences, [reminderSoundId("rem-2", "2026-12-30T09:00:00Z")]);
+  assert.equal(fallback.reminder.mode, "default");
+  assert.equal(fallback.reminder.file, null);
 });

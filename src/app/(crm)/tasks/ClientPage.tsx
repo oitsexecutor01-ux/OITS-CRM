@@ -27,10 +27,10 @@ interface Task {
   createdBy: { name: string; role: UserRole; orgRole: OrgRole | null };
   _count: { updates: number };
 }
-interface Results { tasks: Task[]; total: number; pageSize: number; members: { id: string; name: string; orgRole: OrgRole | null; role: UserRole }[] }
+interface Results { tasks: Task[]; total: number; pageSize: number; members: { id: string; name: string; orgRole: OrgRole | null; role: UserRole; onLeave?: boolean }[] }
 const control = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none";
 const button = "rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40";
-const emptyForm = { title: "", description: "", project: "", assigneeId: "", dueDate: "", priority: "NORMAL" };
+const emptyForm = { title: "", description: "", project: "", assigneeId: "", dueDate: "", dueTime: "", priority: "NORMAL" };
 export default function TasksPage() {
   const { user } = useAuth();
   const userId = user?.id;
@@ -105,7 +105,10 @@ export default function TasksPage() {
     inFlight.current = true; setSaving(true); setFormError("");
     let assigned = false;
     try {
-      const response = await fetch("/api/tasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...form, dueDate: form.dueDate || null }) });
+      const dueValue = form.dueDate ? (form.dueTime ? `${form.dueDate} ${form.dueTime}` : form.dueDate) : null;
+      const { dueTime: _ignoredDueTime, ...restForm } = form;
+      void _ignoredDueTime;
+      const response = await fetch("/api/tasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...restForm, dueDate: dueValue }) });
       const json = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(json.error || "Unable to assign task.");
       assigned = true;
@@ -136,18 +139,23 @@ export default function TasksPage() {
         {loading ? <WorkListSkeleton kind="tasks" /> : results?.tasks.length ? results.tasks.map((task) => <button type="button" key={task.id} onClick={() => setSelected(task.id)} className={`block w-full rounded-2xl border bg-white p-5 text-left shadow-2xs transition hover:border-indigo-300 ${selected === task.id ? "border-indigo-500 ring-1 ring-indigo-500" : "border-slate-200"}`}>
           <div className="flex flex-wrap justify-between gap-2 text-xs font-semibold"><span className={`rounded-full px-2.5 py-1 ${task.status === "COMPLETED" ? "bg-emerald-50 text-emerald-700" : task.status === "BLOCKED" ? "bg-amber-50 text-amber-800" : task.status === "VIEWED" ? "bg-slate-100 text-slate-700" : "bg-indigo-50 text-indigo-700"}`}>{TASK_STATUSES[task.status]}</span><span className="py-1 text-slate-500">{TASK_PRIORITIES[task.priority]} priority</span></div>
           <h2 className="mt-3 break-words font-semibold text-slate-900">{task.title}</h2>{task.project && <p className="mt-1 break-words text-sm text-slate-500">{task.project}</p>}
-          <div className="mt-3 flex flex-wrap justify-between gap-2 text-xs text-slate-500"><span>{task.assignee.name}</span><span className={task.dueDate && task.dueDate < attendanceDate() && task.status !== "COMPLETED" ? "font-semibold text-rose-600" : ""}>Due: {task.dueDate || "Not set"}</span></div><p className="mt-2 text-xs text-slate-500">Assigned by {task.createdBy.name} · {roleDisplayName(task.createdBy)}</p><p className="mt-3 text-xs font-medium text-indigo-600">{task._count.updates} work updates · Open task →</p>
+          <div className="mt-3 flex flex-wrap justify-between gap-2 text-xs text-slate-500"><span>{task.assignee.name}</span><span className={task.dueDate && task.dueDate.slice(0, 10) < attendanceDate() && task.status !== "COMPLETED" ? "font-semibold text-rose-600" : ""}>Due: {task.dueDate || "Not set"}</span></div><p className="mt-2 text-xs text-slate-500">Assigned by {task.createdBy.name} · {roleDisplayName(task.createdBy)}</p><p className="mt-3 text-xs font-medium text-indigo-600">{task._count.updates} work updates · Open task →</p>
         </button>) : !error && <p className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">{"No tasks found for these filters."}</p>}
         {results && !loading && <div className="flex items-center justify-between gap-2 text-xs text-slate-500"><span>{results.total} tasks · Page {page} of {Math.max(1, Math.ceil(results.total / results.pageSize))}</span><div className="flex gap-2"><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className={button}>Previous</button><button type="button" disabled={page * results.pageSize >= results.total} onClick={() => setPage(page + 1)} className={button}>Next</button></div></div>}
       </section>
       {selected && <div ref={taskDetails} className="min-w-0 scroll-mt-24"><StaffTaskDetail key={selected} id={selected} onClose={() => setSelected(null)} onUpdated={() => void load()} /></div>}
     </div>
     <Modal open={open && canAssign} onClose={close} title="Assign Staff Task" maxWidth="2xl">
-      <form onSubmit={save} className="space-y-4"><label className="grid gap-1 text-xs font-semibold text-slate-600">Assigned staff *<select value={form.assigneeId} required onChange={(e) => field("assigneeId", e.target.value)} className={control} disabled={saving}><option value="">Choose a member</option>{results?.members.map((person) => <option key={person.id} value={person.id}>{person.name} · {roleDisplayName(person)}</option>)}</select></label>
+      <form onSubmit={save} className="space-y-4"><label className="grid gap-1 text-xs font-semibold text-slate-600">Assigned staff *<select value={form.assigneeId} required onChange={(e) => field("assigneeId", e.target.value)} className={control} disabled={saving}><option value="">Choose a member</option>{results?.members.map((person) => <option key={person.id} value={person.id}>{person.name} · {roleDisplayName(person)}{person.onLeave ? " (On Leave)" : ""}</option>)}</select></label>
+        {results?.members.find((m) => m.id === form.assigneeId)?.onLeave && (
+          <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+            This staff member is on approved leave today. You can still schedule this task for a later date or assign someone else.
+          </p>
+        )}
         <label className="grid gap-1 text-xs font-semibold text-slate-600">Task title *<input value={form.title} required maxLength={200} onChange={(e) => field("title", e.target.value)} className={control} disabled={saving} /></label>
         <label className="grid gap-1 text-xs font-semibold text-slate-600">Work instructions *<textarea rows={4} value={form.description} required maxLength={10000} onChange={(e) => field("description", e.target.value)} className={control} disabled={saving} /></label>
         <label className="grid gap-1 text-xs font-semibold text-slate-600">Client / Project<input value={form.project} maxLength={200} onChange={(e) => field("project", e.target.value)} className={control} disabled={saving} /></label>
-        <div className="grid gap-3 sm:grid-cols-2"><label className="grid gap-1 text-xs font-semibold text-slate-600">Due date<input type="date" min="2000-01-01" value={form.dueDate} onChange={(e) => field("dueDate", e.target.value)} className={control} disabled={saving} /></label><label className="grid gap-1 text-xs font-semibold text-slate-600">Priority<select value={form.priority} onChange={(e) => field("priority", e.target.value)} className={control} disabled={saving}>{Object.entries(TASK_PRIORITIES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label></div>
+        <div className="grid gap-3 sm:grid-cols-3"><label className="grid gap-1 text-xs font-semibold text-slate-600">Due date<input type="date" min="2000-01-01" value={form.dueDate} onChange={(e) => field("dueDate", e.target.value)} className={control} disabled={saving} /></label><label className="grid gap-1 text-xs font-semibold text-slate-600">Due time<input type="time" value={form.dueTime} onChange={(e) => field("dueTime", e.target.value)} className={control} disabled={saving || !form.dueDate} /></label><label className="grid gap-1 text-xs font-semibold text-slate-600">Priority<select value={form.priority} onChange={(e) => field("priority", e.target.value)} className={control} disabled={saving}>{Object.entries(TASK_PRIORITIES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label></div>
         {!results?.members.length && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">No active members below your level are linked to your reporting team. Ask the Founder to check the AE account’s role, active status and Reports To in Team &amp; Roles. An AE reporting to another Executive cannot be assigned work here.</p>}
         {formError && <p role="alert" className="text-sm text-rose-600">{formError}</p>}
         <div className="flex items-center justify-end gap-2"><button type="button" onClick={close} disabled={saving} className={button}>Cancel</button><DartAssignButton phase={assignedTaskId ? "assigned" : saving ? "assigning" : "idle"} disabled={!results?.members.length} /></div>

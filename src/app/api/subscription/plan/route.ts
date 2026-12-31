@@ -5,10 +5,14 @@ import { requireAuth } from "@/lib/auth";
 import { isLeadership } from "@/lib/organization";
 import { systemPrisma } from "@/lib/prisma";
 import { handleApiError } from "@/lib/api-helpers";
-import { snapshotSubscription } from "@/lib/subscription-billing";
+import { calculatePeriodEnd, snapshotSubscription } from "@/lib/subscription-billing";
+import { subscriptionAmountPaise } from "@/lib/subscription-pricing";
 
 const planInput = z.object({
   plan: z.enum(["starter", "plus", "team"]),
+  period: z.enum(["monthly", "yearly"]).optional(),
+  paymentId: z.string().trim().min(1).max(128).optional(),
+  amountPaise: z.number().int().positive().optional(),
 }).strict();
 
 export async function POST(request: Request) {
@@ -18,10 +22,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Company administrators only." }, { status: 403 });
   }
   try {
-    const { plan } = planInput.parse(await request.json());
+    const { plan, period = "monthly", paymentId, amountPaise } = planInput.parse(await request.json());
     if (plan !== "starter" && razorpayDemoStatus() !== "missing") {
       return NextResponse.json({ error: "Verify the test payment to activate this plan." }, { status: 403 });
     }
+    const now = new Date();
+    const periodEnd = plan === "starter" ? null : calculatePeriodEnd(now, period);
     await systemPrisma.$transaction(async (tx) => {
       const current = await tx.organization.findUnique({
         where: { id: user.organizationId },
@@ -37,15 +43,43 @@ export async function POST(request: Request) {
       const oldSnap = snapshotSubscription(current);
       const newSnap = snapshotSubscription({
         subscriptionPlan: plan,
-        subscriptionBillingPeriod: current.subscriptionBillingPeriod,
-        subscriptionStartDate: current.subscriptionStartDate,
-        subscriptionEndDate: current.subscriptionEndDate,
+        subscriptionBillingPeriod: plan === "starter" ? current.subscriptionBillingPeriod : period,
+        subscriptionStartDate: plan === "starter" ? current.subscriptionStartDate : now,
+        subscriptionEndDate: plan === "starter" ? current.subscriptionEndDate : periodEnd,
         subscriptionSource: "SELF_SERVICE",
       });
       await tx.organization.update({
         where: { id: user.organizationId },
-        data: { subscriptionPlan: plan, subscriptionSource: "SELF_SERVICE" },
+        data: plan === "starter"
+          ? { subscriptionPlan: plan, subscriptionSource: "SELF_SERVICE" }
+          : {
+              subscriptionPlan: plan,
+              subscriptionBillingPeriod: period,
+              subscriptionStartDate: now,
+              subscriptionEndDate: periodEnd,
+              subscriptionSource: "SELF_SERVICE",
+            },
       });
+      if (plan !== "starter") {
+        const resolvedPaymentId = paymentId || `demo_${now.getTime()}`;
+        await tx.subscriptionPayment.create({
+          data: {
+            organizationId: user.organizationId,
+            plan,
+            billingPeriod: period,
+            amountPaise: amountPaise ?? subscriptionAmountPaise(plan, period),
+            currency: "INR",
+            status: "captured",
+            verified: false,
+            provider: "razorpay_demo",
+            paymentId: resolvedPaymentId,
+            invoiceRef: `INV-${resolvedPaymentId.slice(-10).toUpperCase()}`,
+            periodStart: now,
+            periodEnd,
+            verifiedAt: now,
+          },
+        });
+      }
       if (oldSnap.subscriptionPlan !== newSnap.subscriptionPlan) {
         await tx.subscriptionAuditLog.create({
           data: {

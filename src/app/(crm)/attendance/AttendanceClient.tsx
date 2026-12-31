@@ -7,8 +7,16 @@ import { SearchBox } from "@/components/SearchBox";
 import { matchesSearch } from "@/lib/search";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Clock3, MapPin } from "lucide-react";
+import { CalendarOff, Clock3, MapPin } from "lucide-react";
+import { LeaveRequestsSection } from "./LeaveRequestsSection";
 import { WorkSummaryModal } from "./WorkSummaryModal";
+import {
+  formatMinutesHm,
+  POLICY_MODE_LABELS,
+  type AttendancePolicy,
+  type PolicyEvaluationSummary,
+} from "@/lib/attendance-policy";
+import type { LeaveRequestRecord } from "@/lib/leave-requests";
 import type { AttendanceShift } from "@/lib/attendance-shift";
 import type { CheckoutReview } from "@/lib/attendance-review";
 import { useAuth } from "@/components/AppShell";
@@ -81,6 +89,12 @@ export default function AttendancePage() {
   const [summaryRecord, setSummaryRecord] = useState<Attendance | null>(null);
   const [checkoutDate, setCheckoutDate] = useState<string | null>(null);
   const [geofence, setGeofence] = useState<OfficeGeofence | null>(null);
+  const [leaveRequests, setLeaveRequests] = useState<LeaveRequestRecord[]>([]);
+  const [onLeaveTodayIds, setOnLeaveTodayIds] = useState<string[]>([]);
+  const [leaveLoading, setLeaveLoading] = useState(true);
+  const [leaveModalOpen, setLeaveModalOpen] = useState(false);
+  const [myPolicy, setMyPolicy] = useState<AttendancePolicy | null>(null);
+  const [policyEval, setPolicyEval] = useState<PolicyEvaluationSummary | null>(null);
   const sequence = useRef(0);
   const inFlight = useRef(false);
   const lastRolloverDate = useRef("");
@@ -102,13 +116,50 @@ export default function AttendancePage() {
       if (!background && requestId === sequence.current) { setData(null); setError(err instanceof Error ? err.message : "Unable to load attendance."); }
     } finally { if (requestId === sequence.current) setLoading(false); }
   }, [month, scope, staffId, teamAccess]);
-  useLiveRefresh(["attendance", "team"], () => load(true), !busy && !checkoutDate && !summaryDate);
+
+  const loadLeaves = useCallback(async () => {
+    try {
+      const res = await fetch("/api/attendance/leave", { cache: "no-store" });
+      if (!res.ok) return;
+      const json = await res.json().catch(() => null);
+      if (json) {
+        setLeaveRequests(Array.isArray(json.requests) ? json.requests : []);
+        setOnLeaveTodayIds(Array.isArray(json.onLeaveTodayIds) ? json.onLeaveTodayIds : []);
+      }
+    } finally {
+      setLeaveLoading(false);
+    }
+  }, []);
+
+  const loadPolicy = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/team/attendance-policy?mine=true&month=${encodeURIComponent(month)}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const json = await res.json().catch(() => null);
+      if (json) {
+        setMyPolicy(json.policy ?? null);
+        setPolicyEval(json.evaluation ?? null);
+      }
+    } catch {
+      // Non-blocking policy indicator.
+    }
+  }, [month]);
+
+  useLiveRefresh(["attendance", "team"], () => {
+    void load(true);
+    void loadLeaves();
+    void loadPolicy();
+  }, !busy && !checkoutDate && !summaryDate);
 
 
   useEffect(() => {
     if (!user) return;
-    void Promise.resolve().then(() => load());
-  }, [user, load]);
+    void Promise.resolve().then(() => {
+      void load();
+      void loadLeaves();
+      void loadPolicy();
+    });
+  }, [user, load, loadLeaves, loadPolicy]);
 
   useEffect(() => {
     if (!user) return;
@@ -188,7 +239,33 @@ export default function AttendancePage() {
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div><h2 className="flex items-center gap-2 font-semibold text-slate-900"><Clock3 className="h-5 w-5 text-indigo-600" />My attendance today</h2>
-          <p className="mt-2 text-sm text-slate-600">{loading ? "Loading attendance…" : !data ? "Attendance unavailable. Refresh to retry." : current ? `Checked in: ${time(current.checkInAt)}` : today ? `Completed · ${duration(today, data.today)}` : "Ready to check in"}</p>
+          <p className="mt-2 text-sm text-slate-600">{loading ? "Loading attendance…" : !data ? "Attendance unavailable. Refresh to retry." : current ? `Checked in: ${time(current.checkInAt)}` : today ? `Completed · ${duration(today, data.today)}` : user && onLeaveTodayIds.includes(user.id) ? "On approved leave today" : "Ready to check in"}</p>
+          {user && onLeaveTodayIds.includes(user.id) && (
+            <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+              <CalendarOff className="h-3 w-3" /> On Leave Today
+            </span>
+          )}
+          {myPolicy && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                {POLICY_MODE_LABELS[myPolicy.mode]} · {myPolicy.startTime}–{myPolicy.endTime} IST ·{" "}
+                {myPolicy.mode === "CORPORATE"
+                  ? `Target ${myPolicy.targetHours}h`
+                  : `Min ${myPolicy.minHours}h / ${myPolicy.targetHours}h`}
+              </span>
+              {myPolicy.mode === "CORPORATE" && policyEval && (
+                policyEval.pendingDeficitMinutes > 0 ? (
+                  <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
+                    Pending Hours (Time Bank): {formatMinutesHm(policyEval.pendingDeficitMinutes)} remaining
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                    Time Bank: 0h pending
+                  </span>
+                )
+              )}
+            </div>
+          )}
           {today?.shiftStart && today.shiftEnd && <p className="mt-1 text-sm text-slate-600">Part Time shift · {today.shiftStart}–{today.shiftEnd} IST</p>}
           {(() => {
             const rule = user ? resolveUserGeofence(user.id, geofence) : null;
@@ -201,9 +278,12 @@ export default function AttendancePage() {
             );
           })()}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button type="button" disabled={busy || loading || !data || !!current || !!today} onClick={() => void mark("CHECK_IN")} className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-40">Check In</button>
           <button type="button" disabled={busy || loading || !current} onClick={() => { if (current) { setError(""); setCheckoutDate(current.workDate); } }} className="rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-40">Check Out</button>
+          <button type="button" onClick={() => setLeaveModalOpen(true)} className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900 hover:bg-amber-100">
+            <CalendarOff className="h-4 w-4" /> Request Leave
+          </button>
         </div>
       </div>
       <p className="mt-4 text-xs text-slate-500">Allow location when prompted. Coordinates and GPS accuracy are saved only when you check in or out. One attendance record per IST day; worked hours include breaks. A missed checkout is marked in history and does not block the next day’s check-in.</p>
@@ -214,6 +294,19 @@ export default function AttendancePage() {
     </section>
     {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{error}<button type="button" onClick={() => void load()} disabled={busy} className="ml-3 font-semibold underline">Refresh status</button></div>}
     {message && <p role="status" className="text-sm font-medium text-indigo-700">{message}</p>}
+    <LeaveRequestsSection
+      requests={leaveRequests}
+      loading={leaveLoading}
+      teamAccess={teamAccess}
+      currentUserId={user?.id}
+      modalOpen={leaveModalOpen}
+      onOpenModal={() => setLeaveModalOpen(true)}
+      onCloseModal={() => setLeaveModalOpen(false)}
+      onChanged={async () => {
+        await loadLeaves();
+        await loadPolicy();
+      }}
+    />
     <section className="rounded-2xl border border-slate-200 bg-white shadow-2xs">
       <div className="flex flex-wrap items-end gap-3 border-b border-slate-100 p-5">
         <div className="mr-auto"><h2 className="font-semibold text-slate-900">Attendance history</h2><p className="mt-1 text-xs text-slate-500">{loading ? "Loading…" : `${data?.records.length ?? 0} records · ${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}m completed`}</p></div>
@@ -232,7 +325,32 @@ export default function AttendancePage() {
           <td className="px-5 py-4"><Location latitude={record.checkInLatitude} longitude={record.checkInLongitude} accuracy={record.checkInAccuracy} /></td>
           <td className="whitespace-nowrap px-5 py-4">{record.checkOutAt ? time(record.checkOutAt) : <span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700">{record.workDate < (data?.today || "") ? "Missing checkout" : "Checked in"}</span>}</td>
           <td className="px-5 py-4"><Location latitude={record.checkOutLatitude} longitude={record.checkOutLongitude} accuracy={record.checkOutAccuracy} /></td>
-          <td className="whitespace-nowrap px-5 py-4">{duration(record, data?.today || "")}</td>
+          <td className="whitespace-nowrap px-5 py-4">
+            <div>{duration(record, data?.today || "")}</div>
+            {scope === "mine" && policyEval?.byDate[record.workDate] && policyEval.byDate[record.workDate].status !== "IN_PROGRESS" && (() => {
+              const ev = policyEval.byDate[record.workDate];
+              if (ev.status === "DEFICIT") {
+                return (
+                  <span className="mt-1 inline-block rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
+                    Shortfall -{formatMinutesHm(-ev.deltaMinutes)}
+                  </span>
+                );
+              }
+              if (ev.status === "COVERED_BY_LEAVE") {
+                return (
+                  <span className="mt-1 inline-block rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                    Leave Covered
+                  </span>
+                );
+              }
+              return (
+                <span className="mt-1 inline-block rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                  {ev.status === "GRACE_MET" ? "Grace OK" : "Target Met"}
+                  {ev.deltaMinutes > 0 ? ` (+${formatMinutesHm(ev.deltaMinutes)})` : ""}
+                </span>
+              );
+            })()}
+          </td>
         </tr>) : <tr><td colSpan={6} className="p-8 text-center text-slate-400">{error ? "Attendance could not be loaded." : search ? "No attendance records match your search." : "No attendance records for this month."}</td></tr>}</tbody>
       </table></div>
     </section>

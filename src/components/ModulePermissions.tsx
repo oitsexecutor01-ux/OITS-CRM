@@ -134,9 +134,30 @@ export function ModulePermissions({
 
       <fieldset className="mb-3 min-w-0 rounded-lg border border-border bg-muted/20 p-3">
         <legend className="px-1 text-xs font-semibold">Show in staff sidebar</legend>
-        <p className="mb-2 text-[11px] text-muted-foreground">
-          Independent from the permission table below. Selecting &ldquo;All&rdquo; in the table will not change sidebar visibility.
-        </p>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] text-muted-foreground">
+            Independent from the permission table below. Selecting &ldquo;All&rdquo; in the table will not change sidebar visibility.
+          </p>
+          {onHiddenSidebarChange && (
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-foreground">
+              <input
+                type="checkbox"
+                checked={
+                  SIDEBAR_VISIBILITY_FEATURES.every(f => !hiddenSet.has(f.id)) &&
+                  (!canGrantFinanceFullAccess || selectedSet.has(FINANCE_FULL_ACCESS_PERMISSION))
+                }
+                onChange={event => {
+                  const checked = event.target.checked;
+                  onHiddenSidebarChange(checked ? [] : SIDEBAR_VISIBILITY_FEATURES.map(f => f.id));
+                  if (canGrantFinanceFullAccess) {
+                    toggle([FINANCE_FULL_ACCESS_PERMISSION], checked);
+                  }
+                }}
+              />
+              Select all
+            </label>
+          )}
+        </div>
         <div className="grid gap-2 sm:grid-cols-2">
           {canGrantFinanceFullAccess && (
             <label className="flex items-center gap-2 text-xs">

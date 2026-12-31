@@ -38,6 +38,7 @@ interface AssignableStaff {
   name: string;
   role: string;
   isSelf?: boolean;
+  onLeave?: boolean;
 }
 
 interface TemplateView extends RegularTaskTemplate {
@@ -145,7 +146,7 @@ export default function RegularTasksClient() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"mine" | "checklist" | "templates">("checklist");
-  const [statusFilter, setStatusFilter] = useState<"all" | "PENDING" | "COMPLETED" | "MISSED">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "PENDING" | "COMPLETED" | "MISSED" | "ON_LEAVE">("all");
   const [staffFilter, setStaffFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -745,7 +746,7 @@ export default function RegularTasksClient() {
       <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 md:flex-row md:items-center md:justify-between">
         <div className="flex flex-wrap items-center gap-1.5">
           {(activeTab === "checklist" || activeTab === "mine") &&
-            (["all", "PENDING", "COMPLETED", "MISSED"] as const).map((k) => (
+            (["all", "PENDING", "COMPLETED", "MISSED", "ON_LEAVE"] as const).map((k) => (
               <button
                 key={k}
                 type="button"
@@ -757,7 +758,7 @@ export default function RegularTasksClient() {
                     : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100",
                 )}
               >
-                {k === "all" ? "All" : k === "PENDING" ? "Pending" : k === "COMPLETED" ? "Completed" : "Missed"}
+                {k === "all" ? "All" : k === "PENDING" ? "Pending" : k === "COMPLETED" ? "Completed" : k === "ON_LEAVE" ? "Leave" : "Missed"}
               </button>
             ))}
           {activeTab !== "mine" && staffOptions.length > 1 && (
@@ -819,8 +820,10 @@ export default function RegularTasksClient() {
               {filteredEntries.map((entry) => {
                 const isDone = entry.status === "COMPLETED";
                 const isMissed = entry.status === "MISSED";
+                const isOnLeave = entry.status === "ON_LEAVE";
                 const isDue =
                   !isDone &&
+                  !isOnLeave &&
                   date === today &&
                   !!entry.dueTime &&
                   nowHHMM >= entry.dueTime;
@@ -830,7 +833,7 @@ export default function RegularTasksClient() {
                     key={`${entry.routineId}-${entry.workDate}`}
                     className={cn(
                       "flex flex-col gap-3 px-5 py-4 transition sm:flex-row sm:items-start sm:justify-between",
-                      isDone ? "bg-emerald-50/30" : isMissed ? "bg-rose-50/30" : "hover:bg-slate-50/70",
+                      isDone ? "bg-emerald-50/30" : isOnLeave ? "bg-amber-50/40" : isMissed ? "bg-rose-50/30" : "hover:bg-slate-50/70",
                     )}
                   >
                     <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -883,6 +886,11 @@ export default function RegularTasksClient() {
                               Carry-forward
                             </span>
                           )}
+                          {isOnLeave && (
+                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                              Leave
+                            </span>
+                          )}
                         </div>
                         {entry.description && (
                           <p className="whitespace-pre-wrap break-words text-xs text-slate-600">
@@ -910,19 +918,21 @@ export default function RegularTasksClient() {
                           "rounded-full border px-2.5 py-0.5 text-[10px] font-semibold",
                           isDone
                             ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                            : isMissed
-                              ? "border-rose-200 bg-rose-50 text-rose-700"
-                              : "border-amber-200 bg-amber-50 text-amber-700",
+                            : isOnLeave
+                              ? "border-amber-200 bg-amber-100 text-amber-800"
+                              : isMissed
+                                ? "border-rose-200 bg-rose-50 text-rose-700"
+                                : "border-amber-200 bg-amber-50 text-amber-700",
                         )}
                       >
-                        {isDone ? "Completed" : isMissed ? "Missed" : "Pending"}
+                        {isDone ? "Completed" : isOnLeave ? "Leave" : isMissed ? "Missed" : "Pending"}
                       </span>
                       {entry.completedAt && (
                         <span className="text-[11px] text-slate-500">
                           {formatTime(entry.completedAt)}
                         </span>
                       )}
-                      {!isDone && (
+                      {!isDone && !isOnLeave && (
                         <button
                           type="button"
                           disabled={busyId === entry.routineId}
@@ -932,6 +942,33 @@ export default function RegularTasksClient() {
                           Mark Done
                         </button>
                       )}
+                      {entry.canManage && (() => {
+                        const tpl = data.templates.find((t) => t.id === entry.routineId);
+                        if (!tpl) return null;
+                        return (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(tpl)}
+                              title="Edit routine"
+                              aria-label={`Edit ${entry.title}`}
+                              className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyId === entry.routineId}
+                              onClick={() => void deleteTemplate(tpl)}
+                              title="Delete routine"
+                              aria-label={`Delete ${entry.title}`}
+                              className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50 disabled:opacity-40"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </li>
                 );
@@ -1275,6 +1312,7 @@ export default function RegularTasksClient() {
                       <strong className="block truncate">
                         {staff.name}
                         {staff.isSelf ? " (Me)" : ""}
+                        {staff.onLeave ? " (On Leave)" : ""}
                       </strong>
                       <span className="text-[10px] text-slate-500">{formatRole(staff.role)}</span>
                     </span>

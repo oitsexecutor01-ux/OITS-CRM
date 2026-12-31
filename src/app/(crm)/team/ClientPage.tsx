@@ -10,7 +10,10 @@ import { TeamOrganizationChart } from "@/components/TeamOrganizationChart";
 import { Modal } from "@/components/Modal";
 import { TeamAttendanceLocationModal } from "./TeamAttendanceLocationModal";
 import { TeamPageAccessModal } from "./TeamPageAccessModal";
+import { TeamSalaryModal } from "./TeamSalaryModal";
 import type { AdminPageAccessMap } from "@/lib/admin-page-access";
+import { POLICY_MODE_LABELS, POLICY_MODES, type AttendancePolicy, type PolicyMode } from "@/lib/attendance-policy";
+import { formatSalaryRate, SALARY_TYPE_LABELS, SALARY_TYPES, type SalaryProfile, type SalaryType } from "@/lib/salary";
 import { ModulePermissions } from "@/components/ModulePermissions";
 import { ORG_LABELS, DEPARTMENT_LABELS, isLeadership, creatableRoles, reportingBranchIds } from "@/lib/organization";
 import type { AttendanceSchedule } from "@/lib/attendance-shift";
@@ -19,7 +22,7 @@ import { assignableStaffPermissions, hasUserPermission, permissionsForRole, ROLE
 import { planLimits } from "@/lib/subscription-limits";
 import { SIDEBAR_VISIBILITY_FEATURES } from "@/lib/sidebar-features";
 import { SearchBox } from "@/components/SearchBox";
-import { Check, Copy, Link2, Loader2, MapPin, Pencil, ShieldCheck, Trash2 } from "lucide-react";
+import { Check, Copy, Link2, Loader2, MapPin, Pencil, Share2, ShieldCheck, Trash2, Wallet } from "lucide-react";
 import { matchesSearch } from "@/lib/search";
 
 const RADIUS_PRESETS = [50, 100, 200, 500] as const;
@@ -50,6 +53,17 @@ export default function TeamPage() {
   const [locationTarget, setLocationTarget] = useState<Member | null>(null);
   const [pageAccessGrants, setPageAccessGrants] = useState<AdminPageAccessMap>({});
   const [pageAccessTarget, setPageAccessTarget] = useState<Member | null>(null);
+  const [salaryProfiles, setSalaryProfiles] = useState<Record<string, SalaryProfile>>({});
+  const [salaryModalOpen, setSalaryModalOpen] = useState(false);
+  const [salaryTargetId, setSalaryTargetId] = useState<string | undefined>(undefined);
+  const [salaryBasis, setSalaryBasis] = useState<"NONE" | SalaryType>("NONE");
+  const [salaryAmount, setSalaryAmount] = useState("");
+  const [attendancePolicies, setAttendancePolicies] = useState<Record<string, AttendancePolicy>>({});
+  const [policyMode, setPolicyMode] = useState<PolicyMode>("FLEXIBLE");
+  const [policyStartTime, setPolicyStartTime] = useState("09:30");
+  const [policyEndTime, setPolicyEndTime] = useState("18:30");
+  const [policyTargetHours, setPolicyTargetHours] = useState("10");
+  const [policyMinHours, setPolicyMinHours] = useState("9");
   const [attMode, setAttMode] = useState<AttendanceMode>("none");
   const [attLat, setAttLat] = useState("");
   const [attLng, setAttLng] = useState("");
@@ -76,6 +90,22 @@ export default function TeamPage() {
         .then((d) => {
           if (!active || !d?.grants) return;
           setPageAccessGrants(d.grants);
+        })
+        .catch(() => {});
+    }
+    if (isLeadership(user) || user.manageTeam) {
+      fetch("/api/team/salary", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!active || !d?.profiles) return;
+          setSalaryProfiles(d.profiles);
+        })
+        .catch(() => {});
+      fetch("/api/team/attendance-policy", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!active || !d?.policies) return;
+          setAttendancePolicies(d.policies);
         })
         .catch(() => {});
     }
@@ -106,8 +136,30 @@ export default function TeamPage() {
     } else {
       setAttMode("none"); setAttLat(""); setAttLng(""); setAttRadiusMode("50"); setAttCustomRadius("50");
     }
+    const existingSalary = member ? salaryProfiles[member.id] : undefined;
+    if (existingSalary && existingSalary.baseAmount > 0) {
+      setSalaryBasis(existingSalary.salaryType);
+      setSalaryAmount(String(existingSalary.baseAmount));
+    } else {
+      setSalaryBasis("NONE");
+      setSalaryAmount("");
+    }
+    const existingPolicy = member ? attendancePolicies[member.id] : undefined;
+    if (existingPolicy) {
+      setPolicyMode(existingPolicy.mode);
+      setPolicyStartTime(existingPolicy.startTime);
+      setPolicyEndTime(existingPolicy.endTime);
+      setPolicyTargetHours(String(existingPolicy.targetHours));
+      setPolicyMinHours(String(existingPolicy.minHours));
+    } else {
+      setPolicyMode("FLEXIBLE");
+      setPolicyStartTime("09:30");
+      setPolicyEndTime("18:30");
+      setPolicyTargetHours("10");
+      setPolicyMinHours("9");
+    }
     setOpen(true);
-  }, [user?.id, geofence]);
+  }, [user?.id, geofence, salaryProfiles, attendancePolicies]);
   useEffect(() => {
     if (!canManage || atUserLimit || new URLSearchParams(window.location.search).get("action") !== "add") return;
     let cancelled = false;
@@ -142,6 +194,23 @@ export default function TeamPage() {
     } catch {
       setError("Select and copy the invitation link.");
     }
+  }
+  async function shareInvite() {
+    if (!inviteUrl) return;
+    const shareText = `${inviteTitle}${inviteMemberName ? ` for ${inviteMemberName}` : ""} (valid for 7 days): ${inviteUrl}`;
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: inviteTitle,
+          text: shareText,
+          url: inviteUrl,
+        });
+        return;
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") return;
+      }
+    }
+    await copyInvite();
   }
   function closeInviteModal() {
     if (inviteLoading) return;
@@ -210,6 +279,45 @@ export default function TeamPage() {
           if (gJson.geofence) setGeofence(gJson.geofence);
         }
       }
+      if (targetId && salaryBasis !== "NONE" && (isLeadership(user!) || user?.manageTeam)) {
+        const parsedAmount = Number(salaryAmount);
+        if (Number.isFinite(parsedAmount) && parsedAmount >= 0) {
+          const existingProfile = salaryProfiles[targetId];
+          const sRes = await fetch("/api/team/salary", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              userId: targetId,
+              salaryType: salaryBasis,
+              baseAmount: parsedAmount,
+              workingDaysPerMonth: existingProfile?.workingDaysPerMonth ?? 26,
+              workingHoursPerDay: existingProfile?.workingHoursPerDay ?? 8,
+              allowances: existingProfile?.allowances ?? 0,
+              deductions: existingProfile?.deductions ?? 0,
+            }),
+          });
+          const sJson = await sRes.json().catch(() => ({}));
+          if (sRes.ok && sJson.profiles) setSalaryProfiles(sJson.profiles);
+        }
+      }
+      if (targetId && (isLeadership(user!) || user?.manageTeam)) {
+        const pRes = await fetch("/api/team/attendance-policy", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            userId: targetId,
+            mode: policyMode,
+            startTime: policyStartTime || "09:30",
+            endTime: policyEndTime || "18:30",
+            targetHours: Math.max(1, Math.min(24, Number(policyTargetHours) || 10)),
+            minHours: policyMode === "CORPORATE"
+              ? Math.max(1, Math.min(24, Number(policyTargetHours) || 10))
+              : Math.max(1, Math.min(24, Number(policyMinHours) || 9)),
+          }),
+        });
+        const pJson = await pRes.json().catch(() => ({}));
+        if (pRes.ok && pJson.policies) setAttendancePolicies(pJson.policies);
+      }
       await load(); setOpen(false);
       if (!editing && form.invite) {
         try { await invite(d.user.id, d.user.name || form.name, false); }
@@ -230,16 +338,30 @@ export default function TeamPage() {
       : rule.mode === "exempt"
         ? <span className="inline-flex rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-700">Field work</span>
         : <span className="inline-flex rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-xs font-medium text-indigo-700">Restricted · {rule.radiusMeters}m</span>;
-    return canSetMemberLocation(m) ? (
-      <button type="button" onClick={() => setLocationTarget(m)} title="Set attendance location" className="cursor-pointer transition hover:opacity-80">
-        {pill}
-      </button>
-    ) : pill;
+    return <div className="space-y-1">
+      {canSetMemberLocation(m) ? (
+        <button type="button" onClick={() => setLocationTarget(m)} title="Set attendance location" className="cursor-pointer transition hover:opacity-80">
+          {pill}
+        </button>
+      ) : pill}
+      {attendancePolicies[m.id] && (
+        <div className="text-[11px] text-muted-foreground">
+          {attendancePolicies[m.id].mode === "CORPORATE"
+            ? `Corporate · ${attendancePolicies[m.id].targetHours}h (${attendancePolicies[m.id].startTime}–${attendancePolicies[m.id].endTime})`
+            : `Flexible · ${attendancePolicies[m.id].minHours}/${attendancePolicies[m.id].targetHours}h (${attendancePolicies[m.id].startTime}–${attendancePolicies[m.id].endTime})`}
+        </div>
+      )}
+    </div>;
   };
   const actions = (m: Member) => (canManage && (!m.isOwner || m.id === user?.id)) || canSetMemberLocation(m) ? <span className="inline-flex flex-wrap items-center gap-1.5">
     {canManage && (!m.isOwner || m.id === user?.id) && (
       <button type="button" onClick={() => start(m)} className={`${actionBtn} border-border bg-background text-foreground hover:bg-muted`}>
         <Pencil className="h-3.5 w-3.5" />Edit
+      </button>
+    )}
+    {user && (isLeadership(user) || user.manageTeam) && (
+      <button type="button" onClick={() => { setSalaryTargetId(m.id); setSalaryModalOpen(true); }} className={`${actionBtn} border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100`}>
+        <Wallet className="h-3.5 w-3.5" />Salary
       </button>
     )}
     {canSetMemberLocation(m) && (
@@ -264,7 +386,7 @@ export default function TeamPage() {
     )}
   </span> : null;
   return <div className="space-y-5">
-    <header className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-bold">Team & Roles</h1>{canManage && <button type="button" className={button} disabled={atUserLimit} title={atUserLimit ? `${plan === "plus" ? "Plus" : "Starter"} plan allows up to ${maxUsers} users. Upgrade to add more.` : undefined} onClick={() => start()}>Add Team Member</button>}</header>
+    <header className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-bold">Team & Roles</h1><div className="flex flex-wrap gap-2">{user && (isLeadership(user) || user.manageTeam) && <button type="button" className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100" onClick={() => { setSalaryTargetId(members[0]?.id); setSalaryModalOpen(true); }}><Wallet className="h-4 w-4" />Salary Calculator</button>}{canManage && <button type="button" className={button} disabled={atUserLimit} title={atUserLimit ? `${plan === "plus" ? "Plus" : "Starter"} plan allows up to ${maxUsers} users. Upgrade to add more.` : undefined} onClick={() => start()}>Add Team Member</button>}</div></header>
     {canManage && atUserLimit && (
       <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/60 bg-amber-50 px-4 py-3 text-sm text-amber-900">
         <span>{plan === "plus" ? "Plus" : "Starter"} plan limit reached ({members.length}/{maxUsers} users). Upgrade to {plan === "plus" ? "Team" : "Plus"} to add more team members.</span>
@@ -273,7 +395,7 @@ export default function TeamPage() {
     )}
     {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
     <div className="flex gap-3"><div className="flex-1"><SearchBox value={search} onChange={setSearch} label="Search team" placeholder="Name, role or department…" /></div><button className="shrink-0 whitespace-nowrap rounded-lg border border-border bg-background px-4 py-2 text-sm" onClick={() => setTree(!tree)}>{tree ? "List view" : "Tree view"}</button></div>
-    {tree ? <TeamOrganizationChart members={members} search={search} currentUserId={user?.id} renderActions={actions} /> : <div className="overflow-x-auto rounded-xl border border-border bg-card"><table className="w-full text-left text-sm"><thead><tr>{["Name", "Role", "Department", "Reports To", "Attendance", "Status", "Actions"].map(t => <th className="p-3" key={t}>{t}</th>)}</tr></thead><tbody>{members.filter(m => matchesSearch(search, m.name, m.email, label(m), department(m))).map(m => <tr className="border-t border-border" key={m.id}><td className="p-3">{m.name}<p className="text-xs text-muted-foreground">{m.email}</p></td><td className="p-3">{label(m)}{m.isOwner && <p className="text-xs text-muted-foreground">Company owner</p>}</td><td className="p-3">{department(m) || "—"}</td><td className="p-3">{m.reportsTo?.name || "—"}</td><td className="p-3">{attendanceBadge(m)}</td><td className="p-3">{m.isActive ? "Active" : "Inactive / invited"}</td><td className="p-3">{actions(m)}</td></tr>)}</tbody></table></div>}
+    {tree ? <TeamOrganizationChart members={members} search={search} currentUserId={user?.id} renderActions={actions} /> : <div className="overflow-x-auto rounded-xl border border-border bg-card"><table className="w-full text-left text-sm"><thead><tr>{["Name", "Role", "Department", "Reports To", "Attendance", "Salary", "Status", "Actions"].map(t => <th className="p-3" key={t}>{t}</th>)}</tr></thead><tbody>{members.filter(m => matchesSearch(search, m.name, m.email, label(m), department(m))).map(m => <tr className="border-t border-border" key={m.id}><td className="p-3">{m.name}<p className="text-xs text-muted-foreground">{m.email}</p></td><td className="p-3">{label(m)}{m.isOwner && <p className="text-xs text-muted-foreground">Company owner</p>}</td><td className="p-3">{department(m) || "—"}</td><td className="p-3">{m.reportsTo?.name || "—"}</td><td className="p-3">{attendanceBadge(m)}</td><td className="p-3 text-xs font-medium">{formatSalaryRate(salaryProfiles[m.id])}</td><td className="p-3">{m.isActive ? "Active" : "Inactive / invited"}</td><td className="p-3">{actions(m)}</td></tr>)}</tbody></table></div>}
     <Modal open={open} onClose={() => { if (!busy) setOpen(false); }} title={editing ? "Edit team member" : "Add team member"}><form className="space-y-4" onSubmit={save}>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="grid gap-1 text-sm">Name<input required maxLength={100} className={field} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
@@ -295,10 +417,10 @@ export default function TeamPage() {
           <label className="grid gap-1 text-sm">End time (IST)<input type="time" required className={field} value={form.shiftEnd} onChange={event => setForm({ ...form, shiftEnd: event.target.value })} /></label>
         </div>}
       </>}
-      {!editing?.isOwner && <><label className="grid gap-1 text-sm">Reports To<select required className={field} value={form.reportsToId} onChange={e => setForm({ ...form, reportsToId: e.target.value })}><option value="">Choose reporting person</option>{parents.map(m => <option key={m.id} value={m.id}>{m.name} · {label(m)}</option>)}</select></label><label className="flex gap-2 text-sm"><input type="checkbox" checked={form.manageTeam} onChange={e => setForm({ ...form, manageTeam: e.target.checked })} />Allow team management</label><ModulePermissions available={eligiblePermissions} selected={form.permissions} onChange={permissions => setForm(current => ({ ...current, permissions }))} hiddenSidebarItems={form.hiddenSidebarItems} onHiddenSidebarChange={hiddenSidebarItems => setForm(current => ({ ...current, hiddenSidebarItems }))} /></>}
+      {!editing?.isOwner && <><label className="grid gap-1 text-sm">Reports To<select required className={field} value={form.reportsToId} onChange={e => setForm({ ...form, reportsToId: e.target.value })}><option value="">Choose reporting person</option>{parents.map(m => <option key={m.id} value={m.id}>{m.name} · {label(m)}</option>)}</select></label><label className="flex gap-2 text-sm"><input type="checkbox" checked={form.manageTeam} onChange={e => setForm({ ...form, manageTeam: e.target.checked })} />Allow team management (Staff can manage own team)</label><ModulePermissions available={eligiblePermissions} selected={form.permissions} onChange={permissions => setForm(current => ({ ...current, permissions }))} hiddenSidebarItems={form.hiddenSidebarItems} onHiddenSidebarChange={hiddenSidebarItems => setForm(current => ({ ...current, hiddenSidebarItems }))} /></>}
       {canEditGeofence && (!editing || manageableIds === null || manageableIds.includes(editing.id)) && (
         <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3.5">
-          <div className="text-sm font-semibold">Attendance Location</div>
+          <div className="text-sm font-semibold">Attendance Location (optional)</div>
           <div className="grid grid-cols-3 gap-2">
             {([["none", "Not set"], ["restricted", "Restricted"], ["field", "Field work"]] as const).map(([value, lbl]) => (
               <button key={value} type="button" onClick={() => { setAttMode(value); setFormError(""); }} className={`rounded-lg border px-2 py-2 text-xs font-semibold transition ${attMode === value ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background hover:bg-muted/40"}`}>{lbl}</button>
@@ -318,6 +440,72 @@ export default function TeamPage() {
               </div>
             </div>
           )}
+        </div>
+      )}
+      {user && (isLeadership(user) || user.manageTeam) && (
+        <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3.5">
+          <div className="text-sm font-semibold">Attendance Policy (optional)</div>
+          <div className="grid grid-cols-2 gap-2">
+            {POLICY_MODES.map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setPolicyMode(mode)}
+                className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                  policyMode === mode
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-background hover:bg-muted/40"
+                }`}
+              >
+                {POLICY_MODE_LABELS[mode]}
+              </button>
+            ))}
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="grid gap-1 text-xs text-muted-foreground">
+              Start Time (IST)
+              <input type="time" className={field} value={policyStartTime} onChange={e => setPolicyStartTime(e.target.value)} />
+            </label>
+            <label className="grid gap-1 text-xs text-muted-foreground">
+              End Time (IST)
+              <input type="time" className={field} value={policyEndTime} onChange={e => setPolicyEndTime(e.target.value)} />
+            </label>
+            <label className="grid gap-1 text-xs text-muted-foreground">
+              Daily Target (hrs)
+              <input type="number" min={1} max={24} step="0.5" className={field} value={policyTargetHours} onChange={e => setPolicyTargetHours(e.target.value)} />
+            </label>
+            {policyMode === "FLEXIBLE" && (
+              <label className="grid gap-1 text-xs text-muted-foreground">
+                Min Hours for Full Day
+                <input type="number" min={1} max={24} step="0.5" className={field} value={policyMinHours} onChange={e => setPolicyMinHours(e.target.value)} />
+              </label>
+            )}
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            {policyMode === "CORPORATE"
+              ? "Strict (Corporate): Shortfall below daily target is tracked in Time Bank as pending hours until covered by extra work or approved Hourly Leave."
+              : "Standard (Flexible): Completing at least the minimum hours counts as a full day."}
+          </p>
+        </div>
+      )}
+      {user && (isLeadership(user) || user.manageTeam) && (
+        <div className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3.5">
+          <div className="text-sm font-semibold">Salary (optional)</div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="grid gap-1 text-xs text-muted-foreground">
+              Salary Basis
+              <select className={field} value={salaryBasis} onChange={e => setSalaryBasis(e.target.value as "NONE" | SalaryType)}>
+                <option value="NONE">Not set</option>
+                {SALARY_TYPES.map(t => <option key={t} value={t}>{SALARY_TYPE_LABELS[t]}</option>)}
+              </select>
+            </label>
+            {salaryBasis !== "NONE" && (
+              <label className="grid gap-1 text-xs text-muted-foreground">
+                {salaryBasis === "HOURLY" ? "Amount per Hour (₹)" : salaryBasis === "DAILY" ? "Amount per Day (₹)" : "Monthly Amount (₹)"}
+                <input type="number" min={0} step="any" placeholder="e.g. 100" className={field} value={salaryAmount} onChange={e => setSalaryAmount(e.target.value)} />
+              </label>
+            )}
+          </div>
         </div>
       )}
       {!editing && <label className="flex gap-2 text-sm"><input type="checkbox" checked={form.invite} onChange={e => setForm({ ...form, invite: e.target.checked })} />Invite staff to set their own password</label>}
@@ -351,6 +539,9 @@ export default function TeamPage() {
             <button type="button" onClick={closeInviteModal} className="rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium hover:bg-slate-50">
               Close
             </button>
+            <button type="button" onClick={() => void shareInvite()} className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium hover:bg-slate-50">
+              <Share2 className="h-4 w-4" />Share
+            </button>
             <button type="button" onClick={() => void copyInvite()} className={`${button} inline-flex items-center gap-2`}>
               {copied ? <><Check className="h-4 w-4" />Copied!</> : <><Copy className="h-4 w-4" />Copy link</>}
             </button>
@@ -375,5 +566,12 @@ export default function TeamPage() {
         onSaved={(next) => setPageAccessGrants(next)}
       />
     )}
+    <TeamSalaryModal
+      open={salaryModalOpen}
+      initialMemberId={salaryTargetId}
+      members={members.map(m => ({ id: m.id, name: m.name }))}
+      onClose={() => setSalaryModalOpen(false)}
+      onSaved={(next) => setSalaryProfiles(next)}
+    />
   </div>;
 }

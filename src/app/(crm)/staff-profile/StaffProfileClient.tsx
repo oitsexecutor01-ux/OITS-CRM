@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { StaffSalaryTab } from "./StaffSalaryTab";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -20,7 +21,7 @@ import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { attendanceDate } from "@/lib/attendance";
 import { cn } from "@/lib/utils";
 
-type TabId = "attendance" | "tasks" | "sales" | "finance";
+type TabId = "attendance" | "tasks" | "sales" | "finance" | "salary";
 
 interface StaffOption {
   id: string;
@@ -530,6 +531,11 @@ export default function StaffProfileClient() {
                 label: "Expenses & Wallet",
                 count: profile.finance.expenses.length + profile.finance.allocations.length,
               },
+              {
+                id: "salary" as TabId,
+                label: "Salary",
+                count: data.staffList.length || 1,
+              },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -775,6 +781,9 @@ export default function StaffProfileClient() {
               </div>
             </div>
           )}
+
+          {/* TAB 5: Staff Salary */}
+          {activeTab === "salary" && <StaffSalaryTab />}
         </>
       )}
     </div>

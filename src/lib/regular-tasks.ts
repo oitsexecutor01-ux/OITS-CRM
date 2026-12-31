@@ -73,7 +73,7 @@ export interface RegularTaskEntryView {
   daysOfWeek: number[];
   dueTime: string | null;
   carryForward: boolean;
-  status: "COMPLETED" | "PENDING" | "MISSED";
+  status: "COMPLETED" | "PENDING" | "MISSED" | "ON_LEAVE";
   note: string;
   completedAt: string | null;
   isOwn: boolean;

@@ -8,6 +8,7 @@ import { attendanceShiftData } from "@/lib/attendance-shift";
 import { createUserSchema } from "@/lib/validators";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { crmReadScopes, teamUserSelect } from "@/lib/org-access";
+import { getOnLeaveUserIds } from "@/lib/leave-requests-server";
 import { creatableRoles, DEPARTMENT_DIVISIONS, isLowerRole } from "@/lib/organization";
 
 export async function GET() {
@@ -15,10 +16,13 @@ export async function GET() {
   if (errorResponse) return errorResponse;
   try {
     const scope = await crmReadScopes(user);
-    const users = await prisma.user.findMany({
-      where: { id: scope.ownerIds, archivedAt: null }, orderBy: [{ isActive: "desc" }, { createdAt: "asc" }], select: teamUserSelect,
-    });
-    return NextResponse.json({ users });
+    const [users, onLeaveIds] = await Promise.all([
+      prisma.user.findMany({
+        where: { id: scope.ownerIds, archivedAt: null }, orderBy: [{ isActive: "desc" }, { createdAt: "asc" }], select: teamUserSelect,
+      }),
+      getOnLeaveUserIds(user.organizationId),
+    ]);
+    return NextResponse.json({ users: users.map((u) => ({ ...u, onLeave: onLeaveIds.has(u.id) })) });
   } catch (error) {
     return handleApiError(error);
   }

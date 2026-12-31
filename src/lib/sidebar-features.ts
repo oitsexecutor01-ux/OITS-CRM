@@ -1,6 +1,6 @@
 export const SIDEBAR_VISIBILITY_FEATURES = [
   { id: "whatsapp", label: "WhatsApp Inbox & Integrations", routes: ["/whatsapp", "/integrations"] },
-  { id: "notes", label: "My Notes", routes: ["/notes"] },
+  { id: "notes", label: "My Notes", routes: ["/notes", "/daily-diary"] },
   { id: "handoffs", label: "Delivery Handoffs", routes: ["/handoffs"] },
   { id: "leads", label: "Data, Leads & Campaigns", routes: ["/data", "/leads", "/campaigns"] },
   { id: "companies", label: "Campaign", routes: ["/companies"] },

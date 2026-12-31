@@ -19,13 +19,18 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  Music,
+  Play,
   Plus,
+  Square,
+  Upload,
 } from "lucide-react";
+import { AlertSoundSettings } from "@/components/AlertSoundSettings";
 import { useAuth } from "@/components/AppShell";
 import { canEditWork } from "@/lib/work-permissions";
 import { Modal } from "@/components/Modal";
 import { showBrowserNotification } from "@/lib/alarm";
-import { reminderSoundId } from "@/lib/alert-sounds";
+import { defaultSoundPreferences, readMp3, reminderSoundId, type CustomSound } from "@/lib/alert-sounds";
 import { useAlertSounds } from "@/components/AlertSoundProvider";
 import { formatInTimezone, toIstDateTimeInput } from "@/lib/timezone";
 import { attendanceDate } from "@/lib/attendance";
@@ -50,7 +55,8 @@ interface ReminderRow {
 
 export default function RemindersPage() {
   const { user } = useAuth();
-  const { notify } = useAlertSounds();
+  const { notify, preferences, preview, saveReminderSound, stop } = useAlertSounds();
+  const [soundOpen, setSoundOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [date, setDate] = useState(() => attendanceDate());
   const [error, setError] = useState("");
@@ -73,6 +79,10 @@ export default function RemindersPage() {
     record.name, record.contactName, record.callPhone, record.city, record.owner));
   const [message, setMessage] = useState("");
   const [remindAt, setRemindAt] = useState("");
+  const [ringtoneMode, setRingtoneMode] = useState<"default" | "custom">("default");
+  const [customRingtone, setCustomRingtone] = useState<CustomSound | null>(null);
+  const [ringtoneError, setRingtoneError] = useState("");
+  const ringtoneUploadRef = useRef(0);
   const [createError, setCreateError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -109,6 +119,10 @@ export default function RemindersPage() {
     setSelectedData(null);
     setDataSearch("");
     setDataStatus("loading");
+    setRingtoneMode("default");
+    setCustomRingtone(null);
+    setRingtoneError("");
+    ringtoneUploadRef.current++;
     setRemindAt(toIstDateTimeInput(new Date(Date.now() + 15 * 60 * 1000)));
     setCreateOpen(true);
     try {
@@ -161,6 +175,10 @@ export default function RemindersPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
+    if (ringtoneMode === "custom" && !customRingtone) {
+      setCreateError("Choose an MP3 file for this reminder or select Saved Reminder Sound.");
+      return;
+    }
     setSubmitting(true);
     setCreateError("");
     try {
@@ -174,12 +192,19 @@ export default function RemindersPage() {
         setCreateError(json.error || "Unable to schedule reminder.");
         return;
       }
+      if (ringtoneMode === "custom" && customRingtone && json.reminder?.id) {
+        await saveReminderSound(json.reminder.id, customRingtone);
+      }
+      stop();
       setCreateOpen(false);
       setTitle("");
       setMessage("");
+      setRingtoneMode("default");
+      setCustomRingtone(null);
+      setRingtoneError("");
       void loadReminders();
-    } catch {
-      setCreateError("Network error while scheduling reminder.");
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : "Network error while scheduling reminder.");
     } finally {
       setSubmitting(false);
     }
@@ -222,6 +247,14 @@ export default function RemindersPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setSoundOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+          >
+            <Music className="h-4 w-4 text-indigo-600" />
+            {preferences.reminder.mode === "custom" && preferences.reminder.file ? "Custom Sound" : "Reminder Sound"}
+          </button>
           <button
             type="button"
             onClick={handleTestAlarm}
@@ -324,6 +357,12 @@ export default function RemindersPage() {
                   <span>Offset: {r.minutesBefore}m before</span>
                   <span>Owner: {r.user.name}</span>
                   {r.companyName && <span>{r.companyName}</span>}
+                  {preferences.reminderSounds?.[r.id] && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
+                      <Music className="h-3 w-3" />
+                      {preferences.reminderSounds[r.id].name}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -376,7 +415,7 @@ export default function RemindersPage() {
         </div>
       )}
 
-      <Modal open={createOpen} onClose={() => { if (!submitting) setCreateOpen(false); }} title="New Custom Reminder (IST)">
+      <Modal open={createOpen} onClose={() => { if (!submitting) { stop(); setCreateOpen(false); } }} title="New Custom Reminder (IST)">
         <form onSubmit={handleCreate} className="space-y-4">
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">Title *</label>
@@ -448,6 +487,119 @@ export default function RemindersPage() {
               required
             />
           </div>
+          <fieldset className="space-y-2.5 rounded-xl border border-slate-200 p-3.5">
+            <legend className="px-1 text-xs font-semibold text-slate-700">Reminder Ringtone</legend>
+            <label className="flex cursor-pointer items-start gap-2.5 text-xs">
+              <input
+                type="radio"
+                name="new-reminder-ringtone"
+                checked={ringtoneMode === "default"}
+                disabled={submitting}
+                onChange={() => {
+                  ringtoneUploadRef.current++;
+                  stop();
+                  setRingtoneMode("default");
+                  setRingtoneError("");
+                }}
+                className="mt-0.5 h-4 w-4 accent-indigo-600"
+              />
+              <span>
+                <span className="block font-semibold text-slate-800">Use Saved Reminder Sound</span>
+                <span className="text-slate-500">
+                  {preferences.reminder.mode === "custom" && preferences.reminder.file
+                    ? `Custom: ${preferences.reminder.file.name}`
+                    : preferences.reminder.mode === "silent"
+                    ? "Silent"
+                    : "System Default Sound"}
+                </span>
+              </span>
+            </label>
+            <label className="flex cursor-pointer items-start gap-2.5 text-xs">
+              <input
+                type="radio"
+                name="new-reminder-ringtone"
+                checked={ringtoneMode === "custom"}
+                disabled={submitting}
+                onChange={() => {
+                  stop();
+                  setRingtoneMode("custom");
+                  setRingtoneError("");
+                }}
+                className="mt-0.5 h-4 w-4 accent-indigo-600"
+              />
+              <span className="font-semibold text-slate-800">Custom MP3 for This Reminder</span>
+            </label>
+            {ringtoneMode === "custom" && (
+              <div className="space-y-2 pt-1">
+                <label className="flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3 text-center text-xs">
+                  <Upload className="h-4 w-4 text-slate-600" />
+                  <span className="font-semibold text-slate-800">{customRingtone ? "Change MP3" : "Choose MP3 from device"}</span>
+                  <span className="text-[11px] text-slate-500">Max 5 MB · Up to 30s playback</span>
+                  <input
+                    aria-label="Choose custom MP3 for this reminder"
+                    type="file"
+                    accept=".mp3,audio/mpeg,audio/mp3"
+                    disabled={submitting}
+                    className="w-full max-w-full text-[11px] file:mr-2 file:rounded-lg file:border-0 file:bg-white file:px-2.5 file:py-1.5 file:font-medium file:text-slate-700"
+                    onChange={async (event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      if (!file) return;
+                      const rev = ++ringtoneUploadRef.current;
+                      setRingtoneError("");
+                      try {
+                        const selected = await readMp3(file);
+                        if (rev !== ringtoneUploadRef.current) return;
+                        setCustomRingtone(selected);
+                      } catch (err) {
+                        if (rev !== ringtoneUploadRef.current) return;
+                        setRingtoneError(err instanceof Error ? err.message : "Unable to read this MP3 file.");
+                      }
+                    }}
+                  />
+                  {customRingtone && <span className="max-w-full break-all font-medium text-indigo-700">{customRingtone.name}</span>}
+                </label>
+                {ringtoneError && <p role="alert" className="text-xs font-medium text-rose-600">{ringtoneError}</p>}
+                {customRingtone && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const draft = {
+                          ...defaultSoundPreferences(),
+                          volume: preferences.volume,
+                          reminder: { enabled: true, mode: "custom" as const, file: customRingtone },
+                        };
+                        void preview("reminder", draft);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <Play className="h-3.5 w-3.5" /> Preview
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => stop()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <Square className="h-3 w-3" /> Stop
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stop();
+                        setCustomRingtone(null);
+                        setRingtoneMode("default");
+                        setRingtoneError("");
+                      }}
+                      className="ml-auto text-xs font-semibold text-rose-600"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </fieldset>
           {createError && <p role="alert" className="text-xs font-medium text-rose-600">{createError}</p>}
           <div className="flex justify-end gap-2">
             <button
@@ -506,6 +658,19 @@ export default function RemindersPage() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={soundOpen}
+        onClose={() => {
+          stop();
+          setSoundOpen(false);
+        }}
+        title="Reminder & Notification Sounds"
+        subtitle="Choose a custom MP3 from your device or use the default alert sound."
+        maxWidth="lg"
+      >
+        <AlertSoundSettings embedded />
       </Modal>
     </div>
   );

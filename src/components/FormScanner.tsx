@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Camera, ScanLine, Upload, X } from "lucide-react";
+import { BookUser, Camera, ScanLine, Upload, X } from "lucide-react";
+import { mapPickedContactToScanValues, parseVCardContact } from "@/lib/contact-picker";
 import { DATE_SCAN_FIELDS, SCAN_FIELDS, extractScanFields, matchScannedCompany, mergeScanSides, selectScanValues, type ScanField, type ScanSide, type ScanValues } from "@/lib/form-scan";
 import { recognizeScanImage, validateScanImage, type ScanLanguage } from "@/lib/image-scan";
 
@@ -24,9 +25,11 @@ export function FormScanner({ fields, values, onApply, companies }: {
   const [approvedOverwrite, setApprovedOverwrite] = useState<ScanField[]>([]);
   const upload = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
+  const vcfInput = useRef<HTMLInputElement>(null);
   const inputSide = useRef<ScanSide>("front");
   const operation = useRef<AbortController | null>(null);
   const busy = workingSide !== null;
+  const supportsContactImport = fields.some(f => f === "contactName" || f === "phone" || f === "whatsappNumber" || f === "email");
   useEffect(() => () => operation.current?.abort(), []);
   useEffect(() => () => { if (sides.front.preview) URL.revokeObjectURL(sides.front.preview); }, [sides.front.preview]);
   useEffect(() => () => { if (sides.back.preview) URL.revokeObjectURL(sides.back.preview); }, [sides.back.preview]);
@@ -80,11 +83,84 @@ export function FormScanner({ fields, values, onApply, companies }: {
   const detectedFields = fields.filter(key => review[key] !== undefined);
   const hasText = Boolean(sides.front.text.trim() || sides.back.text.trim());
   const companyMatch = companies && review.companyName ? matchScannedCompany(companies, review.companyName) : undefined;
+  const importContact = async () => {
+    setError("");
+    setNotice("");
+    const nav = navigator as Navigator & {
+      contacts?: {
+        select?: (props: string[], opts?: { multiple?: boolean }) => Promise<Array<{ name?: string[]; tel?: string[]; email?: string[] }>>;
+      };
+    };
+    if (nav.contacts && typeof nav.contacts.select === "function") {
+      try {
+        const picked = await nav.contacts.select(["name", "tel", "email"], { multiple: false });
+        const first = picked?.[0];
+        if (!first) return;
+        const mapped = mapPickedContactToScanValues(
+          {
+            name: first.name?.[0],
+            phone: first.tel?.[0],
+            email: first.email?.[0],
+          },
+          fields,
+        );
+        if (Object.keys(mapped).length === 0) {
+          setError("Selected contact has no matching fields for this form.");
+          return;
+        }
+        onApply(mapped);
+        setNotice("Contact details imported from your phone.");
+        return;
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") return;
+      }
+    }
+    vcfInput.current?.click();
+  };
+
+  const handleVcfFile = async (file?: File) => {
+    if (!file) return;
+    setError("");
+    setNotice("");
+    try {
+      const text = await file.text();
+      const parsed = parseVCardContact(text);
+      const mapped = mapPickedContactToScanValues(parsed, fields);
+      if (Object.keys(mapped).length === 0) {
+        setError("No usable contact details found in this vCard file.");
+        return;
+      }
+      onApply(mapped);
+      setNotice(`Imported contact${parsed.name ? `: ${parsed.name}` : ""}.`);
+    } catch {
+      setError("Unable to read this contact file.");
+    }
+  };
+
   return <section className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
-    <div className="flex items-center justify-between gap-2">
+    <div className="flex flex-wrap items-center justify-between gap-2">
       <span className="min-w-0 truncate text-xs font-semibold text-indigo-900">Scan card / document</span>
-      <button type="button" onClick={() => { if (open) cancel(); setOpen(value => !value); }} className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white">{open ? <X size={15} /> : <ScanLine size={15} />}{open ? "Close scanner" : "Scan / Upload"}</button>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {supportsContactImport && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void importContact()}
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+          >
+            <BookUser size={15} />Import Contact
+          </button>
+        )}
+        <button type="button" onClick={() => { if (open) cancel(); setOpen(value => !value); }} className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white">{open ? <X size={15} /> : <ScanLine size={15} />}{open ? "Close scanner" : "Scan / Upload"}</button>
+      </div>
     </div>
+    <input
+      ref={vcfInput}
+      type="file"
+      accept=".vcf,text/vcard"
+      className="hidden"
+      onChange={e => { void handleVcfFile(e.target.files?.[0]); e.target.value = ""; }}
+    />
     {notice && <p role="status" className="mt-2 text-xs font-medium text-emerald-700">{notice}</p>}
     {open && <div className="mt-3 space-y-3">
       <div className="flex items-center gap-2 overflow-x-auto pb-1">

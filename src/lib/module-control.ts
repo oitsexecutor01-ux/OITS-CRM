@@ -11,7 +11,7 @@ export const CRM_MODULES = [
   { id: "reminders", label: "Reminders", routes: ["/reminders"], api: ["reminders"] },
   { id: "today-calendar", label: "Calendar", routes: ["/today-calendar", "/appointments"], api: ["calendar", "appointments"] },
   { id: "tasks", label: "Staff Tasks", routes: ["/tasks"], api: ["tasks"] },
-  { id: "notes", label: "My Notes", routes: ["/notes"], api: ["notes"] },
+  { id: "notes", label: "My Notes", routes: ["/notes", "/daily-diary"], api: ["notes"] },
   { id: "reports", label: "Reports", routes: ["/reports"], api: ["reports"] },
   { id: "team", label: "Team & Roles", routes: ["/team"], api: ["users", "team"] },
   { id: "services", label: "Categories & Services", routes: ["/services", "/sheet-categories"], api: ["services", "service-catalog", "sheet-categories"] },

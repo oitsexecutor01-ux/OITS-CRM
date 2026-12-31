@@ -25,6 +25,8 @@
     "preview:frontend": "vite preview --config frontend/vite.config.ts"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
     "@firebase/app": "0.14.6",
     "@firebase/messaging": "0.12.23",
     "@prisma/client": "^6.19.3",
@@ -55,6 +57,7 @@
     }
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
     "@electric-sql/pglite": "^0.4.3",
     "@playwright/test": "^1.66.1",
     "@tailwindcss/turbopack": "4.3.3",

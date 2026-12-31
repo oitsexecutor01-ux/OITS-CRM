@@ -1,16 +1,16 @@
 import { z } from "zod";
 import type { UserRole } from "@prisma/client";
-import { logDateSchema } from "./daily-logs";
 
 export const TASK_STATUSES = { VIEWED: "Viewed", IN_PROGRESS: "In progress", COMPLETED: "Completed", BLOCKED: "Blocked" } as const;
 export const TASK_PRIORITIES = { LOW: "Low", NORMAL: "Normal", HIGH: "High", URGENT: "Urgent" } as const;
 export const taskStatusSchema = z.enum(["VIEWED", "IN_PROGRESS", "COMPLETED", "BLOCKED"]);
+export const taskDueDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?$/, "Use YYYY-MM-DD or YYYY-MM-DD HH:MM format.");
 export const createTaskSchema = z.object({
   title: z.string().trim().min(1, "Enter a task title.").max(200),
   description: z.string().trim().min(1, "Enter the work instructions.").max(10000),
   project: z.string().trim().max(200).default(""),
   assigneeId: z.string().trim().min(1, "Choose a staff member.").max(100),
-  dueDate: logDateSchema.nullable().default(null),
+  dueDate: taskDueDateSchema.nullable().default(null),
   priority: z.enum(["LOW", "NORMAL", "HIGH", "URGENT"]),
 }).strict();
 export const taskUpdateSchema = z.object({

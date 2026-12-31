@@ -21,6 +21,7 @@ export const DASHBOARD_SHORTCUT_PAGES: readonly DashboardShortcutItem[] = [
   { href: "/group-chat", label: "OITS Chat", buttonLabel: "OITS Chat", section: "My Workspace" },
   { href: "/whatsapp", label: "WhatsApp Inbox", buttonLabel: "WhatsApp Inbox", section: "My Workspace" },
   { href: "/notes", label: "My Notes", buttonLabel: "My Notes", section: "My Workspace" },
+  { href: "/daily-diary", label: "Daily Diary", buttonLabel: "Daily Diary", section: "My Workspace" },
   { href: "/handoffs", label: "Delivery Handoffs", buttonLabel: "Delivery Handoffs", section: "My Workspace" },
   { href: "/production", label: "Production", buttonLabel: "Production", section: "My Workspace" },
   { href: "/profile", label: "My Profile", buttonLabel: "My Profile", section: "My Workspace" },

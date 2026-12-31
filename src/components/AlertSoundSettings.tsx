@@ -11,15 +11,21 @@ const choices: { value: SoundMode; label: string }[] = [
   { value: "silent", label: "Silent" },
 ];
 
-export function AlertSoundSettings() {
+export function AlertSoundSettings({ embedded = false }: { embedded?: boolean } = {}) {
   const { ready, preferences, storageError } = useAlertSounds();
+  const body = (
+    <div className="space-y-5">
+      {storageError && <p role="alert" className="text-sm text-destructive">{storageError}</p>}
+      {ready ? <SoundForm initial={preferences} /> : <p role="status" className="text-sm text-muted-foreground">Loading sound preferences…</p>}
+    </div>
+  );
+  if (embedded) return body;
   return <section className="space-y-5 rounded-3xl border border-border bg-card p-5 text-card-foreground sm:p-8" aria-labelledby="alert-sound-heading">
     <div>
       <h2 id="alert-sound-heading" className="flex items-center gap-2 text-lg font-semibold"><BellRing className="h-5 w-5" /> Notification &amp; Sounds</h2>
       <p className="mt-2 text-sm text-muted-foreground">Choose separate notification and reminder sounds for your staff account on this device.</p>
     </div>
-    {storageError && <p role="alert" className="text-sm text-destructive">{storageError}</p>}
-    {ready ? <SoundForm initial={preferences} /> : <p role="status" className="text-sm text-muted-foreground">Loading sound preferences…</p>}
+    {body}
   </section>;
 }
 

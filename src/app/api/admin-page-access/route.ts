@@ -73,14 +73,17 @@ export async function POST(request: Request) {
             grantedById: user.id,
           };
 
-    if (body.page === "office-log" || body.page === "both") {
+    if (body.page === "office-log" || body.page === "both" || body.page === "all") {
       current.officeLog = grant;
     }
-    if (body.page === "staff-profile" || body.page === "both") {
+    if (body.page === "staff-profile" || body.page === "both" || body.page === "all") {
       current.staffProfile = grant;
     }
+    if (body.page === "billing" || body.page === "all") {
+      current.billing = grant;
+    }
 
-    if (!current.officeLog && !current.staffProfile) {
+    if (!current.officeLog && !current.staffProfile && !current.billing) {
       delete map[body.userId];
     } else {
       map[body.userId] = current;

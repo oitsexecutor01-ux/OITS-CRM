@@ -183,7 +183,9 @@ export function LiveNotifications() {
             </div>
           )}
 
-          {items.map((item) => (
+          {items
+            .filter((item) => item.count > 0 || ["/group-chat", "/tasks", "/daily-logs", "/reminders"].includes(item.href))
+            .map((item) => (
             <Link
               key={item.href}
               href={item.href}

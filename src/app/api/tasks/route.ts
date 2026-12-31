@@ -12,6 +12,7 @@ import { attendanceMonthSchema } from "@/lib/attendance";
 import { calendarMonthRange, countCalendarDates, countCalendarStatuses, eventDay } from "@/lib/dashboard-calendar";
 
 import { canAssignPrivateTask } from "@/lib/organization";
+import { getOnLeaveUserIds } from "@/lib/leave-requests-server";
 import { crmReadScopes, orgNodeSelect } from "@/lib/org-access";
 
 export async function GET(request: Request) {
@@ -33,6 +34,7 @@ export async function GET(request: Request) {
       { dueDate: null, createdAt: { gte: month.start, lt: month.end } },
     ] }] : day && start ? [{ OR: [
       { dueDate: day },
+      { dueDate: { startsWith: `${day} ` } },
       { dueDate: null, createdAt: { gte: start, lt: new Date(start.getTime() + 86400000) } },
     ] }] : [];
     const scope = await crmReadScopes(user);
@@ -45,16 +47,17 @@ export async function GET(request: Request) {
     };
     if (calendar) {
       const tasks = await prisma.staffTask.findMany({ where, select: { dueDate: true, createdAt: true, status: true } });
-      const rows = tasks.map(task => ({ date: task.dueDate ?? eventDay(task.createdAt), status: task.status }));
+      const rows = tasks.map(task => ({ date: (task.dueDate ? task.dueDate.slice(0, 10) : null) ?? eventDay(task.createdAt), status: task.status }));
       return NextResponse.json({ counts: countCalendarDates(rows.map(row => row.date)), statusCounts: countCalendarStatuses(rows) }, { headers: { "Cache-Control": "private, no-store" } });
     }
-    const [tasks, total, members] = await Promise.all([
+    const [tasks, total, members, onLeaveIds] = await Promise.all([
       prisma.staffTask.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * 25, take: 25,
         include: { createdBy: { select: { id: true, name: true, role: true, orgRole: true, roleTitle: true } }, assignee: { select: { id: true, name: true } }, _count: { select: { updates: true } } } }),
       prisma.staffTask.count({ where }),
       prisma.user.findMany({ where: { isActive: true, archivedAt: null, id: scope.ownerIds }, select: { ...orgNodeSelect, name: true }, orderBy: { name: "asc" } }),
+      getOnLeaveUserIds(user.organizationId),
     ]);
-    return NextResponse.json({ tasks, total, page, pageSize: 25, members: members.filter(member => canAssignPrivateTask(user, member, scope.ownerIds?.in)).map(({ id, name, role, orgRole, roleTitle }) => ({ id, name, role, orgRole, roleTitle })) }, { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json({ tasks, total, page, pageSize: 25, members: members.filter(member => canAssignPrivateTask(user, member, scope.ownerIds?.in)).map(({ id, name, role, orgRole, roleTitle }) => ({ id, name, role, orgRole, roleTitle, onLeave: onLeaveIds.has(id) })) }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) { return handleApiError(error); }
 }
 

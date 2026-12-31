@@ -5,14 +5,25 @@ import { handleApiError } from "@/lib/api-helpers";
 import { prisma } from "@/lib/prisma";
 import { chatContacts, chatGroups, directChatChannel } from "@/lib/chat-access";
 import { chatMembers } from "@/lib/chat-server";
+import { getOnLeaveUserIds } from "@/lib/leave-requests-server";
 
 export async function GET() {
   const { user, errorResponse } = await requireAuth();
   if (errorResponse) return errorResponse;
   try {
-    const members = await chatMembers(user.organizationId);
-    const groups = chatGroups(user, members);
-    const contacts = chatContacts(user, members).map(member => ({ ...member, channel: directChatChannel(user.id, member.id) }));
+    const [members, onLeaveIds] = await Promise.all([
+      chatMembers(user.organizationId),
+      getOnLeaveUserIds(user.organizationId),
+    ]);
+    const groups = chatGroups(user, members).map(group => ({
+      ...group,
+      members: group.members.map(member => ({ ...member, onLeave: onLeaveIds.has(member.id) })),
+    }));
+    const contacts = chatContacts(user, members).map(member => ({
+      ...member,
+      channel: directChatChannel(user.id, member.id),
+      onLeave: onLeaveIds.has(member.id),
+    }));
     const channels = [...groups.map(group => group.id), ...contacts.map(contact => contact.channel)];
     const reads = await prisma.chatRead.findMany({ where: { userId: user.id, channel: { in: channels } } });
     const [latest, unread] = await Promise.all([

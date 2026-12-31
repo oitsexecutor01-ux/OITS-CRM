@@ -72,7 +72,7 @@ export default function HandoffsPage() {
   const canAssign = user ? hasUserPermission(user, "handoffs:assign") : false;
 
   const [handoffs, setHandoffs] = useState<HandoffRow[]>([]);
-  const [staff, setStaff] = useState<{ id: string; name: string; role: string }[]>([]);
+  const [staff, setStaff] = useState<{ id: string; name: string; role: string; onLeave?: boolean }[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -356,7 +356,7 @@ export default function HandoffsPage() {
                       <option value="">Unassigned</option>
                       {staff.map((s) => (
                         <option key={s.id} value={s.id}>
-                          {s.name}
+                          {s.name}{s.onLeave ? " (On Leave)" : ""}
                         </option>
                       ))}
                     </select>

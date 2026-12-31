@@ -2,7 +2,10 @@ export type AlertKind = "notification" | "reminder";
 export type SoundMode = "default" | "custom" | "silent";
 export type CustomSound = { name: string; blob: Blob };
 export type SoundChoice = { enabled: boolean; mode: SoundMode; file: CustomSound | null };
-export type SoundPreferences = Record<AlertKind, SoundChoice> & { volume: number };
+export type SoundPreferences = Record<AlertKind, SoundChoice> & {
+  volume: number;
+  reminderSounds?: Record<string, CustomSound>;
+};
 export type SoundResult = "played" | "muted" | "unavailable" | "duplicate";
 
 export const MAX_SOUND_BYTES = 5 * 1024 * 1024;
@@ -48,6 +51,25 @@ export function validateSoundPreferences(preferences: SoundPreferences) {
 // refresh. Snoozing changes remindAt and therefore creates a fresh alarm.
 export function reminderSoundId(id: string, remindAt: Date | string) {
   return `${id}:${new Date(remindAt).toISOString()}`;
+}
+
+export function resolveReminderSoundPreferences(preferences: SoundPreferences, ids?: string[]): SoundPreferences {
+  if (!ids?.length || !preferences.reminderSounds) return preferences;
+  for (const alarmId of ids) {
+    const reminderId = alarmId.split(":")[0];
+    const custom = reminderId ? preferences.reminderSounds[reminderId] : undefined;
+    if (custom) {
+      return {
+        ...preferences,
+        reminder: {
+          ...preferences.reminder,
+          mode: "custom",
+          file: custom,
+        },
+      };
+    }
+  }
+  return preferences;
 }
 
 export type AlertSnapshot = {

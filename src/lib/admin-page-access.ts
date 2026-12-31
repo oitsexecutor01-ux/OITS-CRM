@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isLeadership, type OrgAccount } from "./organization";
 
-export const ADMIN_PAGE_KEYS = ["office-log", "staff-profile"] as const;
+export const ADMIN_PAGE_KEYS = ["office-log", "staff-profile", "billing"] as const;
 export type AdminPageKey = (typeof ADMIN_PAGE_KEYS)[number];
 
 export const ACCESS_DURATIONS = ["1d", "2d", "3d", "custom", "permanent"] as const;
@@ -18,6 +18,7 @@ export type AdminPageGrant = z.infer<typeof adminPageGrantSchema>;
 export const userAdminPageAccessSchema = z.object({
   officeLog: adminPageGrantSchema.nullable().optional(),
   staffProfile: adminPageGrantSchema.nullable().optional(),
+  billing: adminPageGrantSchema.nullable().optional(),
 });
 
 export type UserAdminPageAccess = z.infer<typeof userAdminPageAccessSchema>;
@@ -28,7 +29,7 @@ export type AdminPageAccessMap = z.infer<typeof adminPageAccessMapSchema>;
 export const adminPageAccessUpdateSchema = z
   .object({
     userId: z.string().min(1, "Select a team member."),
-    page: z.enum(["office-log", "staff-profile", "both"]),
+    page: z.enum(["office-log", "staff-profile", "billing", "both", "all"]),
     action: z.enum(["grant", "revoke"]),
     duration: z.enum(ACCESS_DURATIONS).optional(),
     customDays: z.number().int().min(1, "Enter at least 1 day.").max(365, "Maximum 365 days.").optional(),
@@ -67,7 +68,9 @@ export function isGrantActive(grant?: AdminPageGrant | null, now = Date.now()): 
 
 export function grantForPage(entry: UserAdminPageAccess | undefined, page: AdminPageKey): AdminPageGrant | null {
   if (!entry) return null;
-  return (page === "office-log" ? entry.officeLog : entry.staffProfile) ?? null;
+  if (page === "office-log") return entry.officeLog ?? null;
+  if (page === "billing") return entry.billing ?? null;
+  return entry.staffProfile ?? null;
 }
 
 export function hasAdminPageAccess(

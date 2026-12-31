@@ -21,8 +21,10 @@ import { useState, createContext, useContext, useEffect, useCallback } from "rea
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  BookOpen,
   CalendarDays,
   ChevronDown,
+  Receipt,
   ChevronLeft,
   ChevronRight,
   StickyNote,
@@ -136,6 +138,7 @@ const NAV_ITEMS = [
   { href: "/import", label: "Excel Import", icon: FileSpreadsheet },
   { href: "/reports", label: "Reports", icon: BarChart3 },
   { href: "/notes", label: "My Notes", icon: StickyNote },
+  { href: "/daily-diary", label: "Daily Diary", icon: BookOpen },
   { href: "/help-center", label: "Help Center", icon: LifeBuoy },
   { href: "/handoffs", label: "Delivery Handoffs", icon: ClipboardCheck },
   { href: "/production", label: "Production", icon: Factory },
@@ -152,7 +155,7 @@ const NAV_ITEMS = [
 
 const SIDEBAR_GROUPS = [
   { title: "My Workspace", icon: UserRound, routes: [
-    "/attendance", "/tasks", "/regular-tasks", "/daily-logs", "/group-chat", "/whatsapp", "/notes", "/handoffs", "/production",
+    "/attendance", "/tasks", "/regular-tasks", "/daily-logs", "/group-chat", "/whatsapp", "/notes", "/daily-diary", "/handoffs", "/production",
   ] },
   { title: "Sales Management", icon: BriefcaseBusiness, routes: [
     "/data", "/companies", "/leads", "/enquiries", "/clients",
@@ -164,7 +167,7 @@ const SIDEBAR_GROUPS = [
     "/finance", "/finance/staff", "/finance/transactions", "/finance/categories", "/finance/events", "/finance/goals", "/finance/subscriptions", "/finance/analytics",
   ] },
   { title: "Control Center", icon: Settings, routes: [
-    "/office-log", "/staff-profile", "/oculix", "/reports", "/team", "/services", "/integrations", "/subscription", "/settings", "/help-center",
+    "/office-log", "/staff-profile", "/billing", "/oculix", "/reports", "/team", "/services", "/integrations", "/subscription", "/settings", "/help-center",
   ] },
 ];
 
@@ -182,9 +185,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
   const [productionAccess, setProductionAccess] = useState(false);
   const [productionRefresh, setProductionRefresh] = useState(0);
-  const [adminPageAccess, setAdminPageAccess] = useState<{ officeLog: boolean; staffProfile: boolean }>({
+  const [adminPageAccess, setAdminPageAccess] = useState<{ officeLog: boolean; staffProfile: boolean; billing: boolean }>({
     officeLog: false,
     staffProfile: false,
+    billing: false,
   });
 
   useEffect(() => {
@@ -201,11 +205,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           setAdminPageAccess({
             officeLog: data?.access?.officeLog === true,
             staffProfile: data?.access?.staffProfile === true,
+            billing: data?.access?.billing === true,
           });
         }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setAdminPageAccess({ officeLog: false, staffProfile: false });
+        if (!controller.signal.aborted) setAdminPageAccess({ officeLog: false, staffProfile: false, billing: false });
       });
     return () => controller.abort();
   }, [user?.id, productionRefresh]);
@@ -277,6 +282,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ...(user && (isLeadership(user) || adminPageAccess.staffProfile)
       ? [{ href: "/staff-profile", label: "Staff Profile", icon: UserRound }]
       : []),
+    ...(user && (isLeadership(user) || adminPageAccess.billing)
+      ? [{ href: "/billing", label: "Billing", icon: Receipt }]
+      : []),
     ...(canManageServiceCatalog(user) ? [{ href: "/services", label: "Categories & Services", icon: FileText }] : []),
     { href: "/team", label: "Team & Roles", icon: ShieldCheck },
     ...(user && isLeadership(user)
@@ -308,6 +316,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     "/import": "imports:read",
     "/reports": "reports:read",
     "/notes": "notes:read",
+    "/daily-diary": "notes:read",
     "/handoffs": "handoffs:read",
     "/integrations": "integrations:read",
     "/team": "users:read",
