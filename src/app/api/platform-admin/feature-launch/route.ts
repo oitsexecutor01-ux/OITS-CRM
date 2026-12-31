@@ -5,32 +5,42 @@ import { getPlatformAdmin, requirePlatformAdmin } from "@/lib/platform-admin-aut
 import { handleApiError } from "@/lib/api-helpers";
 import { hasUserPermission } from "@/lib/rbac";
 import {
-  PRODUCTION_AVAILABLE_NOTIFICATION_MESSAGE,
-  PRODUCTION_AVAILABLE_NOTIFICATION_TITLE,
+  isLaunchableFeatureKey,
+  LAUNCHABLE_FEATURE_META,
   PRODUCTION_FEATURE_KEY,
+  type LaunchableFeatureKey,
 } from "@/lib/feature-launch";
+
+const featureKeySchema = z.enum(["production", "social-media", "stock-management"]).default(PRODUCTION_FEATURE_KEY);
 
 const launchActionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("launch_selected"),
-    userIds: z.array(z.string().min(1)).min(1, "Select at least one user to launch Production."),
+    featureKey: featureKeySchema,
+    userIds: z.array(z.string().min(1)).min(1, "Select at least one user to launch this feature."),
   }),
   z.object({
     action: z.literal("launch_all"),
+    featureKey: featureKeySchema,
   }),
   z.object({
     action: z.literal("disable"),
+    featureKey: featureKeySchema,
   }),
 ]);
 
-export async function GET() {
+export async function GET(request: Request) {
   const denied = await requirePlatformAdmin();
   if (denied) return denied;
 
   try {
+    const { searchParams } = new URL(request.url);
+    const rawKey = searchParams.get("key");
+    const featureKey: LaunchableFeatureKey = isLaunchableFeatureKey(rawKey) ? rawKey : PRODUCTION_FEATURE_KEY;
+
     const [launch, companies] = await Promise.all([
       db.featureLaunch.findUnique({
-        where: { key: PRODUCTION_FEATURE_KEY },
+        where: { key: featureKey },
         include: { accesses: { select: { userId: true, organizationId: true, grantedAt: true } } },
       }),
       db.organization.findMany({
@@ -65,7 +75,7 @@ export async function GET() {
     return NextResponse.json(
       {
         feature: {
-          key: PRODUCTION_FEATURE_KEY,
+          key: featureKey,
           mode,
           launchedAt: launch?.launchedAt ?? null,
           launchedByEmail: launch?.launchedByEmail ?? null,
@@ -76,7 +86,8 @@ export async function GET() {
           name: company.name,
           isSuspended: company.isSuspended,
           users: company.users.map((u) => {
-            const hasRolePermission = hasUserPermission(u, "production:read");
+            const hasRolePermission =
+              featureKey === PRODUCTION_FEATURE_KEY ? hasUserPermission(u, "production:read") : true;
             const hasAccess =
               u.isActive &&
               !company.isSuspended &&
@@ -111,15 +122,17 @@ export async function POST(request: Request) {
     const admin = await getPlatformAdmin();
     const adminEmail = admin?.email || "platform-admin";
     const body = launchActionSchema.parse(await request.json());
+    const featureKey: LaunchableFeatureKey = body.featureKey;
+    const meta = LAUNCHABLE_FEATURE_META[featureKey];
 
     if (body.action === "disable") {
       await db.$transaction(async (tx) => {
         await tx.featureLaunch.upsert({
-          where: { key: PRODUCTION_FEATURE_KEY },
-          create: { key: PRODUCTION_FEATURE_KEY, mode: "DISABLED", launchedAt: null, launchedByEmail: null },
+          where: { key: featureKey },
+          create: { key: featureKey, mode: "DISABLED", launchedAt: null, launchedByEmail: null },
           update: { mode: "DISABLED", launchedAt: null, launchedByEmail: null },
         });
-        await tx.featureLaunchAccess.deleteMany({ where: { featureKey: PRODUCTION_FEATURE_KEY } });
+        await tx.featureLaunchAccess.deleteMany({ where: { featureKey } });
       });
       return NextResponse.json({ success: true, mode: "DISABLED", notifiedCount: 0 });
     }
@@ -145,7 +158,7 @@ export async function POST(request: Request) {
       }
 
       const existingAccesses = await db.featureLaunchAccess.findMany({
-        where: { featureKey: PRODUCTION_FEATURE_KEY },
+        where: { featureKey },
         select: { userId: true },
       });
       const previouslySelected = new Set(existingAccesses.map((a) => a.userId));
@@ -159,9 +172,9 @@ export async function POST(request: Request) {
 
       await db.$transaction(async (tx) => {
         await tx.featureLaunch.upsert({
-          where: { key: PRODUCTION_FEATURE_KEY },
+          where: { key: featureKey },
           create: {
-            key: PRODUCTION_FEATURE_KEY,
+            key: featureKey,
             mode: "SELECTED_USERS",
             launchedAt: new Date(),
             launchedByEmail: adminEmail,
@@ -175,7 +188,7 @@ export async function POST(request: Request) {
 
         await tx.featureLaunchAccess.deleteMany({
           where: {
-            featureKey: PRODUCTION_FEATURE_KEY,
+            featureKey,
             userId: { notIn: users.map((u) => u.id) },
           },
         });
@@ -183,10 +196,10 @@ export async function POST(request: Request) {
         for (const u of users) {
           await tx.featureLaunchAccess.upsert({
             where: {
-              featureKey_userId: { featureKey: PRODUCTION_FEATURE_KEY, userId: u.id },
+              featureKey_userId: { featureKey, userId: u.id },
             },
             create: {
-              featureKey: PRODUCTION_FEATURE_KEY,
+              featureKey,
               userId: u.id,
               organizationId: u.organizationId,
               grantedByEmail: adminEmail,
@@ -203,10 +216,10 @@ export async function POST(request: Request) {
             data: notifiedUsers.map((u) => ({
               organizationId: u.organizationId,
               userId: u.id,
-              title: PRODUCTION_AVAILABLE_NOTIFICATION_TITLE,
-              message: PRODUCTION_AVAILABLE_NOTIFICATION_MESSAGE,
-              href: "/production",
-              featureKey: PRODUCTION_FEATURE_KEY,
+              title: meta.notificationTitle,
+              message: meta.notificationMessage,
+              href: meta.route,
+              featureKey,
             })),
           });
         }
@@ -238,11 +251,14 @@ export async function POST(request: Request) {
       },
     });
 
-    const eligibleUsers = allActiveUsers.filter((u) => hasUserPermission(u, "production:read"));
+    const eligibleUsers =
+      featureKey === PRODUCTION_FEATURE_KEY
+        ? allActiveUsers.filter((u) => hasUserPermission(u, "production:read"))
+        : allActiveUsers;
     const existingNotifications = eligibleUsers.length
       ? await db.inAppNotification.findMany({
           where: {
-            featureKey: PRODUCTION_FEATURE_KEY,
+            featureKey,
             userId: { in: eligibleUsers.map((u) => u.id) },
           },
           select: { userId: true },
@@ -253,9 +269,9 @@ export async function POST(request: Request) {
 
     await db.$transaction(async (tx) => {
       await tx.featureLaunch.upsert({
-        where: { key: PRODUCTION_FEATURE_KEY },
+        where: { key: featureKey },
         create: {
-          key: PRODUCTION_FEATURE_KEY,
+          key: featureKey,
           mode: "ALL_USERS",
           launchedAt: new Date(),
           launchedByEmail: adminEmail,
@@ -272,10 +288,10 @@ export async function POST(request: Request) {
           data: toNotify.map((u) => ({
             organizationId: u.organizationId,
             userId: u.id,
-            title: PRODUCTION_AVAILABLE_NOTIFICATION_TITLE,
-            message: PRODUCTION_AVAILABLE_NOTIFICATION_MESSAGE,
-            href: "/production",
-            featureKey: PRODUCTION_FEATURE_KEY,
+            title: meta.notificationTitle,
+            message: meta.notificationMessage,
+            href: meta.route,
+            featureKey,
           })),
         });
       }

@@ -112,7 +112,9 @@ export function PlatformAdminPanel({ email }: { email: string }) {
   const [staffLoading, setStaffLoading] = useState(false);
   const [confirmation, setConfirmation] = useState<Company | null>(null);
   const [saving, setSaving] = useState(false);
+  const [launchKey, setLaunchKey] = useState<"production" | "social-media" | "stock-management">("production");
   const [launchState, setLaunchState] = useState<FeatureLaunchState | null>(null);
+  const launchLabel = launchKey === "production" ? "Production" : launchKey === "social-media" ? "Social Media Management" : "Stock Management";
   const [launchLoading, setLaunchLoading] = useState(true);
   const [launchBusy, setLaunchBusy] = useState(false);
   const [launchNotice, setLaunchNotice] = useState("");
@@ -153,7 +155,7 @@ export function PlatformAdminPanel({ email }: { email: string }) {
     void (async () => {
       setLaunchLoading(true);
       try {
-        const data = await api("/api/platform-admin/feature-launch", { signal: controller.signal });
+        const data = await api(`/api/platform-admin/feature-launch?key=${encodeURIComponent(launchKey)}`, { signal: controller.signal });
         if (!controller.signal.aborted) {
           setLaunchState(data);
           setSelectedUserIds(data.feature.selectedUserIds || []);
@@ -165,7 +167,7 @@ export function PlatformAdminPanel({ email }: { email: string }) {
       }
     })();
     return () => controller.abort();
-  }, [api, revision]);
+  }, [api, revision, launchKey]);
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
@@ -217,10 +219,10 @@ export function PlatformAdminPanel({ email }: { email: string }) {
       const data = await api("/api/platform-admin/feature-launch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "launch_selected", userIds: selectedUserIds }),
+        body: JSON.stringify({ action: "launch_selected", featureKey: launchKey, userIds: selectedUserIds }),
       });
       setShowSelectModal(false);
-      setLaunchNotice(`Production launched to ${data.selectedCount} selected user(s). ${data.notifiedCount} user(s) notified.`);
+      setLaunchNotice(`${launchLabel} launched to ${data.selectedCount} selected user(s). ${data.notifiedCount} user(s) notified.`);
       setRevision(v => v + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to launch Production to selected users.");
@@ -234,10 +236,10 @@ export function PlatformAdminPanel({ email }: { email: string }) {
       const data = await api("/api/platform-admin/feature-launch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "launch_all" }),
+        body: JSON.stringify({ action: "launch_all", featureKey: launchKey }),
       });
       setShowLaunchAllConfirm(false);
-      setLaunchNotice(`Production launched to all ${data.eligibleCount} active permitted user(s). ${data.notifiedCount} user(s) notified.`);
+      setLaunchNotice(`${launchLabel} launched to all ${data.eligibleCount} active permitted user(s). ${data.notifiedCount} user(s) notified.`);
       setRevision(v => v + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to launch Production to all users.");
@@ -251,9 +253,9 @@ export function PlatformAdminPanel({ email }: { email: string }) {
       await api("/api/platform-admin/feature-launch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "disable" }),
+        body: JSON.stringify({ action: "disable", featureKey: launchKey }),
       });
-      setLaunchNotice("Production reverted to Coming Soon.");
+      setLaunchNotice(`${launchLabel} reverted to Coming Soon.`);
       setRevision(v => v + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to update Production launch status.");
@@ -306,12 +308,34 @@ export function PlatformAdminPanel({ email }: { email: string }) {
         </div>
         {launchNotice && <p className="rounded-xl bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-700">{launchNotice}</p>}
       </div>
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-secondary/20 p-4">
+      <div className="mt-4 flex flex-wrap gap-2">
+        {(
+          [
+            { key: "production", label: "Production" },
+            { key: "social-media", label: "Social Media Management" },
+            { key: "stock-management", label: "Stock Management" },
+          ] as const
+        ).map(tab => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => { setLaunchKey(tab.key); setLaunchNotice(""); }}
+            className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+              launchKey === tab.key
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-card hover:bg-secondary"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-secondary/20 p-4">
         <div className="flex items-start gap-3">
           <div className="mt-0.5 rounded-xl bg-card p-2.5 border border-border"><Factory size={20} className="text-primary" /></div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-semibold">Production</h3>
+              <h3 className="font-semibold">{launchLabel}</h3>
               {launchLoading ? <span className="text-xs text-muted-foreground">Loading…</span> : (
                 <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                   launchState?.feature.mode === "ALL_USERS" ? "bg-emerald-500/15 text-emerald-700" :
@@ -548,9 +572,9 @@ export function PlatformAdminPanel({ email }: { email: string }) {
     {showLaunchAllConfirm && (
       <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
         <section role="dialog" aria-modal="true" aria-labelledby="launch-all-title" className="w-full max-w-md space-y-4 rounded-2xl border border-border bg-card p-6 shadow-xl">
-          <h2 id="launch-all-title" className="text-lg font-bold">Launch Production to All Companies?</h2>
+          <h2 id="launch-all-title" className="text-lg font-bold">Launch {launchLabel} to All Companies?</h2>
           <p className="text-sm text-muted-foreground">
-            Production will open for all active users across all companies who have role permission to use Production, and they will receive the “Production is now available” notification.
+            {launchLabel} will open for all active users across all companies, and they will receive an in-app notification.
           </p>
           <div className="flex justify-end gap-2">
             <button type="button" className={button} disabled={launchBusy} onClick={() => setShowLaunchAllConfirm(false)}>Cancel</button>

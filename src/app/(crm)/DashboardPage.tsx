@@ -36,6 +36,7 @@ import { ENQUIRY_STAGES, formatCurrency, formatDateTime } from "@/lib/utils";
 import { DashboardCalendar } from "@/components/DashboardCalendar";
 import { useAuth } from "@/components/AppShell";
 import { DashboardAttendanceButton } from "@/components/DashboardAttendanceButton";
+import { FounderAnnouncementDashboardBanner } from "@/components/FounderAnnouncementsOverlay";
 import { useDashboardShortcuts } from "@/components/DashboardShortcuts";
 import { DASHBOARD_SHORTCUT_PAGES } from "@/lib/dashboard-shortcuts";
 import { isModuleAllowed } from "@/lib/module-control";
@@ -321,6 +322,7 @@ export default function DashboardPage() {
       )}
 
       <DashboardPlanLimitsWarning />
+      <FounderAnnouncementDashboardBanner />
 
       {categoryPreset && (
         <section className="rounded-2xl border border-indigo-200/80 bg-gradient-to-r from-indigo-50/80 via-white to-sky-50/70 p-4 sm:p-5">

@@ -4,6 +4,41 @@ import { systemPrisma } from "@/lib/prisma";
 import { hasUserPermission } from "@/lib/rbac";
 
 export const PRODUCTION_FEATURE_KEY = "production";
+export const SOCIAL_MEDIA_FEATURE_KEY = "social-media";
+export const STOCK_MANAGEMENT_FEATURE_KEY = "stock-management";
+export type LaunchableFeatureKey =
+  | typeof PRODUCTION_FEATURE_KEY
+  | typeof SOCIAL_MEDIA_FEATURE_KEY
+  | typeof STOCK_MANAGEMENT_FEATURE_KEY;
+
+export const LAUNCHABLE_FEATURE_META: Record<
+  LaunchableFeatureKey,
+  { label: string; route: string; notificationTitle: string; notificationMessage: string }
+> = {
+  production: {
+    label: "Production",
+    route: "/production",
+    notificationTitle: "Production preview is available",
+    notificationMessage: "Open the Production page from the sidebar to see the coming soon preview.",
+  },
+  "social-media": {
+    label: "Social Media Management",
+    route: "/social-media",
+    notificationTitle: "Social Media Management is available",
+    notificationMessage: "Open Social Media Management from the sidebar to view the workspace preview.",
+  },
+  "stock-management": {
+    label: "Stock Management",
+    route: "/stock-management",
+    notificationTitle: "Stock Management is available",
+    notificationMessage: "Open Stock Management from the sidebar to view the workspace preview.",
+  },
+};
+
+export function isLaunchableFeatureKey(value: string | null | undefined): value is LaunchableFeatureKey {
+  return value === "production" || value === "social-media" || value === "stock-management";
+}
+
 // The selected-user rollout currently exposes only the video preview.
 export const PRODUCTION_WORKSPACE_READY = false;
 export const PRODUCTION_AVAILABLE_NOTIFICATION_TITLE = "Production preview is available";
@@ -29,7 +64,8 @@ export type ProductionAccessState = {
   canWrite: boolean;
 };
 
-export async function getProductionAccessForUser(
+export async function getFeatureLaunchAccessForUser(
+  featureKey: LaunchableFeatureKey,
   user: FeatureAccessUser | null | undefined,
 ): Promise<ProductionAccessState> {
   if (!user) {
@@ -43,8 +79,10 @@ export async function getProductionAccessForUser(
   }
 
   const isActive = user.isActive !== false;
-  const hasRolePermission = hasUserPermission(user, "production:read");
-  const canWritePermission = hasUserPermission(user, "production:write");
+  const hasRolePermission =
+    featureKey === PRODUCTION_FEATURE_KEY ? hasUserPermission(user, "production:read") : true;
+  const canWritePermission =
+    featureKey === PRODUCTION_FEATURE_KEY ? hasUserPermission(user, "production:write") : false;
 
   const launchDelegate = (systemPrisma as unknown as { featureLaunch?: typeof systemPrisma.featureLaunch }).featureLaunch;
   const accessDelegate = (systemPrisma as unknown as { featureLaunchAccess?: typeof systemPrisma.featureLaunchAccess }).featureLaunchAccess;
@@ -59,7 +97,7 @@ export async function getProductionAccessForUser(
   }
 
   const launch = await launchDelegate.findUnique({
-    where: { key: PRODUCTION_FEATURE_KEY },
+    where: { key: featureKey },
     select: { mode: true },
   });
 
@@ -73,7 +111,7 @@ export async function getProductionAccessForUser(
       const grant = await accessDelegate.findUnique({
         where: {
           featureKey_userId: {
-            featureKey: PRODUCTION_FEATURE_KEY,
+            featureKey,
             userId: user.id,
           },
         },
@@ -83,7 +121,10 @@ export async function getProductionAccessForUser(
     }
   }
 
-  const canAccess = launchedForUser && (mode === "SELECTED_USERS" || hasRolePermission);
+  const canAccess =
+    launchedForUser &&
+    (featureKey !== PRODUCTION_FEATURE_KEY || mode === "SELECTED_USERS" || hasRolePermission);
+
   return {
     mode,
     launchedForUser,
@@ -91,6 +132,12 @@ export async function getProductionAccessForUser(
     canAccess,
     canWrite: canAccess && canWritePermission,
   };
+}
+
+export async function getProductionAccessForUser(
+  user: FeatureAccessUser | null | undefined,
+): Promise<ProductionAccessState> {
+  return getFeatureLaunchAccessForUser(PRODUCTION_FEATURE_KEY, user);
 }
 
 export async function requireProductionAccess(

@@ -63,6 +63,8 @@ import {
   Target,
   Repeat,
   PieChart,
+  Share2,
+  Boxes,
 } from "lucide-react";
 import type { Department, OrgRole, UserRole } from "@prisma/client";
 import { isLeadership, ORG_LABELS } from "@/lib/organization";
@@ -78,6 +80,7 @@ import {
 
 import { SubscriptionNotices } from "./SubscriptionNotices";
 import { DashboardShortcutsProvider, AddToDashboardCheckbox } from "@/components/DashboardShortcuts";
+import { FounderAnnouncementPopup } from "@/components/FounderAnnouncementsOverlay";
 import { toast } from "react-toastify";
 import { CompanyWorkspace } from "@/components/CompanyWorkspace";
 
@@ -135,6 +138,8 @@ const NAV_ITEMS = [
   { href: "/reminders", label: "Reminders", icon: BellRing },
   { href: "/data", label: "Data", icon: FileText },
   { href: "/campaigns", label: "Campaigns", icon: Megaphone },
+  { href: "/social-media", label: "Social Media Management", icon: Share2 },
+  { href: "/announcements", label: "Announcements", icon: Megaphone },
   { href: "/import", label: "Excel Import", icon: FileSpreadsheet },
   { href: "/reports", label: "Reports", icon: BarChart3 },
   { href: "/notes", label: "My Notes", icon: StickyNote },
@@ -142,6 +147,7 @@ const NAV_ITEMS = [
   { href: "/help-center", label: "Help Center", icon: LifeBuoy },
   { href: "/handoffs", label: "Delivery Handoffs", icon: ClipboardCheck },
   { href: "/production", label: "Production", icon: Factory },
+  { href: "/stock-management", label: "Stock Management", icon: Boxes },
   { href: "/finance", label: "Finance Dashboard", icon: Wallet },
   { href: "/finance/staff", label: "Staff Expenses", icon: Users },
   { href: "/finance/transactions", label: "Transactions", icon: ArrowLeftRight },
@@ -155,13 +161,13 @@ const NAV_ITEMS = [
 
 const SIDEBAR_GROUPS = [
   { title: "My Workspace", icon: UserRound, routes: [
-    "/attendance", "/tasks", "/regular-tasks", "/daily-logs", "/group-chat", "/whatsapp", "/notes", "/daily-diary", "/handoffs", "/production",
+    "/announcements", "/attendance", "/tasks", "/regular-tasks", "/daily-logs", "/group-chat", "/whatsapp", "/notes", "/daily-diary", "/handoffs", "/production", "/stock-management",
   ] },
   { title: "Sales Management", icon: BriefcaseBusiness, routes: [
     "/data", "/companies", "/leads", "/enquiries", "/clients",
   ] },
   { title: "Activities", icon: CalendarDays, routes: [
-    "/follow-ups", "/campaigns", "/reminders", "/today-calendar",
+    "/follow-ups", "/campaigns", "/social-media", "/reminders", "/today-calendar",
   ] },
   { title: "Finance", icon: Wallet, routes: [
     "/finance", "/finance/staff", "/finance/transactions", "/finance/categories", "/finance/events", "/finance/goals", "/finance/subscriptions", "/finance/analytics",
@@ -184,6 +190,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [manualOpenGroup, setManualOpenGroup] = useState<{ pathname: string; title: string | null } | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [productionAccess, setProductionAccess] = useState(false);
+  const [socialMediaAccess, setSocialMediaAccess] = useState(false);
+  const [stockManagementAccess, setStockManagementAccess] = useState(false);
   const [productionRefresh, setProductionRefresh] = useState(0);
   const [adminPageAccess, setAdminPageAccess] = useState<{ officeLog: boolean; staffProfile: boolean; billing: boolean }>({
     officeLog: false,
@@ -196,8 +204,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const controller = new AbortController();
     void fetch("/api/production/status", { cache: "no-store", signal: controller.signal })
       .then(response => response.ok ? response.json() : null)
-      .then(data => { if (!controller.signal.aborted) setProductionAccess(data?.canAccess === true); })
-      .catch(() => { if (!controller.signal.aborted) setProductionAccess(false); });
+      .then(data => {
+        if (!controller.signal.aborted) {
+          setProductionAccess(data?.canAccess === true);
+          setSocialMediaAccess(data?.socialMediaCanAccess === true);
+          setStockManagementAccess(data?.stockManagementCanAccess === true);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setProductionAccess(false);
+          setSocialMediaAccess(false);
+          setStockManagementAccess(false);
+        }
+      });
     void fetch("/api/admin-page-access", { cache: "no-store", signal: controller.signal })
       .then(response => response.ok ? response.json() : null)
       .then(data => {
@@ -334,6 +354,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           isModuleAllowed(item.href, user?.organization?.disabledModules) &&
           !isSidebarRouteHidden(item.href, user?.hiddenSidebarItems) &&
           (item.href !== "/production" || productionAccess) &&
+          (item.href !== "/social-media" || socialMediaAccess) &&
+          (item.href !== "/stock-management" || stockManagementAccess) &&
           (!companyOnlyFinanceRoutes.has(item.href) || isFinanceAdminUser)
         );
       })
@@ -634,6 +656,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </SpotlightContainers>
 
           <MobileBottomNav groups={groups} onLogout={handleLogout} />
+          {user && <FounderAnnouncementPopup />}
           {user && <AiAssistant key={user.id} />}
         </div>
       </div>

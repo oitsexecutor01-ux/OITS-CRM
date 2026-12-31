@@ -278,6 +278,9 @@ model User {
   @@index([reportsToId])
   featureLaunchAccesses FeatureLaunchAccess[]
   announcementRecipients AnnouncementRecipient[]
+  createdFounderAnnouncements FounderAnnouncement[] @relation("FounderAnnouncementCreator")
+  founderAnnouncementTargets FounderAnnouncementTarget[] @relation("FounderAnnouncementTargetUser")
+  founderAnnouncementAcks FounderAnnouncementAck[] @relation("FounderAnnouncementAckUser")
   inAppNotifications InAppNotification[]
   supportTickets SupportTicket[]
   productionOrders  ProductionOrder[]
@@ -1363,6 +1366,8 @@ model Organization {
   subscriptionAuditLogs SubscriptionAuditLog[]
   categoryChangeRequests CategoryChangeRequest[]
   supportTickets SupportTicket[]
+  founderAnnouncementConfig FounderAnnouncementConfig?
+  founderAnnouncements FounderAnnouncement[]
 }
 
 model SubscriptionPayment {
@@ -1762,4 +1767,80 @@ model StaffExpense {
 
   @@index([organizationId, staffId, expenseDate])
   @@index([organizationId, category])
+}
+
+enum FounderAnnouncementCategory {
+  WEEKLY_PLAN
+  MONTHLY_PLAN
+  YEARLY_PLAN
+  GOALS
+}
+
+enum FounderAnnouncementAudience {
+  ALL_STAFF
+  SELECTED_STAFF
+}
+
+model FounderAnnouncementConfig {
+  id             String       @id @default(cuid())
+  organizationId String       @unique
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  morningTime    String       @default("09:00")
+  eveningTime    String       @default("16:00")
+  updatedById    String?
+  updatedAt      DateTime     @updatedAt
+}
+
+model FounderAnnouncement {
+  id                      String                      @id @default(cuid())
+  organizationId          String
+  organization            Organization                @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  category                FounderAnnouncementCategory
+  title                   String
+  message                 String
+  audience                FounderAnnouncementAudience @default(ALL_STAFF)
+  startsAt                DateTime
+  endsAt                  DateTime
+  showMorningPopup        Boolean                     @default(true)
+  showEveningPopup        Boolean                     @default(true)
+  morningTime             String?
+  eveningTime             String?
+  requireAckBeforeCheckIn Boolean                     @default(true)
+  isPinned                Boolean                     @default(false)
+  createdById             String
+  createdBy               User                        @relation("FounderAnnouncementCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  createdAt               DateTime                    @default(now())
+  updatedAt               DateTime                    @updatedAt
+  targets                 FounderAnnouncementTarget[]
+  acks                    FounderAnnouncementAck[]
+
+  @@index([organizationId, startsAt, endsAt])
+  @@index([organizationId, category])
+}
+
+model FounderAnnouncementTarget {
+  id             String              @id @default(cuid())
+  organizationId String
+  announcementId String
+  announcement   FounderAnnouncement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User                @relation("FounderAnnouncementTargetUser", fields: [userId], references: [id], onDelete: Cascade)
+  createdAt      DateTime            @default(now())
+
+  @@unique([announcementId, userId])
+  @@index([organizationId, userId])
+}
+
+model FounderAnnouncementAck {
+  id             String              @id @default(cuid())
+  organizationId String
+  announcementId String
+  announcement   FounderAnnouncement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User                @relation("FounderAnnouncementAckUser", fields: [userId], references: [id], onDelete: Cascade)
+  slotKey        String
+  acknowledgedAt DateTime            @default(now())
+
+  @@unique([announcementId, userId, slotKey])
+  @@index([organizationId, userId, slotKey])
 }

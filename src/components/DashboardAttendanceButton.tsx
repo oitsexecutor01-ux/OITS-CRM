@@ -96,6 +96,16 @@ export function DashboardAttendanceButton() {
     setBusy(true);
     setError("");
     try {
+      if (action === "CHECK_IN") {
+        const annRes = await fetch("/api/founder-announcements", { cache: "no-store" }).catch(() => null);
+        if (annRes?.ok) {
+          const annData = await annRes.json().catch(() => null);
+          if (annData?.hasBlockingPopup) {
+            window.dispatchEvent(new CustomEvent("oits:open-founder-popup"));
+            throw new Error("Please acknowledge the Founder Announcement pop-up before checking in.");
+          }
+        }
+      }
       const position = await captureLocation();
       const res = await fetch("/api/attendance", {
         method: "POST",
