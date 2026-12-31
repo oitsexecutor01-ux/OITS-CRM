@@ -7,6 +7,7 @@ import {
   Clock,
   Users,
   Pin,
+  Pencil,
   Trash2,
   CheckCircle2,
   Plus,
@@ -106,8 +107,9 @@ export default function FounderAnnouncementsClientPage() {
   const [eveningTime, setEveningTime] = useState("16:00");
   const [savingConfig, setSavingConfig] = useState(false);
 
-  // Create form state
+  // Create / Edit form state
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [category, setCategory] = useState<FounderAnnouncementCategoryValue>("WEEKLY_PLAN");
   const [title, setTitle] = useState("");
@@ -179,6 +181,43 @@ export default function FounderAnnouncementsClientPage() {
     }
   };
 
+  const resetForm = () => {
+    const range = defaultWeekRange();
+    setEditingId(null);
+    setCategory("WEEKLY_PLAN");
+    setTitle("");
+    setMessage("");
+    setAudience("ALL_STAFF");
+    setTargetUserIds([]);
+    setStartsAt(range.startsAt);
+    setEndsAt(range.endsAt);
+    setShowMorningPopup(true);
+    setShowEveningPopup(true);
+    setCustomMorningTime("");
+    setCustomEveningTime("");
+    setRequireAckBeforeCheckIn(true);
+    setIsPinned(false);
+  };
+
+  const startEdit = (item: AnnouncementItem) => {
+    setEditingId(item.id);
+    setCategory(item.category);
+    setTitle(item.title);
+    setMessage(item.message);
+    setAudience(item.audience);
+    setTargetUserIds(item.targets.map((t) => t.id));
+    setStartsAt(toLocalDatetimeInput(new Date(item.startsAt)));
+    setEndsAt(toLocalDatetimeInput(new Date(item.endsAt)));
+    setShowMorningPopup(item.showMorningPopup);
+    setShowEveningPopup(item.showEveningPopup);
+    setCustomMorningTime(item.morningTime || "");
+    setCustomEveningTime(item.eveningTime || "");
+    setRequireAckBeforeCheckIn(item.requireAckBeforeCheckIn);
+    setIsPinned(item.isPinned);
+    setShowCreateForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (audience === "SELECTED_STAFF" && targetUserIds.length === 0) {
@@ -187,8 +226,12 @@ export default function FounderAnnouncementsClientPage() {
     }
     setSaving(true);
     try {
-      const res = await fetch("/api/founder-announcements", {
-        method: "POST",
+      const url = editingId
+        ? `/api/founder-announcements/${encodeURIComponent(editingId)}`
+        : "/api/founder-announcements";
+      const method = editingId ? "PATCH" : "POST";
+      const res = await fetch(url, {
+        method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           category,
@@ -207,17 +250,13 @@ export default function FounderAnnouncementsClientPage() {
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Unable to publish announcement.");
-      toast.success("Announcement published to staff!");
-      setTitle("");
-      setMessage("");
-      setTargetUserIds([]);
-      setCustomMorningTime("");
-      setCustomEveningTime("");
+      if (!res.ok) throw new Error(data.error || "Unable to save announcement.");
+      toast.success(editingId ? "Announcement updated!" : "Announcement published to staff!");
+      resetForm();
       setShowCreateForm(false);
       await load();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Unable to publish announcement.");
+      toast.error(err instanceof Error ? err.message : "Unable to save announcement.");
     } finally {
       setSaving(false);
     }
@@ -309,7 +348,15 @@ export default function FounderAnnouncementsClientPage() {
           {canManage && (
             <button
               type="button"
-              onClick={() => setShowCreateForm((v) => !v)}
+              onClick={() => {
+                if (showCreateForm) {
+                  setShowCreateForm(false);
+                  resetForm();
+                } else {
+                  resetForm();
+                  setShowCreateForm(true);
+                }
+              }}
               className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-sm hover:opacity-95"
             >
               <Plus className="h-4 w-4" />
@@ -378,7 +425,9 @@ export default function FounderAnnouncementsClientPage() {
         >
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-primary" />
-            <h2 className="text-base font-semibold">Publish New Plan or Goal</h2>
+            <h2 className="text-base font-semibold">
+              {editingId ? "Edit Announcement" : "Publish New Plan or Goal"}
+            </h2>
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">
@@ -638,7 +687,10 @@ export default function FounderAnnouncementsClientPage() {
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setShowCreateForm(false)}
+              onClick={() => {
+                setShowCreateForm(false);
+                resetForm();
+              }}
               className="rounded-xl border border-border px-4 py-2 text-xs font-medium hover:bg-secondary"
             >
               Cancel
@@ -648,7 +700,7 @@ export default function FounderAnnouncementsClientPage() {
               disabled={saving}
               className="rounded-xl bg-primary px-5 py-2 text-xs font-semibold text-primary-foreground hover:opacity-95 disabled:opacity-50"
             >
-              {saving ? "Publishing..." : "Publish Announcement"}
+              {saving ? (editingId ? "Saving..." : "Publishing...") : editingId ? "Save Changes" : "Publish Announcement"}
             </button>
           </div>
         </form>
@@ -766,6 +818,14 @@ export default function FounderAnnouncementsClientPage() {
                     )}
                     {canManage && (
                       <>
+                        <button
+                          type="button"
+                          onClick={() => startEdit(item)}
+                          className="rounded-xl border border-border p-2 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                          title="Edit announcement"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => void handleTogglePin(item)}
