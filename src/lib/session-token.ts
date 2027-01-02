@@ -3,6 +3,8 @@ import type { UserRole } from "@prisma/client";
 
 // Shared with Proxy: keep this module free of database and request-context imports.
 export const SESSION_COOKIE_NAME = "oits_crm_session";
+// Staff stay signed in for 12 hours after login, for both the cookie and the token.
+export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 12;
 
 export interface SessionPayload {
   sub: string;
@@ -31,7 +33,7 @@ export async function signSessionToken(payload: SessionPayload): Promise<string>
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(payload.sub)
     .setIssuedAt()
-    .setExpirationTime("7d")
+    .setExpirationTime(`${SESSION_MAX_AGE_SECONDS}s`)
     .sign(getJwtSecret());
 }
 

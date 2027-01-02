@@ -28,7 +28,9 @@ export function dataChatShareBody(record: SharedData) {
     add(index === 0 ? "Contact" : `Contact ${index + 1}`, person.name, 120);
     add("Role", person.jobTitle, 120);
     add("Phone", person.phone, 40);
+    add("Additional numbers", person.extraPhones?.join(", "), 220);
     add("WhatsApp", person.whatsappNumber, 40);
+    add("Additional WhatsApp", person.extraWhatsapps?.join(", "), 220);
     add("Email", person.email, 160);
   }
   if (contacts.length > 3) lines.push(`Additional contacts: ${contacts.length - 3}`);

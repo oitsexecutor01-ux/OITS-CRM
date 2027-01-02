@@ -3,12 +3,14 @@ const backend = new URL(import.meta.env.VITE_API_URL).origin;
 const originalFetch = window.fetch.bind(window);
 const sessionKeys = { crm: "oits-crm-api-session", platform: "oits-platform-api-session" };
 const sessions: Partial<Record<keyof typeof sessionKeys, string>> = {};
+// CRM login survives closed tabs and app restarts until the token expires; Platform Admin ends with the tab.
+const storageFor = (kind: keyof typeof sessionKeys) => kind === "crm" ? localStorage : sessionStorage;
 function getSession(kind: keyof typeof sessionKeys) {
-  try { return sessionStorage.getItem(sessionKeys[kind]) || undefined; } catch { return sessions[kind]; }
+  try { return storageFor(kind).getItem(sessionKeys[kind]) || undefined; } catch { return sessions[kind]; }
 }
 function saveSession(kind: keyof typeof sessionKeys, token: string | undefined) {
   sessions[kind] = token;
-  try { if (token) sessionStorage.setItem(sessionKeys[kind], token); else sessionStorage.removeItem(sessionKeys[kind]); } catch { /* In-memory session when storage is blocked. */ }
+  try { if (token) storageFor(kind).setItem(sessionKeys[kind], token); else storageFor(kind).removeItem(sessionKeys[kind]); } catch { /* In-memory session when storage is blocked. */ }
 }
 export async function crmFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const initial = input instanceof Request ? input.url : String(input);

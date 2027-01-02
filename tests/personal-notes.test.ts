@@ -7,6 +7,12 @@ import { signSessionToken, SESSION_COOKIE_NAME } from "../src/lib/auth";
 import { GET as list, POST as create } from "../src/app/api/notes/route";
 import { GET as read, PATCH as edit, DELETE as remove } from "../src/app/api/notes/[id]/route";
 import { personalNoteSchema, personalNotePatchSchema } from "../src/lib/personal-notes";
+import { adminPageAccessNoteId } from "../src/lib/admin-page-access";
+import { attendancePoliciesNoteId } from "../src/lib/attendance-policy";
+import { billingInvoicesNoteId } from "../src/lib/billing";
+import { leaveRequestsNoteId } from "../src/lib/leave-requests";
+import { regularTaskSavedTemplatesNoteId } from "../src/lib/regular-tasks";
+import { salaryProfilesNoteId } from "../src/lib/salary";
 import type { OrgNode } from "../src/lib/organization";
 
 test("personal notes reject blank/oversized notes and client-supplied ownership", () => {
@@ -37,8 +43,8 @@ test("personal notes stay owner-only for all roles, support CRUD/pinning and rej
     const original = Reflect.get(target, key); Reflect.set(target, key, replacement);
     t.after(() => Reflect.set(target, key, original));
   };
-  type Where = { id?: string; ownerId: string; updatedAt?: Date };
-  const matches = (note: Note, where: Where) => note.ownerId === where.ownerId && (!where.id || note.id === where.id) && (!where.updatedAt || +note.updatedAt === +where.updatedAt);
+  type Where = { id?: string; NOT?: { id: { contains: string } }; ownerId: string; updatedAt?: Date };
+  const matches = (note: Note, where: Where) => note.ownerId === where.ownerId && (!where.id || note.id === where.id) && (!where.NOT || !note.id.includes(where.NOT.id.contains)) && (!where.updatedAt || +note.updatedAt === +where.updatedAt);
   const output = (note: Note, omit?: { ownerId?: boolean }) => { if (!omit?.ownerId) return note; const { ownerId, ...rest } = note; void ownerId; return rest; };
   stub(prisma.user, "findUnique", async () => actor);
   stub(prisma.user, "findMany", async () => { throw new Error("Private notes must never inspect reporting hierarchy"); });
@@ -93,6 +99,20 @@ test("personal notes stay owner-only for all roles, support CRUD/pinning and rej
   assert.equal((await call(() => remove(request("DELETE", { confirm: true, updatedAt: original.updatedAt }), context))).status, 409);
   assert.equal((await call(() => remove(request("DELETE", { confirm: true, updatedAt: latest.updatedAt }), context))).status, 200);
   assert.equal(notes.length, users.length - 1, "Deleting an own note preserves every other person's notes");
+  const internalIds = [
+    "daily-diary:exec", billingInvoicesNoteId("org"), leaveRequestsNoteId("org"), salaryProfilesNoteId("org"),
+    attendancePoliciesNoteId("org"), regularTaskSavedTemplatesNoteId("org"), adminPageAccessNoteId("org"),
+  ];
+  const internal = internalIds.map(id => ({ id, ownerId: "exec", title: "Internal", content: "[]", color: "DEFAULT", isPinned: false, createdAt: new Date(clock), updatedAt: new Date(clock) }));
+  notes.push(...internal, { ...internal[0], id: "own-note", title: "Mine" });
+  assert.deepEqual((await (await call(list)).json()).notes.map((note: Note) => note.id), ["own-note"], "Other features' records never appear in My Notes");
+  for (const { id, updatedAt } of internal) {
+    const target = { params: Promise.resolve({ id }) }, version = updatedAt.toISOString();
+    assert.equal((await call(() => read(new Request("http://localhost/api/notes/x"), target))).status, 404);
+    assert.equal((await call(() => edit(request("PATCH", { content: "Overwritten", updatedAt: version }), target))).status, 404);
+    assert.equal((await call(() => remove(request("DELETE", { confirm: true, updatedAt: version }), target))).status, 404);
+  }
+  assert.equal(notes.filter(note => internalIds.includes(note.id) && note.content === "[]").length, internalIds.length, "Other features' records survive");
   authenticated = false;
   assert.equal((await call(list)).status, 401);
   assert.equal((await call(() => create(request("POST", { content: "No session" })))).status, 401);

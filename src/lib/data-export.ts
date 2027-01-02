@@ -8,11 +8,11 @@ export type ExportDataRow = {
 };
 
 export function dataRecordsCsv(records: ExportDataRow[]) {
-  const headers = ["Data ID", "Company Name", "Industry", "City", "Contact Name", "Job Title", "Phone", "WhatsApp", "Email", "Website", "Address", "State", "Postal Code", "Country", "Service", "Quoted Amount", "Quote Reference", "Scope / Notes", "Remark", "Owner", "Created At"];
+  const headers = ["Data ID", "Company Name", "Industry", "City", "Contact Name", "Job Title", "Phone", "Additional Numbers", "WhatsApp", "Additional WhatsApp", "Email", "Website", "Address", "State", "Postal Code", "Country", "Service", "Quoted Amount", "Quote Reference", "Scope / Notes", "Remark", "Owner", "Created At"];
   return csvRows([headers, ...records.map(record => {
     const contacts = profileContacts(record.payload);
     const people = (field: "name" | "jobTitle" | "phone" | "whatsappNumber" | "email") => contacts.map(person => person[field] || "").join("\n");
-    return [record.id, record.company.name, record.company.industry, record.company.city, people("name"), people("jobTitle"), people("phone"), people("whatsappNumber"), people("email"), record.company.website, record.company.address, record.company.state, record.company.postalCode, record.company.country, record.payload.service, record.payload.quotedAmount, record.payload.acceptedQuoteRef, record.payload.agreedScope, record.payload.remark, record.owner.name, record.createdAt];
+    return [record.id, record.company.name, record.company.industry, record.company.city, people("name"), people("jobTitle"), people("phone"), contacts.map(person => person.extraPhones?.join(", ") || "").join("\n"), people("whatsappNumber"), contacts.map(person => person.extraWhatsapps?.join(", ") || "").join("\n"), people("email"), record.company.website, record.company.address, record.company.state, record.company.postalCode, record.company.country, record.payload.service, record.payload.quotedAmount, record.payload.acceptedQuoteRef, record.payload.agreedScope, record.payload.remark, record.owner.name, record.createdAt];
   })]);
 }
 

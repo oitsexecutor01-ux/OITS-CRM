@@ -9,9 +9,10 @@ import { POST as parseFile } from "../src/app/api/data/bulk-import/parse/route";
 import { GET as listFolders, POST as createFolder } from "../src/app/api/data/folders/route";
 import { GET as listData } from "../src/app/api/data/route";
 import { POST as uploadData } from "../src/app/api/data/bulk-import/route";
-import { analyzeBulkRows, bulkProfile, bulkResultsCsv, bulkRowSchema, readBulkTable, suggestBulkMapping, validateBulkRow, type BulkRow } from "../src/lib/bulk-data-import";
+import { analyzeBulkRows, bulkPhoneColumns, bulkProfile, bulkResultsCsv, bulkRowSchema, readBulkTable, suggestBulkMapping, validateBulkRow, type BulkRow } from "../src/lib/bulk-data-import";
 import { savedSalesProfile } from "../src/lib/sales-flow-client";
 import { normalizePhone } from "../src/lib/validators";
+import { savedExtraPhones } from "../src/lib/profile-contact";
 
 const require = createRequire(import.meta.url);
 const { workAsyncStorage } = require("next/dist/server/app-render/work-async-storage.external");
@@ -134,6 +135,68 @@ test("duplicates cover CRM, India phone normalization, email casing, and the upl
   assert.equal(vowels[1].duplicateReasons.length, 0, "Tamil vowel marks are part of the company's identity");
 });
 
+test("additional mobile numbers are cleaned, validated, saved with the contact and exported", () => {
+  const [multiple] = analyzeBulkRows([row({ contactName: "Kumar", phone: "9876543210", extraPhones: ["", "+91 98765 43210", "0422-4355666", "9123456789"] })], emptyIndex());
+  assert.deepEqual(multiple.errors, []);
+  assert.deepEqual(multiple.extraPhones, ["0422-4355666", "9123456789"], "Blank cells and repeats of the main number are dropped");
+  const profile = bulkProfile(multiple);
+  assert.deepEqual(profile.contact?.extraPhones, multiple.extraPhones);
+  assert.deepEqual(savedExtraPhones(savedSalesProfile(profile)), multiple.extraPhones, "Numbers survive Data to Leads promotion");
+  const [promoted] = analyzeBulkRows([row({ phone: "", extraPhones: ["9123456789", "9000000001"] })], emptyIndex());
+  assert.equal(promoted.phone, "9123456789", "A blank main number uses the first additional number");
+  assert.equal(promoted.whatsappNumber, "9123456789");
+  assert.deepEqual(promoted.extraPhones, ["9000000001"]);
+  const [invalid] = analyzeBulkRows([row({ phone: "9876543210", extraPhones: ["COIMBATORE"] })], emptyIndex());
+  assert(invalid.errors.some(error => error.includes("Additional mobile number")));
+  const [plain] = analyzeBulkRows([row({ phone: "9876543210", extraPhones: [""] })], emptyIndex());
+  assert.equal("extraPhones" in plain, false);
+  assert.equal("extraPhones" in bulkProfile(plain).contact!, false);
+  assert.equal(bulkRowSchema.safeParse({ rowNumber: 2, extraPhones: Array(6).fill("9876543210") }).success, false);
+  for (const legacy of [null, [], "x", {}, { contact: null }, { contacts: [] }, { contact: { extraPhones: "9" } }]) assert.deepEqual(savedExtraPhones(legacy), []);
+  const csv = bulkResultsCsv([{ ...multiple, outcome: "FAILED", reason: "x" }]);
+  assert(csv.includes('"Mobile Number 2","Mobile Number 3"') && csv.includes('"0422-4355666","9123456789"'));
+});
+
+test("WhatsApp offers only phone columns and keeps additional numbers", () => {
+  const cells = (values: string[]) => ({ cells: Object.fromEntries(["Company", "Contact Number", "Office", "Joined", "Pin", "Mobile 3", "Mostly text"].map((header, index) => [header, values[index]])) });
+  const rows = [cells(["Alpha", "9876543210", "0422-4355666", "12-05-2024", "620001", "", "9876543210"]), cells(["Beta", "N/A", "", "13-05-2024", "620002", "", "Salem"]), cells(["Gamma", "+91 91234 56789", "", "14-05-2024", "620003", "", "Trichy"])];
+  assert.deepEqual(bulkPhoneColumns(Object.keys(rows[0].cells), rows), ["Contact Number", "Office", "Mobile 3"]);
+  const [analyzed] = analyzeBulkRows([row({ phone: "9876543210", whatsappNumber: "9876543210", extraWhatsapps: ["", "+91 9876543210", "9123456789"] })], emptyIndex());
+  assert.deepEqual(analyzed.errors, []);
+  assert.deepEqual(analyzed.extraWhatsapps, ["9123456789"]);
+  assert.deepEqual(savedExtraPhones(savedSalesProfile(bulkProfile(analyzed)), "extraWhatsapps"), ["9123456789"]);
+  const [promoted] = analyzeBulkRows([row({ phone: "9876543210", extraWhatsapps: ["9123456789"] })], emptyIndex());
+  assert.equal(promoted.whatsappNumber, "9123456789", "A blank WhatsApp cell uses the additional WhatsApp before the mobile fallback");
+  assert.equal("extraWhatsapps" in promoted, false);
+  assert(analyzeBulkRows([row({ whatsappNumber: "9876543210", extraWhatsapps: ["Salem"] })], emptyIndex())[0].errors.some(error => error.includes("Additional WhatsApp")));
+  assert(bulkResultsCsv([{ ...analyzed, outcome: "FAILED", reason: "x" }]).includes('"WhatsApp Number 2"'));
+});
+
+test("additional contact persons become separate contacts of the same company", () => {
+  const extraContacts = [{ name: "Ravi", phone: "9123456789" }, { name: "", phone: "" }, { name: "kumar", phone: "+91 9876543210" }, { name: "", phone: "0422-4355666" }];
+  const [analyzed] = analyzeBulkRows([row({ contactName: "Kumar", phone: "9876543210", extraContacts })], emptyIndex());
+  assert.deepEqual(analyzed.errors, []);
+  assert.deepEqual(analyzed.extraContacts?.map(person => person.name), ["Ravi", ""], "Blank people and repeats of the main person are dropped");
+  const profile = bulkProfile(analyzed);
+  assert.deepEqual(profile.contacts.map(person => [person.name, person.phone, person.whatsappNumber]), [["Kumar", "9876543210", "9876543210"], ["Ravi", "9123456789", "9123456789"], ["Name not provided", "0422-4355666", "0422-4355666"]]);
+  assert.equal(profile.primaryContactIndex, 0);
+  assert.equal(savedSalesProfile(profile)?.contacts?.length, 3);
+  const [withWhatsapp] = analyzeBulkRows([row({ contactName: "Kumar", phone: "9876543210", extraContacts: [
+    { name: "Ravi", phone: "9123456789", whatsapp: "9000000001" }, { name: "Ravi", phone: "9123456789", whatsapp: "" }, { name: "Priya", phone: "", whatsapp: "9000000002" }, { name: "Kumar", phone: "9876543210", whatsapp: "9876543210" },
+  ] })], emptyIndex());
+  assert.deepEqual(withWhatsapp.errors, []);
+  assert.deepEqual(bulkProfile(withWhatsapp).contacts.slice(1).map(person => [person.name, person.phone, person.whatsappNumber]), [["Ravi", "9123456789", "9000000001"], ["Priya", null, "9000000002"]]);
+  assert(analyzeBulkRows([row({ extraContacts: [{ name: "Ravi", phone: "", whatsapp: "Salem" }] })], emptyIndex())[0].errors.length);
+  const [onlyExtra] = analyzeBulkRows([row({ companyName: "", extraContacts: [{ name: "Ravi", phone: "" }] })], emptyIndex());
+  assert.deepEqual(onlyExtra.errors, []);
+  assert.equal(bulkProfile(onlyExtra).contact?.name, "Ravi", "An extra person is primary when the main contact is blank");
+  const repeated = analyzeBulkRows([row({ companyName: "First", extraContacts: [{ name: "Ravi", phone: "9123456789" }] }), row({ rowNumber: 3, companyName: "Second", phone: "9123456789" })], emptyIndex());
+  assert.match(repeated[1].duplicateReasons[0], /this upload/);
+  assert(analyzeBulkRows([row({ extraContacts: [{ name: "Ravi", phone: "Salem" }] })], emptyIndex())[0].errors.some(error => error.includes("contact person's number")));
+  assert.equal(bulkRowSchema.safeParse({ rowNumber: 2, extraContacts: Array(6).fill({ name: "Ravi" }) }).success, false);
+  assert(bulkResultsCsv([{ ...analyzed, outcome: "FAILED", reason: "x" }]).includes('"Contact Person 2","Contact Person 2 Mobile"'));
+});
+
 test("failed CSV contains all mapped values and neutralizes spreadsheet formulas", () => {
   const csv = bulkResultsCsv([{ ...row({ companyName: "=HYPERLINK(test)", notes: 'quoted,"note"' }), outcome: "FAILED", reason: "Invalid company" }]);
   assert(csv.includes("'=HYPERLINK(test)"));
@@ -213,7 +276,7 @@ test("bulk APIs parse XLSX/XLS/CSV and batch insert only new valid Data without 
   }
   const values = [
     row({ companyName: "Existing Company" }),
-    row({ rowNumber: 3, companyName: "New Company", email: "new@example.com", contactName: "New Person", phone: "9876543210" }),
+    row({ rowNumber: 3, companyName: "New Company", email: "new@example.com", contactName: "New Person", phone: "9876543210", extraPhones: ["9123456780"] }),
     row({ rowNumber: 4, companyName: "Bad Company", email: "invalid" }),
     row({ rowNumber: 5, companyName: "new COMPANY" }),
     row({ rowNumber: 6, companyName: "Peer Company" }),
@@ -237,6 +300,8 @@ test("bulk APIs parse XLSX/XLS/CSV and batch insert only new valid Data without 
   assert.equal(records.length, 2); assert.equal(contacts.length, 1); assert.equal(writeCalls, 3);
   assert.equal(contacts[0].whatsappNumber, "9876543210", "New contacts save the mobile fallback to the database");
   assert.equal((records[0].payload.contact as { whatsappNumber: string }).whatsappNumber, "9876543210", "Saved Data payload also includes WhatsApp");
+  assert.equal("extraPhones" in contacts[0], false, "The Contact table has no additional-number column");
+  assert.deepEqual(savedExtraPhones(records[0].payload), ["9123456780"]);
   assert.equal(records[0].folderId, folder.id, "Every imported row belongs to the selected folder");
   assert.equal(records[0].ownerId, actor.id); assert(savedSalesProfile(records[0].payload));
   assert.equal(companies[0].name, "Existing Company"); assert.equal(lockCount, 1);
@@ -282,6 +347,14 @@ test("bulk APIs parse XLSX/XLS/CSV and batch insert only new valid Data without 
   assert.equal(landlineImport.status, 201);
   assert.equal((await landlineImport.json()).results[0].outcome, "IMPORTED");
   assert.equal(contacts.at(-1)?.phone, landline.phone);
+  const beforePeople = contacts.length;
+  const people = await call(uploadData, request({ action: "COMMIT", fileName: "people.csv", rows: [row({ companyName: "Two People Test", contactName: "Main Person", phone: "9000000011", whatsappNumber: "9000000011", extraWhatsapps: ["9000000013"], extraContacts: [{ name: "Second Person", phone: "9000000012" }] })] }));
+  assert.equal((await people.json()).results[0].outcome, "IMPORTED");
+  const savedPeople = contacts.slice(beforePeople) as unknown as { name: string; companyId: string; isPrimary: boolean }[];
+  assert.deepEqual(savedPeople.map(person => [person.name, person.isPrimary]), [["Main Person", true], ["Second Person", false]]);
+  assert.equal("extraWhatsapps" in savedPeople[0], false, "The Contact table has no additional WhatsApp column");
+  assert.deepEqual(savedExtraPhones(records.at(-1)?.payload, "extraWhatsapps"), ["9000000013"]);
+  assert.equal(savedPeople[0].companyId, savedPeople[1].companyId);
   const missingNames = [
     row({ rowNumber: 30, companyName: "", contactName: "", phone: "9123456701" }),
     row({ rowNumber: 31, companyName: "", city: "Salem" }),

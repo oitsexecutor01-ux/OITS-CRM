@@ -10,7 +10,7 @@ import { handleApiError } from "./api-helpers";
 import { forbiddenResponse, hasPermission, type Permission } from "./rbac";
 import { isModuleAllowed } from "./module-control";
 
-export { SESSION_COOKIE_NAME, signSessionToken, verifySessionToken } from "./session-token";
+export { SESSION_COOKIE_NAME, SESSION_MAX_AGE_SECONDS, signSessionToken, verifySessionToken } from "./session-token";
 export type { SessionPayload } from "./session-token";
 
 export async function getSession(): Promise<SessionPayload | null> {

@@ -72,7 +72,7 @@ function DataEditForm({ record, onClose, onSaved }: { record: EditableData; onCl
         </div>
         <label className="block text-xs font-semibold text-slate-700">Website<input name="website" defaultValue={record.company.website || ""} className={field} /></label>
         <p className="text-xs text-slate-500">Company details are shared with other records for this company.</p>
-        <ProfileContactsForm contacts={contacts} primaryId={primaryId} onChange={setContacts} onPrimaryChange={setPrimaryId} />
+        <ProfileContactsForm allowExtraPhones contacts={contacts} primaryId={primaryId} onChange={setContacts} onPrimaryChange={setPrimaryId} />
         <label className="block text-xs font-semibold text-slate-700">Service *<textarea name="service" defaultValue={record.payload.service || ""} required minLength={2} rows={2} className={field} /></label>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block text-xs font-semibold text-slate-700">Quoted amount<input name="quotedAmount" type="number" min={0} step="any" defaultValue={record.payload.quotedAmount ?? ""} className={field} /></label>

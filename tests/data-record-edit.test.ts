@@ -41,7 +41,7 @@ test("Data row edits and deletion enforce reporting access and preserve original
   ];
   let actor = users[0], signedIn = true, removed = false, companyWrites = 0;
   const company = { id: "company", name: "Clinic", normalizedName: "sheet:exec:clinic", sheetOwnerId: "exec", latitude: 11.6, longitude: 78.1 };
-  let payload: Record<string, unknown> = { mode: "NEW_COMPANY", companyName: "Clinic", service: "General enquiry", importFileName: "directory.xlsx", source: "Bulk Data Import", importedAddress: { address: "Old address" }, primaryContactIndex: 0, contact: { name: "Old contact", phone: "9876543210" } };
+  let payload: Record<string, unknown> = { mode: "NEW_COMPANY", companyName: "Clinic", service: "General enquiry", importFileName: "directory.xlsx", source: "Bulk Data Import", importedAddress: { address: "Old address" }, primaryContactIndex: 0, contact: { name: "Old contact", phone: "9876543210", extraPhones: ["0422-4355666"] } };
   const stub = (target: object, key: string, replacement: unknown) => {
     const original = Reflect.get(target, key); Reflect.set(target, key, replacement);
     t.after(() => Reflect.set(target, key, original));
@@ -99,6 +99,7 @@ test("Data row edits and deletion enforce reporting access and preserve original
   assert.deepEqual({ ...payload }, { ...beforeCall, lastCall }, "Call logging preserves profile, status and remark");
   assert.equal((await call(PATCH, "PATCH", { action: "LOG_CALL", phone: "9123456789" })).status, 400);
   assert.equal(calls.length, 1, "Unsaved numbers cannot generate call activities");
+  assert.equal((await call(PATCH, "PATCH", { action: "LOG_CALL", phone: "0422 4355666" })).status, 200, "Saved additional numbers can be called");
   for (const viewer of [users[0], users[1]]) {
     actor = viewer;
     const originalPayload = { ...payload };

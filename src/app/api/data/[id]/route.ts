@@ -25,7 +25,7 @@ async function PATCHHandler(request: Request, { params }: Context) {
       const previous = existing.payload && typeof existing.payload === "object" && !Array.isArray(existing.payload) ? existing.payload : {};
       if ("action" in input) {
         const people = profileContacts(previous);
-        const person = people.find(contact => normalizePhone(contact.phone || contact.whatsappNumber) === input.phone);
+        const person = people.find(contact => [contact.phone || contact.whatsappNumber, ...(contact.extraPhones ?? [])].some(phone => normalizePhone(phone) === input.phone));
         if (!person) throw new ApiError("This phone number is no longer saved on this Data record. Refresh and try again.");
         const occurredAt = new Date();
         const activity = await tx.activity.create({ data: {

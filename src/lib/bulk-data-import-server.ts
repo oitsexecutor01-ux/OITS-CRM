@@ -89,8 +89,12 @@ export async function commitBulkData(user: OrgAccount, fileName: string, rows: B
         source: "Bulk Data Import", tags: ["Imported"], client360Visible: false,
       })) });
       const contacts = newCompanies.flatMap(({ row, companyId }) => {
-        const contact = bulkProfile(row).contact;
-        return contact ? [{ ...contact, id: randomUUID(), companyId, isPrimary: true, consentStatus: "UNKNOWN" as const }] : [];
+        return bulkProfile(row).contacts.map((contact, index) => {
+          // Additional numbers stay in the Data payload below.
+          delete contact.extraPhones;
+          delete contact.extraWhatsapps;
+          return { ...contact, id: randomUUID(), companyId, isPrimary: index === 0, consentStatus: "UNKNOWN" as const };
+        });
       });
       if (contacts.length) await tx.contact.createMany({ data: contacts });
       await tx.dataRecord.createMany({ data: accepted.map(({ row, companyId, dataRecordId }) => ({

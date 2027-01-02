@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-helpers";
 import { personalNotes } from "@/lib/personal-notes-server";
-import { INTERNAL_PERSONAL_NOTE_PREFIXES, personalNoteSchema } from "@/lib/personal-notes";
+import { INTERNAL_NOTE_ID_SEPARATOR, personalNoteSchema } from "@/lib/personal-notes";
 
 export async function GET() {
   const { user, errorResponse } = await requireAuth();
@@ -14,9 +14,7 @@ export async function GET() {
     const notes = await personalNotes().findMany({
       where: {
         ownerId: user.id,
-        AND: INTERNAL_PERSONAL_NOTE_PREFIXES.map((prefix) => ({
-          NOT: { id: { startsWith: prefix } },
-        })),
+        NOT: { id: { contains: INTERNAL_NOTE_ID_SEPARATOR } },
       },
       orderBy: [{ isPinned: "desc" }, { updatedAt: "desc" }, { id: "asc" }],
       omit: { ownerId: true },

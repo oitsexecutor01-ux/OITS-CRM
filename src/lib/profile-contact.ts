@@ -1,11 +1,15 @@
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 
+export const MAX_EXTRA_PHONES = 5;
 export const profileContactSchema = z.object({
   name: z.string().trim().min(2, "Contact name is required when adding contact details").max(120),
   jobTitle: z.string().trim().max(120).optional().nullable(),
   phone: z.string().trim().max(40).optional().nullable(),
   whatsappNumber: z.string().trim().max(40).optional().nullable(),
+  // Kept in the saved profile JSON; the Contact table has one phone column.
+  extraPhones: z.array(z.string().trim().max(40)).max(MAX_EXTRA_PHONES, `Add up to ${MAX_EXTRA_PHONES} additional numbers`).optional(),
+  extraWhatsapps: z.array(z.string().trim().max(40)).max(MAX_EXTRA_PHONES, `Add up to ${MAX_EXTRA_PHONES} additional WhatsApp numbers`).optional(),
   email: z.string().trim().email("Enter a valid contact email").or(z.literal("")).optional().nullable(),
 });
 export type ProfileContact = z.infer<typeof profileContactSchema>;
@@ -37,6 +41,15 @@ export function profileContacts(profile: ProfilePeople): ProfileContact[] {
 }
 export function primaryProfileContact(profile: ProfilePeople): ProfileContact | null {
   return profileContacts(profile)[profile.primaryContactIndex ?? 0] ?? null;
+}
+// Leads and enquiries store this profile as unvalidated JSON, including older shapes.
+export function savedExtraPhones(profile: unknown, kind: "extraPhones" | "extraWhatsapps" = "extraPhones"): string[] {
+  if (!profile || typeof profile !== "object" || Array.isArray(profile)) return [];
+  const saved = profile as Record<string, unknown>;
+  const people = Array.isArray(saved.contacts) ? saved.contacts : [saved.contact];
+  const person = people[typeof saved.primaryContactIndex === "number" ? saved.primaryContactIndex : 0];
+  const phones = person && typeof person === "object" ? (person as Record<string, unknown>)[kind] : null;
+  return Array.isArray(phones) ? phones.filter((phone): phone is string => typeof phone === "string" && Boolean(phone.trim())) : [];
 }
 export function profileContactKey(contact: ProfileContact) {
   const digits = (value?: string | null) => {

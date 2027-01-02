@@ -5,7 +5,7 @@ import bcrypt from "bcryptjs";
 import { Prisma } from "@prisma/client";
 import { systemPrisma as prisma } from "@/lib/prisma";
 import { loginSchema } from "@/lib/validators";
-import { signSessionToken, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { signSessionToken, SESSION_COOKIE_NAME, SESSION_MAX_AGE_SECONDS } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-helpers";
 import { retryDatabaseRead } from "@/lib/database-read";
 
@@ -83,7 +83,7 @@ export async function POST(request: Request) {
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
       path: "/",
-      maxAge: 60 * 60 * 24 * 7,
+      maxAge: SESSION_MAX_AGE_SECONDS,
     });
 
     attachFrontendSession(response, request, token);

@@ -6,7 +6,7 @@ import { systemPrisma } from "@/lib/prisma";
 import { workspaceSignupSchema } from "@/lib/workspace";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 import { sendAccountEmail } from "@/lib/account-email";
-import { SESSION_COOKIE_NAME, signSessionToken } from "@/lib/auth";
+import { SESSION_COOKIE_NAME, SESSION_MAX_AGE_SECONDS, signSessionToken } from "@/lib/auth";
 
 export async function POST(request: Request) {
   try {
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
       message: verificationRequired ? "Check your email to verify your company account." : "Your company account is ready.",
     }, { status: 201 });
     if (sessionToken) response.cookies.set(SESSION_COOKIE_NAME, sessionToken, {
-      httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 7,
+      httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: SESSION_MAX_AGE_SECONDS,
     });
     attachFrontendSession(response, request, sessionToken);
     return response;

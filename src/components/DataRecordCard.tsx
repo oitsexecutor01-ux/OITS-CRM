@@ -5,6 +5,8 @@ import { profileContacts, primaryProfileContact } from "@/lib/profile-contact";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { DataRecordStatus, type DataStatus } from "./DataRecordStatus";
 import { DataRecordRemark } from "./DataRecordRemark";
+import { DataRecordCall } from "./DataRecordCall";
+import { normalizePhone } from "@/lib/validators";
 import { DataRowActions, type ActionDataRecord } from "./DataRowActions";
 import { CampaignRecordCardFrame } from "./CampaignRecordCardFrame";
 
@@ -55,7 +57,20 @@ export function DataRecordCard({
               <div className="min-w-0">
                 <dt>Phone / Email</dt>
                 <dd>{contact?.phone || contact?.whatsappNumber || "Phone number not provided"}</dd>
+                {contact?.extraPhones?.map(phone => {
+                  const number = normalizePhone(phone);
+                  const valid = /^[1-9]\d{6,14}$/.test(number);
+                  return <dd key={phone} className="my-1 flex flex-wrap items-center gap-2">{phone}
+                    <DataRecordCall compact id={record.id} phone={number} name={`${contact.name} on ${phone}`} disabled={!valid || !record.canManage} onSaved={onChanged} />
+                    {valid && <a href={`https://wa.me/${number}`} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${contact.name} on ${phone}`} className="text-xs font-semibold text-emerald-700 hover:underline">WhatsApp</a>}
+                  </dd>;
+                })}
                 {contact?.whatsappNumber && contact.whatsappNumber !== contact.phone && <dd>WhatsApp {contact.whatsappNumber}</dd>}
+                {contact?.extraWhatsapps?.map(phone => {
+                  const number = normalizePhone(phone);
+                  return <dd key={phone}>WhatsApp {/^[1-9]\d{6,14}$/.test(number)
+                    ? <a href={`https://wa.me/${number}`} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${contact.name} on ${phone}`} className="font-semibold text-emerald-700 hover:underline">{phone}</a> : phone}</dd>;
+                })}
                 <dd>{contact?.email?.trim() || "Email not provided"}</dd>
               </div>
               <div className="min-w-0">

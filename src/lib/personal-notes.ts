@@ -1,16 +1,11 @@
 import { z } from "zod";
 
 export const NOTE_COLORS = ["DEFAULT", "YELLOW", "GREEN", "BLUE", "PURPLE", "PINK"] as const;
-export const INTERNAL_PERSONAL_NOTE_PREFIXES = [
-  "attendance-late-reason:",
-  "attendance-early-checkout:",
-  "attendance-priority:",
-  "attendance-office-geofence:",
-  "regular-tasks:",
-  "regular-task-logs:",
-  "daily-log-todos:",
-  "admin-page-access:",
-] as const;
+// Other features (Daily Diary, Billing, Leave Requests, salary, attendance, regular tasks…) keep
+// their data in the PersonalNote table under "<feature>:<owner>" ids. Notes written in My Notes
+// get a cuid, which never has a colon, so the separator alone tells the two apart.
+export const INTERNAL_NOTE_ID_SEPARATOR = ":";
+export const isInternalNoteId = (id: string) => id.includes(INTERNAL_NOTE_ID_SEPARATOR);
 export type PersonalNoteRow = {
   id: string; title: string; content: string; color: typeof NOTE_COLORS[number]; isPinned: boolean; createdAt: string; updatedAt: string;
 };
