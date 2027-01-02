@@ -3,6 +3,7 @@
 import { AddPageRecordsToCampaign } from "@/components/CampaignRecordActions";
 import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { RecordLocations } from "@/components/RecordLocations";
+import { LocationFields, emptyLocation, locationDraft } from "@/components/ClientLocation";
 import { hasCoordinates, locationSchema, type LocationCompany } from "@/lib/location";
 import { RecordDataStatus } from "@/components/RecordDataStatus";
 import { PageHelp } from "@/components/PageHelp";
@@ -36,7 +37,7 @@ import { ActivityTimeline, type ActivityItem } from "@/components/ActivityTimeli
 import { useAuth } from "@/components/AppShell";
 import { canEditWork, canManageAllWork } from "@/lib/work-permissions";
 import { hasUserPermission } from "@/lib/rbac";
-import { LEAD_PIPELINE, leadPipelineStage, savedSalesProfile } from "@/lib/sales-flow-client";
+import { LEAD_PIPELINE, leadPipelineStage, savedProfileLocation, savedSalesProfile } from "@/lib/sales-flow-client";
 import { LEAD_SOURCES, formatDateTime } from "@/lib/utils";
 
 interface LeadRow {
@@ -94,6 +95,8 @@ export default function LeadsPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [sourceFilter, setSourceFilter] = useState("");
 
+  const limit = usePlanLimit("Lead");
+
   // Create/Edit Lead modal
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<LeadRow | null>(null);
@@ -112,6 +115,11 @@ export default function LeadsPage() {
   const [leadServices, setLeadServices] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [step, setStep] = useState(1);
+  const [location, setLocation] = useState({ ...emptyLocation });
+  // A company-linked lead uses the company's address. Older leads without an
+  // address keep the single-step edit form.
+  const hasLocationStep = !editing || (!editing.companyId && savedProfileLocation(editing.profile) !== null);
 
   // Outreach / Activity modal
   const [outreachLead, setOutreachLead] = useState<LeadRow | null>(null);
@@ -191,6 +199,27 @@ export default function LeadsPage() {
       .catch(() => {});
   }, []);
 
+  const openCreate = () => {
+    setEditing(null);
+    setCompanyName("");
+    setContactName("");
+    setJobTitle("");
+    setPhone("");
+    setWhatsappNumber("");
+    setEmail("");
+    setCity("");
+    setIndustry("");
+    setSource("Website");
+    setStatus("NEW");
+    setAssignedStaffId(user?.id || "");
+    setNotes("");
+    setLeadServices("");
+    setStep(1);
+    setLocation({ ...emptyLocation });
+    setFormError(null);
+    setModalOpen(true);
+  };
+
   const openEdit = (l: LeadRow) => {
     setEditing(l);
     setCompanyName(l.companyName);
@@ -206,14 +235,23 @@ export default function LeadsPage() {
     setAssignedStaffId(l.assignedStaffId || "");
     setNotes(l.notes || "");
     setLeadServices(savedSalesProfile(l.profile)?.service || "");
+    setStep(1);
+    setLocation(locationDraft(savedProfileLocation(l.profile) ?? {}));
     setFormError(null);
     setModalOpen(true);
   };
 
   const handleSaveLead = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitting(true);
     setFormError(null);
+    if (hasLocationStep && step === 1) { setStep(2); return; }
+    let savedLocation;
+    if (hasLocationStep) {
+      const validated = locationSchema.safeParse({ ...location, latitude: location.latitude === "" ? undefined : Number(location.latitude), longitude: location.longitude === "" ? undefined : Number(location.longitude) });
+      if (!validated.success) { setFormError(validated.error.issues[0].message); return; }
+      savedLocation = validated.data;
+    }
+    setSubmitting(true);
     try {
       const url = editing ? `/api/leads/${editing.id}` : "/api/leads";
       const method = editing ? "PATCH" : "POST";
@@ -228,7 +266,8 @@ export default function LeadsPage() {
           phone: phone || null,
           whatsappNumber: whatsappNumber || null,
           email: email || null,
-          city: city || null,
+          city: savedLocation ? savedLocation.city : city || null,
+          ...(savedLocation ? { location: savedLocation } : {}),
           industry: industry || null,
           source,
           status,
@@ -242,6 +281,15 @@ export default function LeadsPage() {
         return;
       }
       setModalOpen(false);
+      if (!editing) {
+        void limit.refreshUsage();
+        // Clear filters so the new lead is visible; changing them reloads the list.
+        setCategoryFilter("all");
+        if (search || statusFilter || sourceFilter) {
+          setSearch(""); setStatusFilter(""); setSourceFilter("");
+          return;
+        }
+      }
       setLeads(await loadLeads());
     } catch {
       setFormError("Network error.");
@@ -383,8 +431,6 @@ export default function LeadsPage() {
     setDragOverStatus(null);
   };
 
-  const limit = usePlanLimit("Lead");
-
   const countBaseLeads = viewMode === "pipeline"
     ? leads.filter(lead => lead.status !== "CONVERTED" && (!statusFilter || leadPipelineStage(lead.status) === statusFilter))
     : leads;
@@ -429,7 +475,7 @@ export default function LeadsPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <AddPageRecordsToCampaign type="lead" />
-          {canWrite && <Link href="/data" className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"><Plus className="h-4 w-4" />Add Data</Link>}
+          {canWrite && <button type="button" onClick={openCreate} disabled={limit.atLimit} title={limit.limitTitle} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"><Plus className="h-4 w-4" />Add Lead</button>}
         </div>
 
       </div>
@@ -475,8 +521,8 @@ export default function LeadsPage() {
       </div>
 
       <RecordLocations title="Lead" loading={loading} records={leads.filter(lead => viewMode !== "pipeline" || LEAD_PIPELINE.some(column => (!statusFilter || column.key === statusFilter) && column.key === leadPipelineStage(lead.status))).map(lead => {
-        const savedLocation = locationSchema.safeParse(savedSalesProfile(lead.profile)?.location);
-        return { id: lead.id, name: lead.companyName, location: lead.company && hasCoordinates(lead.company) ? lead.company : savedLocation.success ? savedLocation.data : {}, href: lead.companyId ? `/companies/${lead.companyId}` : undefined };
+        const savedLocation = savedProfileLocation(lead.profile);
+        return { id: lead.id, name: lead.companyName, location: lead.company && hasCoordinates(lead.company) ? lead.company : savedLocation ?? {}, href: lead.companyId ? `/companies/${lead.companyId}` : undefined };
       })} />
 
       <div className="flex gap-2">
@@ -781,10 +827,11 @@ export default function LeadsPage() {
       <Modal
         open={modalOpen}
         onClose={() => { if (!submitting) setModalOpen(false); }}
-        title={editing ? "Edit Lead" : "New Prospect Lead"}
+        title={editing ? "Edit Lead" : "Add Lead"}
+        subtitle={hasLocationStep ? "Step 1: Lead details · Step 2: Full location" : undefined}
       >
         <form onSubmit={handleSaveLead} className="space-y-4">
-          <FormScanner fields={LEAD_SCAN_FIELDS} values={{ companyName, contactName, jobTitle, phone, whatsappNumber, email, city, industry }} onApply={scan => {
+          <FormScanner fields={hasLocationStep ? [...LEAD_SCAN_FIELDS, "address", "state", "postalCode", "country"] : LEAD_SCAN_FIELDS} values={{ companyName, contactName, jobTitle, phone, whatsappNumber, email, industry, ...(hasLocationStep ? location : { city }) }} onApply={scan => {
             if (scan.companyName) setCompanyName(scan.companyName);
             if (scan.contactName) setContactName(scan.contactName);
             if (scan.jobTitle) setJobTitle(scan.jobTitle);
@@ -793,7 +840,17 @@ export default function LeadsPage() {
             if (scan.email) setEmail(scan.email);
             if (scan.city) setCity(scan.city);
             if (scan.industry) setIndustry(scan.industry);
+            setLocation(current => ({
+              ...current,
+              ...(scan.address ? { address: scan.address } : {}),
+              ...(scan.city ? { city: scan.city } : {}),
+              ...(scan.state ? { state: scan.state } : {}),
+              ...(scan.postalCode ? { postalCode: scan.postalCode } : {}),
+              ...(scan.country ? { country: scan.country } : {}),
+            }));
           }} />
+          {hasLocationStep && <div className="flex gap-2 text-xs font-semibold"><span className={step === 1 ? "text-indigo-700" : "text-slate-400"}>1. Lead Details</span><span>→</span><span className={step === 2 ? "text-indigo-700" : "text-slate-400"}>2. Full Location</span></div>}
+          {step === 1 ? <>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
@@ -861,7 +918,7 @@ export default function LeadsPage() {
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <div>
+            {!hasLocationStep && <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">City</label>
               <input
                 type="text"
@@ -869,7 +926,7 @@ export default function LeadsPage() {
                 onChange={(e) => setCity(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
               />
-            </div>
+            </div>}
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">Industry</label>
               <input
@@ -937,8 +994,10 @@ export default function LeadsPage() {
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
             />
           </div>
+          </> : <LocationFields value={location} onChange={setLocation} />}
           {formError && <p className="text-xs font-medium text-rose-600">{formError}</p>}
           <div className="flex justify-end gap-2 pt-2">
+            {step === 2 && <button type="button" disabled={submitting} onClick={() => { setFormError(null); setStep(1); }} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Back</button>}
             <button
               type="button"
               onClick={() => setModalOpen(false)}
@@ -951,7 +1010,7 @@ export default function LeadsPage() {
               disabled={submitting}
               className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
             >
-              {submitting ? "Saving..." : "Save Lead"}
+              {submitting ? "Saving..." : hasLocationStep && step === 1 ? "Next: Add Location" : "Save Lead"}
             </button>
           </div>
         </form>

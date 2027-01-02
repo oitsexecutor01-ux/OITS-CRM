@@ -121,6 +121,7 @@ export const leadSchema = z.object({
   phone: z.string().trim().max(40).optional().nullable(),
   whatsappNumber: z.string().trim().max(40).optional().nullable(),
   city: z.string().trim().max(100).optional().nullable(),
+  location: locationSchema.optional(),
   industry: z.string().trim().max(100).optional().nullable(),
   source: z.string().trim().min(1, "Lead source is required").max(100),
   status: z.enum(["NEW", "PROPOSAL_SENT", "QUALIFIED", "QUOTATION", "CONTACTED", "UNQUALIFIED", "CONVERTED"]).optional(),

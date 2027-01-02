@@ -6,7 +6,7 @@ import { crmReadScopes } from "@/lib/org-access";
 import { dashboardMapRecord } from "@/lib/dashboard-map";
 import { hasUserPermission } from "@/lib/rbac";
 import { hasCoordinates } from "@/lib/location";
-import { savedSalesProfile } from "@/lib/sales-flow-client";
+import { savedProfileLocation } from "@/lib/sales-flow-client";
 
 const locationSelect = { name: true, latitude: true, longitude: true, locationUpdatedBy: { select: { id: true, name: true } } } as const;
 
@@ -36,7 +36,7 @@ export async function GET() {
     const locations = [
       ...data.flatMap(record => dashboardMapRecord("DATA", record.id, record.company.name, record.company, `/companies/${record.companyId}`)),
       ...leads.flatMap(record => dashboardMapRecord("LEADS", record.id, record.companyName,
-        record.company && hasCoordinates(record.company) ? record.company : savedSalesProfile(record.profile)?.location || null,
+        record.company && hasCoordinates(record.company) ? record.company : savedProfileLocation(record.profile),
         record.companyId ? `/companies/${record.companyId}` : "/leads")),
       ...enquiries.flatMap(record => dashboardMapRecord("ENQUIRY", record.id, `${record.company.name} · ${record.title}`, record.company, `/enquiries/${record.id}`)),
       ...clients.flatMap(record => dashboardMapRecord("CLIENTS", record.id, record.company.name, record.company, `/clients/${record.id}`)),

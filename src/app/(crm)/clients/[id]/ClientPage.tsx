@@ -20,6 +20,7 @@ import {
   ClipboardCheck,
   Award,
 } from "lucide-react";
+import { ContactDirectLinks } from "@/components/ContactDirectLinks";
 import { ActivityTimeline, type ActivityItem } from "@/components/ActivityTimeline";
 import { LocationFields, LocationMap, emptyLocation, locationDraft } from "@/components/ClientLocation";
 import { canEditWork } from "@/lib/work-permissions";
@@ -263,6 +264,12 @@ export default function ClientDetailPage() {
               Converted {formatDate(client.convertedAt)}
             </span>
           </div>
+          {primaryContact && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-slate-600">{primaryContact.name}</span>
+              <ContactDirectLinks contact={primaryContact} />
+            </div>
+          )}
         </div>
 
         {canAssignHandoff && (
@@ -377,6 +384,9 @@ export default function ClientDetailPage() {
                     </span>
                   )}
                 </div>
+                <div className="mt-2.5">
+                  <ContactDirectLinks contact={primaryContact} />
+                </div>
               </div>
             ) : (
               <p className="text-xs text-slate-500">{search ? (additionalContacts.length ? "" : "No contacts match your search.") : "No contacts linked."}</p>
@@ -395,6 +405,9 @@ export default function ClientDetailPage() {
                     <div className="mt-1 flex flex-wrap gap-3 text-slate-600">
                       {c.phone && <span>{c.phone}</span>}
                       {c.email && <span>{c.email}</span>}
+                    </div>
+                    <div className="mt-2">
+                      <ContactDirectLinks contact={c} />
                     </div>
                   </div>
                 ))}

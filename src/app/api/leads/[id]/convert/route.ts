@@ -10,6 +10,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { convertLeadSchema, normalizeCompanyName } from "@/lib/validators";
 import { savedSalesProfile } from "@/lib/sales-flow";
+import { savedProfileLocation } from "@/lib/sales-flow-client";
 import { ApiError, handleApiError } from "@/lib/api-helpers";
 
 async function POSTHandler(
@@ -44,6 +45,7 @@ async function POSTHandler(
       if (parsed.existingCompanyId && !company) throw new ApiError("Selected company not found.", 404);
 
       if (!company) {
+        const location = savedProfileLocation(lead.profile);
         company = await tx.company.create({
           data: {
             name: lead.companyName,
@@ -51,6 +53,7 @@ async function POSTHandler(
             sheetOwnerId: user.orgRole ? user.id : null,
             industry: lead.industry,
             city: lead.city,
+            ...(location ? { ...location, locationUpdatedById: user.id, locationUpdatedAt: new Date() } : {}),
             source: lead.source,
             assignedStaffId: parsed.ownerId || lead.assignedStaffId || user.id,
             tags: ["Lead Converted"],

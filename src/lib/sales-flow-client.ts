@@ -1,4 +1,5 @@
 import { createClientSchema } from "./validators";
+import { locationSchema } from "./location";
 
 export const LEAD_PIPELINE = [
   { key: "NEW", label: "New" },
@@ -16,6 +17,13 @@ export function leadPipelineStage(status: string) {
 
 export function savedSalesProfile(value: unknown) {
   const parsed = createClientSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+// Service is optional on a lead, so its address must stay readable even when
+// the rest of the sales profile is incomplete.
+export function savedProfileLocation(value: unknown) {
+  const parsed = locationSchema.safeParse((value as { location?: unknown } | null)?.location);
   return parsed.success ? parsed.data : null;
 }
 

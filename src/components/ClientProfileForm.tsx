@@ -19,7 +19,7 @@ export function ClientProfileForm({ destination = "clients", campaignId, onSaved
 
   // Add Client Modal
   const [modalOpen, setModalOpen] = useState(false);
-  const [mode, setMode] = useState<"EXISTING_COMPANY" | "NEW_COMPANY">("EXISTING_COMPANY");
+  const [mode, setMode] = useState<"EXISTING_COMPANY" | "NEW_COMPANY">("NEW_COMPANY");
   const [companyId, setCompanyId] = useState("");
   const [companyName, setCompanyName] = useState("");
   const [industry, setIndustry] = useState("");
@@ -42,12 +42,7 @@ export function ClientProfileForm({ destination = "clients", campaignId, onSaved
       const all = json.companies || [];
       setCompanies(all);
       const nonClients = all.filter((c: { client?: unknown }) => !c.client);
-      if (nonClients.length > 0) {
-        setCompanyId(nonClients[0].id);
-        setMode("EXISTING_COMPANY");
-      } else {
-        setMode("NEW_COMPANY");
-      }
+      if (nonClients.length > 0) setCompanyId(nonClients[0].id);
     }
   };
 
@@ -65,6 +60,7 @@ export function ClientProfileForm({ destination = "clients", campaignId, onSaved
     setKickoffDate("");
     setTargetDeliveryDate("");
     setFormError(null);
+    setMode("NEW_COMPANY");
     void loadAvailableCompanies();
     setModalOpen(true);
   };
@@ -155,6 +151,17 @@ export function ClientProfileForm({ destination = "clients", campaignId, onSaved
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
+              onClick={() => { setMode("NEW_COMPANY"); setLocation({ ...emptyLocation }); }}
+              className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
+                mode === "NEW_COMPANY"
+                  ? "border-indigo-600 bg-indigo-50 text-indigo-700"
+                  : "border-slate-200 text-slate-600"
+              }`}
+            >
+              New Company
+            </button>
+            <button
+              type="button"
               onClick={() => { setMode("EXISTING_COMPANY"); setLocation({ ...emptyLocation }); }}
               disabled={nonClientCompanies.length === 0}
               className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
@@ -164,17 +171,6 @@ export function ClientProfileForm({ destination = "clients", campaignId, onSaved
               } disabled:opacity-50`}
             >
               Existing Company ({nonClientCompanies.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => { setMode("NEW_COMPANY"); setLocation({ ...emptyLocation }); }}
-              className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
-                mode === "NEW_COMPANY"
-                  ? "border-indigo-600 bg-indigo-50 text-indigo-700"
-                  : "border-slate-200 text-slate-600"
-              }`}
-            >
-              New Company
             </button>
           </div>
 
