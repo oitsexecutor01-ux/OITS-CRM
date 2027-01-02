@@ -1,4 +1,5 @@
 import "./helpers/next-request-context";
+import { leaveNoteReader } from "./helpers/leave-requests";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
@@ -81,6 +82,7 @@ test("Chat APIs enforce membership, private messages, bounded history, validatio
     return query.cursor ? [] : rows.slice().reverse();
   });
   stub(prisma.chatRead, "findMany", async () => []);
+  stub(prisma.personalNote, "findUnique", leaveNoteReader(organizationId, ["manager"]));
   stub(prisma, "$queryRaw", async () => messages);
   stub(prisma.chatMessage, "groupBy", async () => []);
   stub(prisma, "$executeRaw", async () => { readWrites++; return 1; });
@@ -108,6 +110,7 @@ test("Chat APIs enforce membership, private messages, bounded history, validatio
   const response = await directoryGETWithContext();
   assert.equal(response.groups.length, 1);
   assert.equal(response.contacts.some((person: { id: string }) => person.id === "accounts"), false);
+  assert.deepEqual(response.contacts.filter((person: { onLeave: boolean }) => person.onLeave).map((person: { id: string }) => person.id), ["manager"]);
   const direct = { id: "00000000-0000-4000-8000-000000000002", channel: directChatChannel("exec", "manager"), body: "Private" };
   assert.equal((await call(POST, "POST", direct)).status, 201);
   actor = members[0];

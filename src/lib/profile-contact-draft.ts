@@ -3,12 +3,12 @@ import type { ScanValues } from "./form-scan";
 
 let draftCounter = 0;
 
-export type ContactDraft = { id: string; name: string; jobTitle: string; phone: string; whatsappNumber: string; email: string; extraPhones: string[]; extraWhatsapps: string[] };
+export type ContactDraft = { id: string; name: string; jobTitle: string; phone: string; whatsappNumber: string; email: string; extraPhones: string[]; extraWhatsapps: string[]; extraEmails: string[] };
 export function newContactDraft(): ContactDraft {
-  return { id: globalThis.crypto?.randomUUID?.() || `contact-${Date.now()}-${++draftCounter}`, name: "", jobTitle: "", phone: "", whatsappNumber: "", email: "", extraPhones: [], extraWhatsapps: [] };
+  return { id: globalThis.crypto?.randomUUID?.() || `contact-${Date.now()}-${++draftCounter}`, name: "", jobTitle: "", phone: "", whatsappNumber: "", email: "", extraPhones: [], extraWhatsapps: [], extraEmails: [] };
 }
 export function hasContactDetails(contact: ContactDraft) {
-  return [contact.name, contact.jobTitle, contact.phone, contact.whatsappNumber, contact.email, ...contact.extraPhones, ...contact.extraWhatsapps].some(value => value.trim());
+  return [contact.name, contact.jobTitle, contact.phone, contact.whatsappNumber, contact.email, ...contact.extraPhones, ...contact.extraWhatsapps, ...contact.extraEmails].some(value => value.trim());
 }
 export function removeContactDraft(contacts: ContactDraft[], primaryId: string, id: string) {
   const remaining = contacts.filter(contact => contact.id !== id);
@@ -31,7 +31,8 @@ export function prepareProfileContacts(contacts: ContactDraft[], primaryId: stri
   const parsed = filled.map((contact, index) => {
     const extraPhones = contact.extraPhones.map(phone => phone.trim()).filter(Boolean);
     const extraWhatsapps = contact.extraWhatsapps.map(phone => phone.trim()).filter(Boolean);
-    const result = profileContactSchema.safeParse({ ...(extraWhatsapps.length ? { extraWhatsapps } : {}), ...(extraPhones.length ? { extraPhones } : {}), name: contact.name, jobTitle: contact.jobTitle || null, phone: contact.phone || null, whatsappNumber: contact.whatsappNumber || null, email: contact.email || null });
+    const extraEmails = contact.extraEmails.map(email => email.trim()).filter(Boolean);
+    const result = profileContactSchema.safeParse({ ...(extraEmails.length ? { extraEmails } : {}), ...(extraWhatsapps.length ? { extraWhatsapps } : {}), ...(extraPhones.length ? { extraPhones } : {}), name: contact.name, jobTitle: contact.jobTitle || null, phone: contact.phone || null, whatsappNumber: contact.whatsappNumber || null, email: contact.email || null });
     if (!result.success) throw new Error(`Contact ${index + 1}: ${result.error.issues[0].message}`);
     const key = profileContactKey(result.data);
     if (keys.has(key)) throw new Error(`Contact ${index + 1} repeats another contact. Remove the duplicate block.`);

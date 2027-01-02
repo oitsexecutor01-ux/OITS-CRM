@@ -1,17 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronDown, LoaderCircle, Lock, LockOpen, Mic, MicOff, Send, Settings, Sparkles, Square, Trash2, Volume2, X } from "lucide-react";
 import { AiRobotAvatar, type RobotMood, type RobotStyle } from "./AiRobotAvatar";
 import { isLateCheckIn, OFFICE_END_HOUR, OFFICE_END_MINUTE } from "@/lib/attendance";
-import { useLiveRefresh } from "./RealtimeProvider";
+import { isInteracting, useLiveRefresh } from "./RealtimeProvider";
 import type { AiWorkContext } from "@/lib/ai-work-context";
 import { formatInTimezone } from "@/lib/timezone";
 import { clampAiLauncher } from "@/lib/ai-launcher-position";
+import { checkUnlockReminder } from "@/lib/ai-unlock-reminder";
+import type { AiRobotFacts } from "@/lib/ai-robot-facts";
+import { parseRobotChatState, pickRobotChat, pickRobotPraise, recordRobotChat, robotChatSlotOpen, robotDisplayName, withRobotLine, type RobotChatMessage } from "@/lib/ai-robot-chat";
 
-type Message = { role: "user" | "assistant"; content: string };
+type Message = { role: "user" | "assistant"; content: string; replyTo?: string };
 type SpeechResult = { isFinal: boolean; 0: { transcript: string } };
 type SpeechRecognitionLike = {
   lang: string;
@@ -33,8 +36,16 @@ const suggestions = ["Innaiku enna work pending?", "Which follow-ups need attent
 const ROBOT_STYLE_KEY = "oits-ai-robot-style";
 const ROBOT_THEME_SYNC_KEY = "oits-ai-robot-theme-sync";
 const ROBOT_LOCKED_KEY = "oits-ai-locked";
+const ROBOT_UNLOCK_REMINDER_KEY = "oits-ai-unlock-reminder-since";
+const ROBOT_CHAT_OFF_KEY = "oits-ai-friendly-messages-off";
+const ROBOT_CHAT_STATE_KEY = "oits-ai-friendly-messages:";
+const ROBOT_CHAT_VISIBLE_MS = 45_000;
+const ROBOT_CHAT_RETRY_MS = 15 * 60_000;
 
-export function AiAssistant() {
+const robotBubble = (text: string) => <div className="flex justify-start"><div className="max-w-[90%] whitespace-pre-wrap break-words rounded-2xl rounded-tl-sm bg-muted px-3 py-2.5 text-sm leading-relaxed"><span className="sr-only">OITS AI: </span>{text}</div></div>;
+
+export function AiAssistant({ userId, userName }: { userId: string; userName: string }) {
+  const robotName = robotDisplayName(userName);
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [hint, setHint] = useState(true);
@@ -42,6 +53,15 @@ export function AiAssistant() {
   const [robotStyle, setRobotStyle] = useState<RobotStyle>("oits");
   const [themeSync, setThemeSync] = useState(true);
   const [locked, setLocked] = useState(false);
+  const [unlockReminder, setUnlockReminder] = useState(false);
+  const unlockReminderSince = useRef<number | null>(null);
+  const [friendlyMessages, setFriendlyMessages] = useState(true);
+  const [robotChat, setRobotChat] = useState<RobotChatMessage | null>(null);
+  // A clicked robot message waiting in the chat for an answer. Nothing goes to the AI until the person sends.
+  const [robotLine, setRobotLine] = useState("");
+  const robotChatMemory = useRef<string | null>(null);
+  const robotChatRetryAt = useRef(0);
+  const robotChatChecking = useRef(false);
   const [celebrateText, setCelebrateText] = useState("");
   const prevPendingTasks = useRef<number | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -81,6 +101,7 @@ export function AiAssistant() {
         if (savedSync === "0") setThemeSync(false);
         const savedLock = window.localStorage.getItem(ROBOT_LOCKED_KEY);
         if (savedLock === "1") setLocked(true);
+        if (window.localStorage.getItem(ROBOT_CHAT_OFF_KEY) === "1") setFriendlyMessages(false);
       } catch {
         // Ignore storage access errors.
       }
@@ -105,7 +126,30 @@ export function AiAssistant() {
     }
   };
 
+  const toggleFriendlyMessages = (checked: boolean) => {
+    setFriendlyMessages(checked);
+    setRobotChat(null);
+    try {
+      window.localStorage.setItem(ROBOT_CHAT_OFF_KEY, checked ? "0" : "1");
+    } catch {
+      // Ignore storage access errors.
+    }
+  };
+
+  const saveUnlockReminderSince = useCallback((since: number | null) => {
+    unlockReminderSince.current = since;
+    try {
+      if (since === null) window.localStorage.removeItem(ROBOT_UNLOCK_REMINDER_KEY);
+      else window.localStorage.setItem(ROBOT_UNLOCK_REMINDER_KEY, String(since));
+    } catch {
+      // Keep the in-memory time when storage is blocked.
+    }
+  }, []);
+
   const toggleLocked = () => {
+    setUnlockReminder(false);
+    setRobotChat(null);
+    saveUnlockReminderSince(locked ? null : Date.now());
     setLocked((prev) => {
       const next = !prev;
       try {
@@ -254,10 +298,95 @@ export function AiAssistant() {
     return () => window.clearInterval(id);
   }, [open, hovered, locked]);
 
+  // While locked, ask to be unlocked once an hour. The saved time survives page changes and refreshes.
+  useEffect(() => {
+    if (!locked || open) return;
+    let active = true;
+    const check = () => {
+      if (!active || document.hidden) return;
+      let since = unlockReminderSince.current;
+      try {
+        const saved = window.localStorage.getItem(ROBOT_UNLOCK_REMINDER_KEY);
+        if (saved !== null) since = Number(saved);
+      } catch {
+        // Use the in-memory time when storage is blocked.
+      }
+      const result = checkUnlockReminder(since, Date.now());
+      if (result.since !== since) saveUnlockReminderSince(result.since);
+      if (result.due) setUnlockReminder(true);
+    };
+    void Promise.resolve().then(check);
+    const id = window.setInterval(check, 30_000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      active = false;
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [locked, open, saveUnlockReminderSince]);
+
+  // Short friendly messages: a few a day, never while typing, locked or chatting. `force` also looks for praise outside a slot.
+  const checkRobotChat = useCallback(async (force: boolean, signal?: AbortSignal) => {
+    const ready = () => friendlyMessages && !locked && !open && !signal?.aborted && !document.hidden && !isInteracting();
+    const readState = () => {
+      try {
+        robotChatMemory.current = window.localStorage.getItem(ROBOT_CHAT_STATE_KEY + userId) ?? robotChatMemory.current;
+      } catch {
+        // Use the in-memory state when storage is blocked.
+      }
+      return parseRobotChatState(robotChatMemory.current, Date.now());
+    };
+    if (robotChatChecking.current || !ready()) return;
+    if (!force && (Date.now() < robotChatRetryAt.current || !robotChatSlotOpen(readState(), Date.now()))) return;
+    robotChatChecking.current = true;
+    try {
+      const response = await fetch("/api/ai-assistant/robot", { cache: "no-store", signal }).catch(() => null);
+      const facts: AiRobotFacts | null = response?.ok ? await response.json().catch(() => null) : null;
+      if (!ready()) return;
+      const now = Date.now();
+      const state = readState();
+      const message = pickRobotPraise(state, robotName, facts) ?? pickRobotChat(state, robotName, facts, now);
+      if (!message) {
+        robotChatRetryAt.current = now + ROBOT_CHAT_RETRY_MS;
+        return;
+      }
+      robotChatMemory.current = JSON.stringify(recordRobotChat(state, message.id, now));
+      try {
+        window.localStorage.setItem(ROBOT_CHAT_STATE_KEY + userId, robotChatMemory.current);
+      } catch {
+        // Keep the in-memory state when storage is blocked.
+      }
+      setRobotChat(message);
+    } finally {
+      robotChatChecking.current = false;
+    }
+  }, [friendlyMessages, locked, open, robotName, userId]);
+  useEffect(() => {
+    if (!friendlyMessages || locked || open) return;
+    const controller = new AbortController();
+    const first = window.setTimeout(() => void checkRobotChat(true, controller.signal), 4_000);
+    const id = window.setInterval(() => void checkRobotChat(false, controller.signal), 30_000);
+    return () => { controller.abort(); window.clearTimeout(first); window.clearInterval(id); };
+  }, [friendlyMessages, locked, open, checkRobotChat]);
+  useLiveRefresh(["tasks", "clients"], signal => checkRobotChat(true, signal), "changes-only");
+  useEffect(() => {
+    if (!robotChat) return;
+    const hide = () => setRobotChat(null);
+    const hideWhenTyping = (event: FocusEvent) => { if ((event.target as Element).matches("input, textarea, select, [contenteditable=true]")) hide(); };
+    const id = window.setTimeout(hide, ROBOT_CHAT_VISIBLE_MS);
+    document.addEventListener("input", hide);
+    document.addEventListener("focusin", hideWhenTyping);
+    return () => {
+      window.clearTimeout(id);
+      document.removeEventListener("input", hide);
+      document.removeEventListener("focusin", hideWhenTyping);
+    };
+  }, [robotChat]);
+
   useEffect(() => {
     if (open) input.current?.focus();
   }, [open]);
-  useEffect(() => { end.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [messages, busy, error, open]);
+  useEffect(() => { end.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [messages, busy, error, open, robotLine]);
 
   function stopSpeaking() {
     speechId.current += 1;
@@ -361,6 +490,13 @@ export function AiAssistant() {
     }
   }
 
+  function openRobotChat(message: RobotChatMessage) {
+    if (message.ask && !draft.trim()) setDraft(message.text);
+    else setRobotLine(message.text);
+    setRobotChat(null);
+    setOpen(true);
+  }
+
   function close() {
     if (listening) cancelListening();
     stopSpeaking();
@@ -376,15 +512,15 @@ export function AiAssistant() {
     if (!question || question.length > 3000 || sending.current) return;
     sending.current = true;
     // Preserve complete user/assistant turns when limiting context.
-    const history: Message[] = [...messages.slice(-14), { role: "user", content: question }];
+    const history: Message[] = [...messages.slice(-14), { role: "user", content: question, ...(robotLine ? { replyTo: robotLine } : {}) }];
     while (history.length > 1 && JSON.stringify(history).length > 48000) history.splice(0, 2);
-    setMessages(history); setDraft(""); setBusy(true); setError("");
+    setMessages(history); setRobotLine(""); setDraft(""); setBusy(true); setError("");
     const controller = new AbortController();
     pending.current = controller;
     try {
       const response = await fetch("/api/ai-assistant", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: history, page: pathname }), signal: controller.signal,
+        body: JSON.stringify({ messages: history.map(({ role, content, replyTo }) => ({ role, content: withRobotLine(content, replyTo) })), page: pathname }), signal: controller.signal,
       });
       const data = await response.json();
       if (!response.ok || typeof data.reply !== "string") throw new Error(data.error || "AI could not reply. Please try again.");
@@ -395,13 +531,20 @@ export function AiAssistant() {
       }
     } catch (failure) {
       if (controller.signal.aborted) return;
-      setMessages(history.slice(0, -1)); setDraft(question);
+      setMessages(history.slice(0, -1)); setRobotLine(robotLine); setDraft(question);
       if (speakReply) setVoiceStatus("Voice message failed to send. Review the text below and try again.");
       setError(failure instanceof Error ? failure.message : "Connection failed. Please try again.");
     } finally {
       sending.current = false; setBusy(false); pending.current = null;
     }
   }
+
+  // Keep bubbles on screen when the robot was parked near an edge (it can overhang the right one by 20px).
+  const bubblesBelow = !!position && position.y < 260;
+  const bubblesFromLeft = !!position && position.x < 150;
+
+  // A friendly message takes the ordinary work update's place for a moment; urgent alerts stay.
+  const showHint = hint && (!robotChat || !!dueSoonAlert || (!!celebrateText && robotChat.id !== "tasks-done"));
 
   return (
     <div
@@ -449,7 +592,7 @@ export function AiAssistant() {
             >
               {locked ? <Lock size={16} /> : <LockOpen size={16} />}
             </button>
-            <button type="button" disabled={busy || !messages.length} onClick={() => { if (listening) cancelListening(); stopSpeaking(); setMessages([]); setError(""); setDraft(""); setVoiceStatus(""); input.current?.focus(); }} aria-label="New AI chat" title="New chat" className="rounded-lg p-2 hover:bg-muted disabled:opacity-30"><Trash2 size={16} /></button>
+            <button type="button" disabled={busy || (!messages.length && !robotLine)} onClick={() => { if (listening) cancelListening(); stopSpeaking(); setMessages([]); setRobotLine(""); setError(""); setDraft(""); setVoiceStatus(""); input.current?.focus(); }} aria-label="New AI chat" title="New chat" className="rounded-lg p-2 hover:bg-muted disabled:opacity-30"><Trash2 size={16} /></button>
             <button type="button" onClick={close} aria-label="Minimize AI chat" className="rounded-lg p-2 hover:bg-muted"><ChevronDown size={19} /></button>
           </header>
           {showSettings && (
@@ -500,6 +643,15 @@ export function AiAssistant() {
                   className="h-4 w-4 accent-primary"
                 />
               </label>
+              <label className="flex cursor-pointer items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                <span>Show friendly messages</span>
+                <input
+                  type="checkbox"
+                  checked={friendlyMessages}
+                  onChange={(e) => toggleFriendlyMessages(e.target.checked)}
+                  className="h-4 w-4 accent-primary"
+                />
+              </label>
             </div>
           )}
           <div role="log" aria-label="AI conversation" aria-live="polite" className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4">
@@ -520,7 +672,8 @@ export function AiAssistant() {
               </>}
             </div>
             {!messages.length && <div className="flex flex-col items-start gap-2">{suggestions.map(text => <button key={text} type="button" disabled={busy} onClick={() => void send(text)} className="rounded-xl border border-border px-3 py-2 text-left text-xs transition hover:bg-muted">{text}</button>)}</div>}
-            {messages.map((message, index) => <div key={index} className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}><div className={`max-w-[90%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2.5 text-sm leading-relaxed ${message.role === "user" ? "rounded-tr-sm bg-primary text-primary-foreground" : "rounded-tl-sm bg-muted"}`}><span className="sr-only">{message.role === "user" ? "You" : "OITS AI"}: </span>{message.content}{message.role === "assistant" && <button type="button" onClick={() => speak(message.content, voiceLanguage)} aria-label="Play AI reply" title="Play reply aloud" className="ml-2 inline-flex align-middle text-primary hover:opacity-70"><Volume2 size={15} /></button>}</div></div>)}
+            {messages.map((message, index) => <Fragment key={index}>{message.replyTo && robotBubble(message.replyTo)}<div className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}><div className={`max-w-[90%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2.5 text-sm leading-relaxed ${message.role === "user" ? "rounded-tr-sm bg-primary text-primary-foreground" : "rounded-tl-sm bg-muted"}`}><span className="sr-only">{message.role === "user" ? "You" : "OITS AI"}: </span>{message.content}{message.role === "assistant" && <button type="button" onClick={() => speak(message.content, voiceLanguage)} aria-label="Play AI reply" title="Play reply aloud" className="ml-2 inline-flex align-middle text-primary hover:opacity-70"><Volume2 size={15} /></button>}</div></div></Fragment>)}
+            {robotLine && robotBubble(robotLine)}
             {busy && <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><LoaderCircle size={15} className="animate-spin motion-reduce:animate-none" />Thinking…</p>}
             {error && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">{error}</p>}
             <div ref={end} />
@@ -543,15 +696,27 @@ export function AiAssistant() {
         </section>
       )}
       {!open && <>
-        {hint && <div className="hidden sm:block absolute bottom-[106px] right-0 w-60 rounded-2xl rounded-br-sm border border-border bg-card p-3 pr-7 text-sm text-card-foreground shadow-lg">
+        {(showHint || unlockReminder || robotChat) && <div className={`pointer-events-none absolute flex flex-col gap-2 ${bubblesBelow ? "top-[106px]" : "bottom-[106px]"} ${bubblesFromLeft ? "left-0 items-start" : position ? "right-8 items-end" : "right-0 items-end"}`}>
+        {showHint && <div className="pointer-events-auto relative hidden w-60 rounded-2xl rounded-br-sm sm:block border border-border bg-card p-3 pr-7 text-sm text-card-foreground shadow-lg">
           <button type="button" onClick={() => { setHint(false); setCelebrateText(""); }} aria-label="Dismiss AI greeting" className="absolute right-2 top-2 rounded p-1 text-muted-foreground hover:bg-muted"><X size={12} /></button>
           <p className={`mb-1 flex items-center gap-1.5 text-xs font-semibold ${celebrateText ? "text-emerald-600" : dueSoonAlert ? "text-amber-600" : isLateToday ? "text-rose-600" : "text-primary"}`}>
             <Sparkles size={13} /> {celebrateText ? "Awesome work!" : dueSoonAlert ? dueSoonAlert.title : isLateToday ? "Late entry noted" : "Your work update"}
           </p>
-          <button type="button" onClick={() => { setOpen(true); setHint(false); setCelebrateText(""); }} className="text-left text-xs leading-relaxed">
+          <button type="button" onClick={() => { setOpen(true); setHint(false); setUnlockReminder(false); setRobotChat(null); setCelebrateText(""); }} className="text-left text-xs leading-relaxed">
             {celebrateText || (dueSoonAlert ? dueSoonAlert.text : workError || summary)}
             <span className="mt-1 block text-[10px] text-muted-foreground">Your accessible team · Tap to review</span>
           </button>
+        </div>}
+        {robotChat && <div role="status" className="pointer-events-auto relative w-52 rounded-2xl rounded-br-sm border border-border bg-card p-3 pr-7 text-sm leading-relaxed text-card-foreground shadow-lg">
+          <button type="button" onClick={() => setRobotChat(null)} aria-label="Dismiss robot message" className="absolute right-2 top-2 rounded p-1 text-muted-foreground hover:bg-muted"><X size={12} /></button>
+          <button type="button" onClick={() => openRobotChat(robotChat)} className="block w-full break-words text-left">{robotChat.text}</button>
+        </div>}
+        {locked && unlockReminder && <div role="status" className="pointer-events-auto relative w-52 rounded-2xl rounded-br-sm border border-border bg-card p-3 pr-7 text-card-foreground shadow-lg">
+          <button type="button" onClick={() => setUnlockReminder(false)} aria-label="Dismiss unlock reminder" className="absolute right-2 top-2 rounded p-1 text-muted-foreground hover:bg-muted"><X size={12} /></button>
+          <p className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-primary"><Lock size={13} className="shrink-0" /> Robot locked</p>
+          <p className="break-words text-sm leading-relaxed">{robotName}, unlock me! Naan help panren 🔓</p>
+          <button type="button" onClick={toggleLocked} className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:opacity-90"><LockOpen size={12} /> Unlock</button>
+        </div>}
         </div>}
         <button ref={launcher} type="button"
           onPointerDown={event => {
@@ -591,7 +756,7 @@ export function AiAssistant() {
           }}
           onClick={event => {
             if (suppressClick.current && event.detail !== 0) { suppressClick.current = false; return; }
-            setOpen(true); setHint(false);
+            setOpen(true); setHint(false); setUnlockReminder(false); setRobotChat(null);
           }} aria-label="Open OITS AI assistant" aria-describedby="ai-move-help" aria-expanded={open} aria-controls="oits-ai-chat" title={locked ? "AI Locked · Click to chat" : "Drag to move · Click to chat"} className={`group relative flex h-24 w-24 touch-none select-none items-center justify-center bg-transparent focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring ${locked ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"}`}>
           <AiRobotAvatar className="h-[92px] w-[92px]" mood={robotMood} style={robotStyle} themeSync={themeSync} />
           {locked && (

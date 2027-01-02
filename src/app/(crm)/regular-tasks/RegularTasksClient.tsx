@@ -21,6 +21,7 @@ import {
 import { Modal } from "@/components/Modal";
 import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { attendanceDate } from "@/lib/attendance";
+import { celebrate } from "@/lib/celebrate";
 import { formatReminderTime } from "@/lib/daily-log-todos";
 import {
   DAY_LABELS,
@@ -462,6 +463,7 @@ export default function RegularTasksClient() {
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error || "Unable to complete routine task.");
+      celebrate("regular-task");
       setCompleting(null);
       setCompletionNote("");
       await load(true);

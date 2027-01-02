@@ -10,6 +10,7 @@ export const profileContactSchema = z.object({
   // Kept in the saved profile JSON; the Contact table has one phone column.
   extraPhones: z.array(z.string().trim().max(40)).max(MAX_EXTRA_PHONES, `Add up to ${MAX_EXTRA_PHONES} additional numbers`).optional(),
   extraWhatsapps: z.array(z.string().trim().max(40)).max(MAX_EXTRA_PHONES, `Add up to ${MAX_EXTRA_PHONES} additional WhatsApp numbers`).optional(),
+  extraEmails: z.array(z.string().trim().email("Enter a valid additional email")).max(MAX_EXTRA_PHONES, `Add up to ${MAX_EXTRA_PHONES} additional emails`).optional(),
   email: z.string().trim().email("Enter a valid contact email").or(z.literal("")).optional().nullable(),
 });
 export type ProfileContact = z.infer<typeof profileContactSchema>;
@@ -43,7 +44,7 @@ export function primaryProfileContact(profile: ProfilePeople): ProfileContact | 
   return profileContacts(profile)[profile.primaryContactIndex ?? 0] ?? null;
 }
 // Leads and enquiries store this profile as unvalidated JSON, including older shapes.
-export function savedExtraPhones(profile: unknown, kind: "extraPhones" | "extraWhatsapps" = "extraPhones"): string[] {
+export function savedExtraPhones(profile: unknown, kind: "extraPhones" | "extraWhatsapps" | "extraEmails" = "extraPhones"): string[] {
   if (!profile || typeof profile !== "object" || Array.isArray(profile)) return [];
   const saved = profile as Record<string, unknown>;
   const people = Array.isArray(saved.contacts) ? saved.contacts : [saved.contact];

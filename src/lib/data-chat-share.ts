@@ -32,6 +32,7 @@ export function dataChatShareBody(record: SharedData) {
     add("WhatsApp", person.whatsappNumber, 40);
     add("Additional WhatsApp", person.extraWhatsapps?.join(", "), 220);
     add("Email", person.email, 160);
+    add("Additional emails", person.extraEmails?.join(", "), 400);
   }
   if (contacts.length > 3) lines.push(`Additional contacts: ${contacts.length - 3}`);
   add("Service", payload.service, 400);

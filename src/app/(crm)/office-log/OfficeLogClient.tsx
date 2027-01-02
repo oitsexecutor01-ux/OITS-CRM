@@ -31,6 +31,7 @@ import { useAuth } from "@/components/AppShell";
 import { Modal } from "@/components/Modal";
 import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { attendanceDate } from "@/lib/attendance";
+import { celebrateDailyLog } from "@/lib/celebrate";
 import { cn } from "@/lib/utils";
 
 type DayStatus = "complete" | "in_progress" | "attention" | "absent";
@@ -616,6 +617,7 @@ export default function OfficeLogClient() {
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error || "Unable to save daily log.");
+      void celebrateDailyLog(user?.id, addLogForm.workDate);
 
       if (todosToSave.length > 0) {
         const todoRes = await fetch("/api/daily-logs/todos", {

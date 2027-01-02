@@ -50,7 +50,7 @@ export function CampaignDetail({ id }: { id: string }) {
   const source = campaignSourceLabel(campaign.source);
   const refresh = () => setRetry(value => value + 1);
   const query = search.trim().toLowerCase();
-  const filtered = records.filter(record => [record.company.name, record.company.industry, record.company.city, record.company.website, record.payload.service, record.payload.agreedScope, record.owner.name, ...profileContacts(record.payload).flatMap(person => [person.name, person.jobTitle, person.phone, ...(person.extraPhones ?? []), ...(person.extraWhatsapps ?? []), person.whatsappNumber, person.email])].join(" ").toLowerCase().includes(query));
+  const filtered = records.filter(record => [record.company.name, record.company.industry, record.company.city, record.company.website, record.payload.service, record.payload.agreedScope, record.owner.name, ...profileContacts(record.payload).flatMap(person => [person.name, person.jobTitle, person.phone, ...(person.extraPhones ?? []), ...(person.extraWhatsapps ?? []), ...(person.extraEmails ?? []), person.whatsappNumber, person.email])].join(" ").toLowerCase().includes(query));
   return <div className="space-y-6">
     <Link href="/campaigns" className="text-sm font-semibold text-indigo-600">← Campaigns</Link>
     <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">

@@ -19,6 +19,7 @@ import {
 import type { LeaveRequestRecord } from "@/lib/leave-requests";
 import type { AttendanceShift } from "@/lib/attendance-shift";
 import type { CheckoutReview } from "@/lib/attendance-review";
+import { celebrateCheckout } from "@/lib/celebrate";
 import { useAuth } from "@/components/AppShell";
 import { attendanceDate, canReadTeamAttendance, resolveUserGeofence, type OfficeGeofence } from "@/lib/attendance";
 
@@ -215,7 +216,7 @@ export default function AttendancePage() {
       if (!res.ok) throw new Error(json.error || "Unable to save attendance. Refresh to check your status before retrying.");
       setMessage(`${action === "CHECK_IN" ? "Checked in" : "Checked out"} successfully with your location.`);
       if (action === "CHECK_IN") { setSummaryDate(json.record.workDate); setSummaryRecord(json.record); }
-      else setCheckoutDate(null);
+      else { setCheckoutDate(null); celebrateCheckout(review); }
       await load();
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : "Unable to save attendance. Refresh to check your status before retrying.";

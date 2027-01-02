@@ -9,12 +9,14 @@ import { TASK_STATUSES, TASK_PRIORITIES } from "@/lib/staff-tasks";
 import type { OrgRole, UserRole } from "@prisma/client";
 import { roleDisplayName } from "@/lib/organization";
 import { attendanceDate } from "@/lib/attendance";
+import { celebrateTask } from "@/lib/celebrate";
+import { useAuth } from "@/components/AppShell";
 
 type Status = keyof typeof TASK_STATUSES;
 interface Task {
   id: string; title: string; description: string; project: string; status: Status;
   priority: keyof typeof TASK_PRIORITIES; dueDate: string | null; version: number;
-  assignee: { name: string }; createdBy: { name: string; role: UserRole; orgRole: OrgRole | null }; createdAt: string;
+  assignee: { id: string; name: string }; createdBy: { name: string; role: UserRole; orgRole: OrgRole | null }; createdAt: string;
 }
 interface Update {
   id: string; fromStatus: Status; status: Status; details: string; minutes: number;
@@ -26,6 +28,7 @@ const button = "rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium
 function time(value: string) { return new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }).format(new Date(value)); }
 
 export function StaffTaskDetail({ id, onUpdated, onClose }: { id: string; onUpdated: () => void; onClose: () => void }) {
+  const { user } = useAuth();
   const [data, setData] = useState<Detail | null>(null);
   const [formVersion, setFormVersion] = useState<number | null>(null);
   const [page, setPage] = useState(1);
@@ -66,6 +69,7 @@ export function StaffTaskDetail({ id, onUpdated, onClose }: { id: string; onUpda
       const response = await fetch(`/api/tasks/${id}/updates`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: formVersion ?? data.task.version, status, details, minutes, blockers, nextPlan }) });
       const json = await response.json();
       if (!response.ok) throw new Error(json.error || "Unable to save update.");
+      if (status === "COMPLETED" && json.update.fromStatus !== "COMPLETED") void celebrateTask(data.task.assignee.id === user?.id);
       setDetails(""); setMinutes(0); setBlockers(""); setNextPlan(""); setNotice("Work update saved.");
       if (page !== 1) setPage(1); else await load();
       onUpdated();

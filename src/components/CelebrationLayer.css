@@ -1,0 +1,14 @@
+.crm-celebration-card {
+  animation: crm-celebration-card 2s ease both;
+}
+
+@keyframes crm-celebration-card {
+  0% { opacity: 0; transform: scale(0.6); }
+  12% { opacity: 1; transform: scale(1.06); }
+  18%, 85% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.97); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crm-celebration-card { animation: none; }
+}

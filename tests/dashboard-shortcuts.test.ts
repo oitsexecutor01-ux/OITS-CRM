@@ -9,14 +9,16 @@ import {
   toggleDashboardShortcut,
 } from "../src/lib/dashboard-shortcuts";
 
-test("contains all 37 pages across the 5 sidebar sections", () => {
-  assert.equal(DASHBOARD_SHORTCUT_PAGES.length, 37);
+test("contains all 38 pages across the 5 sidebar sections", () => {
+  assert.equal(DASHBOARD_SHORTCUT_PAGES.length, 38);
   const bySection = DASHBOARD_SHORTCUT_PAGES.reduce<Record<string, number>>((acc, item) => {
     acc[item.section] = (acc[item.section] ?? 0) + 1;
     return acc;
   }, {});
+  assert.equal(new Set(DASHBOARD_SHORTCUT_PAGES.map(item => item.href)).size, 38, "No page is listed twice");
+  assert(findDashboardShortcutByPath("/daily-diary"));
   assert.deepEqual(bySection, {
-    "My Workspace": 10,
+    "My Workspace": 11,
     "Sales Management": 5,
     Activities: 4,
     Finance: 8,

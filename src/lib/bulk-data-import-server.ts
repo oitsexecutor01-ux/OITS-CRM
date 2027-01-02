@@ -90,9 +90,10 @@ export async function commitBulkData(user: OrgAccount, fileName: string, rows: B
       })) });
       const contacts = newCompanies.flatMap(({ row, companyId }) => {
         return bulkProfile(row).contacts.map((contact, index) => {
-          // Additional numbers stay in the Data payload below.
+          // Additional numbers and emails stay in the Data payload below.
           delete contact.extraPhones;
           delete contact.extraWhatsapps;
+          delete contact.extraEmails;
           return { ...contact, id: randomUUID(), companyId, isPrimary: index === 0, consentStatus: "UNKNOWN" as const };
         });
       });

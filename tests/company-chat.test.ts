@@ -1,4 +1,5 @@
 import "./helpers/next-request-context";
+import { leaveNoteReader } from "./helpers/leave-requests";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createRequire } from "node:module";
@@ -36,6 +37,7 @@ test("chat directory, history and sends enforce the company even when another co
   stub(prisma.user, "findUnique", async () => actor);
   stub(prisma.user, "findMany", async ({ where }: { where: { organizationId: string } }) => { assert.equal(where.organizationId, owner.organizationId); return members; });
   stub(prisma.chatRead, "findMany", async () => []);
+  stub(prisma.personalNote, "findUnique", leaveNoteReader(owner.organizationId));
   stub(prisma, "$queryRaw", async (strings: TemplateStringsArray, ...values: unknown[]) => { assert(strings.join("").includes('"organizationId"')); assert(values.includes(owner.organizationId)); return []; });
   stub(prisma.chatMessage, "groupBy", async ({ where }: { where: { organizationId: string } }) => { assert.equal(where.organizationId, owner.organizationId); return []; });
   stub(prisma.chatMessage, "findFirst", async ({ where }: { where: { organizationId: string; id: string } }) => { assert.equal(where.organizationId, owner.organizationId); return where.id === "foreign-message" ? null : { id: where.id }; });

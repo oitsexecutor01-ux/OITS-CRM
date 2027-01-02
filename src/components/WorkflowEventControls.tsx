@@ -2,6 +2,7 @@
 import { useState } from "react";
 import type { CalendarEvent } from "@/lib/dashboard-calendar";
 import { toIstDateTimeInput } from "@/lib/timezone";
+import { celebrate } from "@/lib/celebrate";
 import { WORKFLOW_CHANGED } from "@/lib/workflow-calendar";
 
 export function WorkflowEventControls({ event, onUpdated }: { event: CalendarEvent; onUpdated: () => void }) {
@@ -21,6 +22,7 @@ export function WorkflowEventControls({ event, onUpdated }: { event: CalendarEve
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to update work.");
+      if (action === "COMPLETE" && event.kind === "followUp") celebrate("follow-up");
       window.dispatchEvent(new Event(WORKFLOW_CHANGED)); onUpdated();
     } catch (error) { setError(error instanceof Error ? error.message : "Unable to update work."); }
     finally { setSaving(false); }

@@ -1,4 +1,5 @@
 import "./helpers/next-request-context";
+import { leaveNoteReader } from "./helpers/leave-requests";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
@@ -21,13 +22,15 @@ test("Founder can remove unused and linked accounts while preserving CRM records
     [clean.id, { user: clean, archivedAt: null as Date | null, _count: { dailyLogs: 0 }, assignedSheet: null }],
     [linked.id, { user: linked, archivedAt: null as Date | null, _count: { dailyLogs: 1 }, assignedSheet: null }],
   ]);
-  const originals = { findUnique: prisma.user.findUnique, findMany: prisma.user.findMany, transaction: prisma.$transaction };
+  const originals = { findUnique: prisma.user.findUnique, findMany: prisma.user.findMany, leaveNote: prisma.personalNote.findUnique, transaction: prisma.$transaction };
   t.after(() => {
     Reflect.set(prisma.user, "findUnique", originals.findUnique);
     Reflect.set(prisma.user, "findMany", originals.findMany);
+    Reflect.set(prisma.personalNote, "findUnique", originals.leaveNote);
     Reflect.set(prisma, "$transaction", originals.transaction);
   });
   Reflect.set(prisma.user, "findUnique", async () => actor);
+  Reflect.set(prisma.personalNote, "findUnique", leaveNoteReader(undefined));
   Reflect.set(prisma.user, "findMany", async ({ where }: { where: { archivedAt: null } }) => {
     assert.equal(where.archivedAt, null);
     return [...records.values()].filter(record => !record.archivedAt).map(record => record.user);

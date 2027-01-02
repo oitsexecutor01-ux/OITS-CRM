@@ -14,8 +14,8 @@ export function ProfileContactsForm({ contacts, primaryId, onChange, onPrimaryCh
 }) {
   const groupId = useId();
   const fieldClass = "mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal";
-  const update = (id: string, key: keyof Omit<ContactDraft, "id" | "extraPhones" | "extraWhatsapps">, value: string) => onChange(contacts.map(contact => contact.id === id ? { ...contact, [key]: value } : contact));
-  const updateExtras = (id: string, kind: "extraPhones" | "extraWhatsapps", values: string[]) => onChange(contacts.map(contact => contact.id === id ? { ...contact, [kind]: values } : contact));
+  const update = (id: string, key: keyof Omit<ContactDraft, "id" | "extraPhones" | "extraWhatsapps" | "extraEmails">, value: string) => onChange(contacts.map(contact => contact.id === id ? { ...contact, [key]: value } : contact));
+  const updateExtras = (id: string, kind: "extraPhones" | "extraWhatsapps" | "extraEmails", values: string[]) => onChange(contacts.map(contact => contact.id === id ? { ...contact, [kind]: values } : contact));
   return <section className="space-y-3">
     <div><h3 className="text-sm font-semibold text-slate-900">People at the company</h3><p className="text-xs text-slate-500">Add decision-makers and points of contact. Choose one primary contact for the Lead.</p></div>
     {contacts.map((contact, index) => <fieldset key={contact.id} className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-slate-50/50 p-3">
@@ -30,9 +30,9 @@ export function ProfileContactsForm({ contacts, primaryId, onChange, onPrimaryCh
         <label className="text-xs font-semibold text-slate-700">Designation / responsibility<input value={contact.jobTitle} maxLength={120} onChange={e => update(contact.id, "jobTitle", e.target.value)} className={fieldClass} /></label>
         <label className="text-xs font-semibold text-slate-700">Phone with country code<input type="tel" value={contact.phone} maxLength={40} placeholder="+91 98765 43210" onChange={e => update(contact.id, "phone", e.target.value)} className={fieldClass} /></label>
         <label className="text-xs font-semibold text-slate-700">WhatsApp<input type="tel" value={contact.whatsappNumber} maxLength={40} onChange={e => update(contact.id, "whatsappNumber", e.target.value)} className={fieldClass} /></label>
-        {allowExtraPhones && ([["extraPhones", "Mobile number", "Add additional number"], ["extraWhatsapps", "WhatsApp number", "Add WhatsApp number"]] as const).map(([kind, label, addLabel]) => <div key={kind} className="grid gap-3 sm:col-span-2 sm:grid-cols-2">
+        {allowExtraPhones && ([["extraPhones", "Mobile number", "Add additional number"], ["extraWhatsapps", "WhatsApp number", "Add WhatsApp number"], ["extraEmails", "Email", "Add additional email"]] as const).map(([kind, label, addLabel]) => <div key={kind} className="grid gap-3 sm:col-span-2 sm:grid-cols-2">
           {contact[kind].map((phone, position) => <div key={position} className="relative">
-            <label className="text-xs font-semibold text-slate-700">{label} {position + 2}<input type="tel" value={phone} maxLength={40} onChange={e => updateExtras(contact.id, kind, contact[kind].map((value, i) => i === position ? e.target.value : value))} className={fieldClass} /></label>
+            <label className="text-xs font-semibold text-slate-700">{label} {position + 2}<input type={kind === "extraEmails" ? "email" : "tel"} value={phone} maxLength={kind === "extraEmails" ? 254 : 40} onChange={e => updateExtras(contact.id, kind, contact[kind].map((value, i) => i === position ? e.target.value : value))} className={fieldClass} /></label>
             <button type="button" aria-label={`Remove ${label} ${position + 2}`} onClick={() => updateExtras(contact.id, kind, contact[kind].filter((_, i) => i !== position))} className="absolute right-0 top-0 inline-flex items-center gap-1 text-xs font-semibold text-rose-600"><Trash2 size={13} />Remove</button>
           </div>)}
           {contact[kind].length < MAX_EXTRA_PHONES && <button type="button" onClick={() => updateExtras(contact.id, kind, [...contact[kind], ""])} className="inline-flex items-center gap-1 justify-self-start text-xs font-semibold text-indigo-600 sm:col-span-2"><Plus size={13} />{addLabel}</button>}

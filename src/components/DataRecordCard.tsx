@@ -72,6 +72,7 @@ export function DataRecordCard({
                     ? <a href={`https://wa.me/${number}`} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${contact.name} on ${phone}`} className="font-semibold text-emerald-700 hover:underline">{phone}</a> : phone}</dd>;
                 })}
                 <dd>{contact?.email?.trim() || "Email not provided"}</dd>
+                {contact?.extraEmails?.map(email => <dd key={email}><a href={`mailto:${encodeURIComponent(email)}`} className="hover:underline">{email}</a></dd>)}
               </div>
               <div className="min-w-0">
                 <dt>Service / Quote</dt>

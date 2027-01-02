@@ -11,6 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Modal } from "@/components/Modal";
+import { celebrate } from "@/lib/celebrate";
 import {
   calculateInvoiceTotals,
   formatBillingWhatsAppUrl,
@@ -208,6 +209,7 @@ export function BillingClient() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to generate bill.");
       const created = json.bill as BillingInvoice;
+      if (created.status === "PAID") celebrate("paid");
       setBills((prev) => [created, ...prev]);
       setActiveBill(created);
       setNotice(`Bill ${created.invoiceNumber} generated.`);
@@ -234,6 +236,7 @@ export function BillingClient() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to update bill status.");
+      if (nextStatus === "PAID") celebrate("paid");
       if (Array.isArray(json.bills)) setBills(json.bills);
       if (activeBill?.id === bill.id) setActiveBill({ ...bill, status: nextStatus });
     } catch (err) {

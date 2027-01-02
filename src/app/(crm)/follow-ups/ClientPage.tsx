@@ -35,6 +35,7 @@ import { Modal } from "@/components/Modal";
 import { useAuth } from "@/components/AppShell";
 import { canEditWork, canManageAllWork } from "@/lib/work-permissions";
 import { hasUserPermission } from "@/lib/rbac";
+import { celebrate } from "@/lib/celebrate";
 import { formatInTimezone, toIstDateTimeInput } from "@/lib/timezone";
 
 type FollowUpContact = { id: string; name: string; phone: string | null; whatsappNumber: string | null };
@@ -235,6 +236,7 @@ function FollowUpsPageContent() {
       const res = await fetch(`/api/follow-ups/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to update follow-up.");
+      if (body.action === "COMPLETE") celebrate("follow-up");
       window.dispatchEvent(new Event(WORKFLOW_CHANGED));
       await loadFollowUps();
       return true;

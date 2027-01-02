@@ -26,6 +26,7 @@ import { ContactShortcuts } from "@/components/ContactShortcuts";
 import { useAuth } from "@/components/AppShell";
 import { canEditWork } from "@/lib/work-permissions";
 import { hasUserPermission } from "@/lib/rbac";
+import { celebrate } from "@/lib/celebrate";
 import { ENQUIRY_STAGES, formatCurrency, formatDate } from "@/lib/utils";
 
 interface EnquiryDetail {
@@ -159,6 +160,7 @@ export default function EnquiryDetailPage() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to save enquiry.");
+      if (stage === "WON" && enquiry.stage !== "WON") celebrate("won", { title: "Deal Won! 🏆", text: enquiry.company.name });
       setSaveMessage(stage === "REPEAT" ? "Repeat sent to Leads. Changes saved." : "Changes saved.");
       await loadEnquiry();
     } catch (error) {
@@ -221,6 +223,7 @@ export default function EnquiryDetailPage() {
         setConvertError(json.error || "Conversion failed.");
         return;
       }
+      if (convertMode === "NEW_OR_PROMOTE" && !enquiry.company.client) celebrate("new-client");
       setConvertOpen(false);
       router.push(`/clients/${json.client.id}`);
     } catch {

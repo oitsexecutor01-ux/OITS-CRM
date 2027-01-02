@@ -29,7 +29,7 @@ export const PAGE_HELP: Record<string, PageHelpContent> = {
   "bulk-import": help("Bulk Data Import", "Import many Data records from a spreadsheet.", [
     ["Choose a folder", "Select the destination folder before importing."],
     ["Upload a file", "Choose an Excel (.xlsx, .xls) or CSV file."],
-    ["Column mapping", "Check how your spreadsheet columns match CRM fields such as company, contact, email and mobile. Use + Add additional number when a contact has more than one number column, and + Add contact person when a row lists more than one person."],
+    ["Column mapping", "Check how your spreadsheet columns match CRM fields such as company, contact, email and mobile. Use + Add additional number when a contact has more than one number, WhatsApp or email column, and + Add contact person when a row lists more than one person."],
     ["Review results", "Read the import result and any errors before retrying rows."],
   ], ["Create a folder on the Data page.", "Choose the folder and upload your file.", "Review the mapped fields, import and check the result."]),
   leads: help("Leads", "Track potential customers through the lead stages.", [

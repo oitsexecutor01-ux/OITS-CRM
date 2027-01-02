@@ -12,6 +12,10 @@ import { GET as team, PATCH as update } from "../src/app/api/platform-admin/comp
 import { POST as login } from "../src/app/api/platform-admin/login/route";
 import { prisma, systemPrisma } from "../src/lib/prisma";
 
+// Importing Prisma loads .env, so a developer's own admin override would replace the account these tests sign in with.
+delete process.env.PLATFORM_ADMIN_EMAIL;
+delete process.env.PLATFORM_ADMIN_PASSWORD_HASH;
+
 
 function stub(t: TestContext, target: object, name: string, implementation: unknown) {
   const previous = Reflect.get(target, name);

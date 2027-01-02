@@ -1,4 +1,5 @@
 import "./helpers/next-request-context";
+import { leaveNoteReader } from "./helpers/leave-requests";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
@@ -120,6 +121,7 @@ test("CRM lists, direct record and calendar requests, dashboard and reports use 
   let viewer = exec1;
   stub(prisma.user, "findUnique", async () => viewer);
   stub(prisma.user, "findMany", async ({ where }: { where?: Row }) => users.filter(user => matches(user, where)));
+  stub(prisma.personalNote, "findUnique", leaveNoteReader(exec1.organizationId));
   let followUpWrites = 0;
   stub(prisma, "$transaction", async () => { followUpWrites++; throw new Error("Unexpected write"); });
 

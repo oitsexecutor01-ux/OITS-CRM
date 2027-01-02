@@ -5,6 +5,7 @@ import { ChatCallProvider } from "./ChatCalls";
 import { AlertSoundProvider } from "@/components/AlertSoundProvider";
 import { LiveNotifications } from "@/components/LiveNotifications";
 import { AiAssistant } from "@/components/AiAssistant";
+import { CelebrationLayer } from "@/components/CelebrationLayer";
 import { detachDevicePush, SyncDevicePush } from "@/components/PushNotifications";
 
 import { hasUserPermission } from "@/lib/rbac";
@@ -657,7 +658,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <MobileBottomNav groups={groups} onLogout={handleLogout} />
           {user && <FounderAnnouncementPopup />}
-          {user && <AiAssistant key={user.id} />}
+          <CelebrationLayer />
+          {user && <AiAssistant key={user.id} userId={user.id} userName={user.name} />}
         </div>
       </div>
       </ChatCallProvider>

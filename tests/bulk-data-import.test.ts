@@ -172,6 +172,18 @@ test("WhatsApp offers only phone columns and keeps additional numbers", () => {
   assert(bulkResultsCsv([{ ...analyzed, outcome: "FAILED", reason: "x" }]).includes('"WhatsApp Number 2"'));
 });
 
+test("additional emails are cleaned, validated and saved with the contact", () => {
+  const [analyzed] = analyzeBulkRows([row({ contactName: "Kumar", email: "kumar@example.com", extraEmails: ["", "KUMAR@example.com", "Office@example.com"] })], emptyIndex());
+  assert.deepEqual(analyzed.errors, []);
+  assert.deepEqual(analyzed.extraEmails, ["Office@example.com"]);
+  assert.deepEqual(savedExtraPhones(savedSalesProfile(bulkProfile(analyzed)), "extraEmails"), ["office@example.com"]);
+  const [promoted] = analyzeBulkRows([row({ extraEmails: ["office@example.com"] })], emptyIndex());
+  assert.equal(promoted.email, "office@example.com", "A blank main email uses the first additional email");
+  assert.equal("extraEmails" in promoted, false);
+  assert(analyzeBulkRows([row({ email: "a@example.com", extraEmails: ["bad"] })], emptyIndex())[0].errors.some(error => error.includes("additional email")));
+  assert(bulkResultsCsv([{ ...analyzed, outcome: "FAILED", reason: "x" }]).includes('"Email 2"'));
+});
+
 test("additional contact persons become separate contacts of the same company", () => {
   const extraContacts = [{ name: "Ravi", phone: "9123456789" }, { name: "", phone: "" }, { name: "kumar", phone: "+91 9876543210" }, { name: "", phone: "0422-4355666" }];
   const [analyzed] = analyzeBulkRows([row({ contactName: "Kumar", phone: "9876543210", extraContacts })], emptyIndex());
@@ -187,6 +199,13 @@ test("additional contact persons become separate contacts of the same company", 
   assert.deepEqual(withWhatsapp.errors, []);
   assert.deepEqual(bulkProfile(withWhatsapp).contacts.slice(1).map(person => [person.name, person.phone, person.whatsappNumber]), [["Ravi", "9123456789", "9000000001"], ["Priya", null, "9000000002"]]);
   assert(analyzeBulkRows([row({ extraContacts: [{ name: "Ravi", phone: "", whatsapp: "Salem" }] })], emptyIndex())[0].errors.length);
+  const repeats = [{ name: "Kumar", phone: "9876543210", whatsapp: "9876543210" }, { name: "Ravi", phone: "", email: "Ravi@Example.com" }, { name: "Ravi", phone: "", email: "ravi@example.com" }, { name: "Ravi", phone: "", email: "ravi2@example.com" }];
+  const [withEmail] = analyzeBulkRows([row({ contactName: "Kumar", phone: "9876543210", email: "kumar@example.com", extraContacts: repeats })], emptyIndex());
+  assert.deepEqual(withEmail.errors, []);
+  assert.deepEqual(bulkProfile(withEmail).contacts.map(person => [person.name, person.email]), [["Kumar", "kumar@example.com"], ["Ravi", "ravi@example.com"], ["Ravi", "ravi2@example.com"]]);
+  assert(analyzeBulkRows([row({ extraContacts: [{ name: "Ravi", phone: "", email: "bad" }] })], emptyIndex())[0].errors.length);
+  const sharedEmail = analyzeBulkRows([row({ companyName: "First", extraContacts: [{ name: "Ravi", phone: "", email: "ravi@example.com" }] }), row({ rowNumber: 3, companyName: "Second", email: "RAVI@example.com" })], emptyIndex());
+  assert.match(sharedEmail[1].duplicateReasons[0], /Email.*this upload/);
   const [onlyExtra] = analyzeBulkRows([row({ companyName: "", extraContacts: [{ name: "Ravi", phone: "" }] })], emptyIndex());
   assert.deepEqual(onlyExtra.errors, []);
   assert.equal(bulkProfile(onlyExtra).contact?.name, "Ravi", "An extra person is primary when the main contact is blank");
@@ -348,10 +367,13 @@ test("bulk APIs parse XLSX/XLS/CSV and batch insert only new valid Data without 
   assert.equal((await landlineImport.json()).results[0].outcome, "IMPORTED");
   assert.equal(contacts.at(-1)?.phone, landline.phone);
   const beforePeople = contacts.length;
-  const people = await call(uploadData, request({ action: "COMMIT", fileName: "people.csv", rows: [row({ companyName: "Two People Test", contactName: "Main Person", phone: "9000000011", whatsappNumber: "9000000011", extraWhatsapps: ["9000000013"], extraContacts: [{ name: "Second Person", phone: "9000000012" }] })] }));
+  const people = await call(uploadData, request({ action: "COMMIT", fileName: "people.csv", rows: [row({ companyName: "Two People Test", contactName: "Main Person", phone: "9000000011", whatsappNumber: "9000000011", extraWhatsapps: ["9000000013"], email: "main@example.com", extraEmails: ["main2@example.com"], extraContacts: [{ name: "Second Person", phone: "9000000012", email: "second@example.com" }] })] }));
   assert.equal((await people.json()).results[0].outcome, "IMPORTED");
   const savedPeople = contacts.slice(beforePeople) as unknown as { name: string; companyId: string; isPrimary: boolean }[];
   assert.deepEqual(savedPeople.map(person => [person.name, person.isPrimary]), [["Main Person", true], ["Second Person", false]]);
+  assert.equal("extraEmails" in savedPeople[0], false);
+  assert.equal((savedPeople[1] as unknown as { email: string }).email, "second@example.com");
+  assert.deepEqual(savedExtraPhones(records.at(-1)?.payload, "extraEmails"), ["main2@example.com"]);
   assert.equal("extraWhatsapps" in savedPeople[0], false, "The Contact table has no additional WhatsApp column");
   assert.deepEqual(savedExtraPhones(records.at(-1)?.payload, "extraWhatsapps"), ["9000000013"]);
   assert.equal(savedPeople[0].companyId, savedPeople[1].companyId);

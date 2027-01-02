@@ -37,6 +37,7 @@ import { Modal } from "@/components/Modal";
 import { useAuth } from "@/components/AppShell";
 import { canEditWork, canManageAllWork } from "@/lib/work-permissions";
 import { hasUserPermission } from "@/lib/rbac";
+import { celebrate } from "@/lib/celebrate";
 import { ENQUIRY_STAGES, formatCurrency, formatDate } from "@/lib/utils";
 
 interface EnquiryRow {
@@ -236,6 +237,7 @@ function EnquiriesPageContent() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to update stage.");
+      if (newStage === "WON") celebrate("won", { title: "Deal Won! 🏆", text: enquiry.company.name });
       await loadEnquiries(true);
     } catch (error) {
       // Restore the card even if the follow-up background read also fails.
@@ -256,6 +258,7 @@ function EnquiriesPageContent() {
       const res = await fetch(`/api/enquiries/${id}/convert-client`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to move enquiry to Clients.");
+      if (!enquiries.find(enquiry => enquiry.id === id)?.company.client) celebrate("new-client");
       setEnquiries(current => current.filter(enquiry => enquiry.id !== id));
       router.push(`/clients/${json.client.id}`);
     } catch (error) { setActionError(error instanceof Error ? error.message : "Unable to move enquiry to Clients."); }

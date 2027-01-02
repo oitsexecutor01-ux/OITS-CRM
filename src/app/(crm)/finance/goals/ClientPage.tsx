@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Target, Plus, Trash2, CheckCircle2 } from "lucide-react";
 import { formatINR } from "@/lib/finance-format";
+import { celebrate } from "@/lib/celebrate";
 
 type Goal = {
   id: string;
@@ -76,6 +77,7 @@ export default function FinanceGoalsPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Unable to update goal.");
+      if (data.goal.status === "COMPLETED" && goals.find((g) => g.id === id)?.status !== "COMPLETED") celebrate("goal");
       setGoals((prev) => prev.map((g) => (g.id === id ? data.goal : g)));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to update goal.");

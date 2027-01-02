@@ -4,6 +4,7 @@ import { CallSoundSettings } from "@/components/ChatCalls";
 import { CompanyWorkspace } from "@/components/CompanyWorkspace";
 import { CategoryChangeRequestCard } from "@/components/CategoryChangeRequestCard";
 import { AlertSoundSettings } from "@/components/AlertSoundSettings";
+import { CelebrationSettings } from "@/components/CelebrationSettings";
 import { PushNotifications } from "@/components/PushNotifications";
 import { PageHelp } from "@/components/PageHelp";
 import { Check, Moon, Palette, Settings, Sun } from "lucide-react";
@@ -20,6 +21,7 @@ export default function SettingsPage() {
       <CategoryChangeRequestCard />
       <PushNotifications />
       <AlertSoundSettings />
+      <CelebrationSettings />
       <CallSoundSettings />
       <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white p-5 sm:p-8" aria-labelledby="appearance-heading">
         <div className="space-y-5">

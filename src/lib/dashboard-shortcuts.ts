@@ -13,7 +13,7 @@ export interface DashboardShortcutItem {
 }
 
 export const DASHBOARD_SHORTCUT_PAGES: readonly DashboardShortcutItem[] = [
-  // My Workspace (10)
+  // My Workspace (11)
   { href: "/attendance", label: "Attendance", buttonLabel: "Attendance", section: "My Workspace" },
   { href: "/tasks", label: "Staff Tasks", buttonLabel: "Staff Tasks", section: "My Workspace" },
   { href: "/regular-tasks", label: "Regular Tasks", buttonLabel: "Regular Tasks", section: "My Workspace" },

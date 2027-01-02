@@ -60,9 +60,10 @@ function BulkDataImportPageContent() {
   const [extraPhoneColumns, setExtraPhoneColumns] = useState<string[]>([]);
   const [extraContactColumns, setExtraContactColumns] = useState<BulkExtraContact[]>([]);
   const [extraWhatsappColumns, setExtraWhatsappColumns] = useState<string[]>([]);
+  const [extraEmailColumns, setExtraEmailColumns] = useState<string[]>([]);
   // WhatsApp may reuse a column already mapped to a mobile number, so it is checked separately.
   const whatsappColumns = [mapping.whatsappNumber || "", ...extraWhatsappColumns].filter(Boolean);
-  const fieldColumns = [...Object.entries(mapping).filter(([key]) => key !== "whatsappNumber").map(([, column]) => column), ...extraPhoneColumns, ...extraContactColumns.flatMap(person => [person.name, person.phone])].filter(Boolean);
+  const fieldColumns = [...Object.entries(mapping).filter(([key]) => key !== "whatsappNumber").map(([, column]) => column), ...extraPhoneColumns, ...extraEmailColumns, ...extraContactColumns.flatMap(person => [person.name, person.phone, person.email || ""])].filter(Boolean);
   const phoneColumns = useMemo(() => parsed ? bulkPhoneColumns(parsed.headers, parsed.rows) : [], [parsed]);
   const [defaultService, setDefaultService] = useState("General enquiry");
   const [reuseExisting, setReuseExisting] = useState(false);
@@ -94,7 +95,7 @@ function BulkDataImportPageContent() {
       validateBulkFile(selected);
       const { parseBulkFileBytes } = await import("@/lib/bulk-file-parser");
       const data: ParsedFile = parseBulkFileBytes(await selected.arrayBuffer(), selected.name, sheetName, headerRow);
-      setReuseExisting(false); setFile(selected); setParsed(data); setMapping(data.suggestedMapping); setExtraPhoneColumns([]); setExtraWhatsappColumns([]); setExtraContactColumns([]); setPreview([]); setResults([]);
+      setReuseExisting(false); setFile(selected); setParsed(data); setMapping(data.suggestedMapping); setExtraPhoneColumns([]); setExtraWhatsappColumns([]); setExtraEmailColumns([]); setExtraContactColumns([]); setPreview([]); setResults([]);
       setSearch(""); setFilter("all"); setPage(1); setProgress(0); setStep(2);
     } catch (error) { setError(error instanceof Error ? error.message : "Unable to read this file."); }
     finally { busyRef.current = false; setBusy(false); }
@@ -111,10 +112,11 @@ function BulkDataImportPageContent() {
         ...Object.fromEntries(BULK_FIELDS.map(field => [field.key, mapping[field.key] ? raw.cells[mapping[field.key]!] || "" : ""])),
         extraPhones: extraPhoneColumns.filter(Boolean).map(column => raw.cells[column] || ""),
         extraWhatsapps: extraWhatsappColumns.filter(Boolean).map(column => raw.cells[column] || ""),
-        extraContacts: extraContactColumns.map(person => ({ name: raw.cells[person.name] || "", phone: raw.cells[person.phone] || "", whatsapp: raw.cells[person.whatsapp || ""] || "" })),
+        extraEmails: extraEmailColumns.filter(Boolean).map(column => raw.cells[column] || ""),
+        extraContacts: extraContactColumns.map(person => ({ name: raw.cells[person.name] || "", phone: raw.cells[person.phone] || "", whatsapp: raw.cells[person.whatsapp || ""] || "", email: raw.cells[person.email || ""] || "" })),
       })) as BulkRow[];
       for (const row of rows) {
-        if (BULK_FIELDS.some(field => field.key !== "service" && row[field.key].trim()) || [...(row.extraPhones ?? []), ...(row.extraWhatsapps ?? [])].some(phone => phone.trim()) || row.extraContacts?.some(person => person.name.trim() || person.phone.trim() || person.whatsapp?.trim())) row.service ||= defaultService.trim();
+        if (BULK_FIELDS.some(field => field.key !== "service" && row[field.key].trim()) || [...(row.extraPhones ?? []), ...(row.extraWhatsapps ?? []), ...(row.extraEmails ?? [])].some(value => value.trim()) || row.extraContacts?.some(person => person.name.trim() || person.phone.trim() || person.whatsapp?.trim() || person.email?.trim())) row.service ||= defaultService.trim();
       }
       const data = await requestBulkImport({ action: "PREVIEW", reuseExisting: reuse, folderId: folderId || undefined, ...(campaignId ? { campaignId } : {}), fileName: parsed.fileName, rows });
       setReuseExisting(reuse); setPreview(data.rows); setStep(3); setPage(1); setSearch(""); setFilter("all");
@@ -174,10 +176,11 @@ function BulkDataImportPageContent() {
   const displayRows = step === 4 ? results : preview;
   const hasExtraPhones = displayRows.some(row => row.extraPhones?.length);
   const hasExtraWhatsapps = displayRows.some(row => row.extraWhatsapps?.length);
+  const hasExtraEmails = displayRows.some(row => row.extraEmails?.length);
   const hasExtraContacts = displayRows.some(row => row.extraContacts?.length);
   const filtered = displayRows.filter(row => {
     const status = "outcome" in row ? row.outcome : row.errors.length ? "FAILED" : row.duplicateReasons.length ? "SKIPPED" : "READY";
-    return (filter === "all" || filter === status) && [...Object.values(row), ...(row.extraContacts ?? []).flatMap(person => [person.name, person.phone, person.whatsapp])].join(" ").toLowerCase().includes(search.toLowerCase());
+    return (filter === "all" || filter === status) && [...Object.values(row), ...(row.extraContacts ?? []).flatMap(person => [person.name, person.phone, person.whatsapp, person.email])].join(" ").toLowerCase().includes(search.toLowerCase());
   });
   const pages = Math.max(1, Math.ceil(filtered.length / 50));
   const shownPage = Math.min(page, pages);
@@ -227,20 +230,27 @@ function BulkDataImportPageContent() {
         <p className="w-full text-xs text-slate-500">If your file starts with a title or merged cells, select the row containing Company, Phone, Email and other headings.</p>
       </form>
       {!!parsed.warnings?.length && <div role="status" className="space-y-1 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{parsed.warnings.map((warning, index) => <p key={index}>{warning}</p>)}</div>}
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{BULK_FIELDS.map(field => <Fragment key={field.key}>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">{BULK_FIELDS.map(field => <Fragment key={field.key}>
         <div className="relative">
           {(field.key === "whatsappNumber" ? whatsappSelect : columnSelect)(field.label, mapping[field.key] || "", value => setMapping(current => ({ ...current, [field.key]: value })))}
           {field.key === "contactName" && extraContactColumns.length < MAX_EXTRA_CONTACTS && <button type="button" disabled={busy} className={addClass}
-            onClick={() => setExtraContactColumns(current => [...current, { name: "", phone: "", whatsapp: "" }])}><Plus className="h-3.5 w-3.5" aria-hidden="true" />Add contact person</button>}
+            onClick={() => setExtraContactColumns(current => [...current, { name: "", phone: "", whatsapp: "", email: "" }])}><Plus className="h-3.5 w-3.5" aria-hidden="true" />Add contact person</button>}
           {field.key === "phone" && extraPhoneColumns.length < MAX_EXTRA_PHONES && <button type="button" disabled={busy} className={addClass}
             onClick={() => setExtraPhoneColumns(current => [...current, ""])}><Plus className="h-3.5 w-3.5" aria-hidden="true" />Add additional number</button>}
           {field.key === "whatsappNumber" && extraWhatsappColumns.length < MAX_EXTRA_PHONES && <button type="button" disabled={busy} className={addClass}
             onClick={() => setExtraWhatsappColumns(current => [...current, ""])}><Plus className="h-3.5 w-3.5" aria-hidden="true" />Add WhatsApp number</button>}
+          {field.key === "email" && extraEmailColumns.length < MAX_EXTRA_PHONES && <button type="button" disabled={busy} className={addClass}
+            onClick={() => setExtraEmailColumns(current => [...current, ""])}><Plus className="h-3.5 w-3.5" aria-hidden="true" />Add additional email</button>}
         </div>
         {field.key === "whatsappNumber" && extraWhatsappColumns.map((column, index) => <div key={`whatsapp-${index}`} className="relative">
           {whatsappSelect(`WhatsApp Number ${index + 2}`, column, value => setExtraWhatsappColumns(current => current.map((old, position) => position === index ? value : old)))}
           <button type="button" disabled={busy} aria-label={`Remove WhatsApp Number ${index + 2}`} className={removeClass}
             onClick={() => setExtraWhatsappColumns(current => current.filter((_, position) => position !== index))}><Trash2 className="h-3.5 w-3.5" aria-hidden="true" />Remove</button>
+        </div>)}
+        {field.key === "email" && extraEmailColumns.map((column, index) => <div key={`email-${index}`} className="relative">
+          {columnSelect(`Email ${index + 2}`, column, value => setExtraEmailColumns(current => current.map((old, position) => position === index ? value : old)))}
+          <button type="button" disabled={busy} aria-label={`Remove Email ${index + 2}`} className={removeClass}
+            onClick={() => setExtraEmailColumns(current => current.filter((_, position) => position !== index))}><Trash2 className="h-3.5 w-3.5" aria-hidden="true" />Remove</button>
         </div>)}
         {field.key === "phone" && <>
           {extraPhoneColumns.map((column, index) => <div key={`phone-${index}`} className="relative">
@@ -248,12 +258,12 @@ function BulkDataImportPageContent() {
             <button type="button" disabled={busy} aria-label={`Remove Mobile Number ${index + 2}`} className={removeClass}
               onClick={() => setExtraPhoneColumns(current => current.filter((_, position) => position !== index))}><Trash2 className="h-3.5 w-3.5" aria-hidden="true" />Remove</button>
           </div>)}
-          {extraContactColumns.map((person, index) => <div key={`person-${index}`} className="relative grid gap-4 rounded-xl border border-slate-200 p-3 md:col-span-2 md:grid-cols-3 xl:col-span-3">
-            {([["name", "Name"], ["phone", "Mobile"], ["whatsapp", "WhatsApp"]] as const).map(([part, label]) => {
+          {extraContactColumns.map((person, index) => <div key={`person-${index}`} className="relative grid grid-cols-1 gap-4 rounded-xl border border-slate-200 p-3 sm:grid-cols-2 md:col-span-2 xl:col-span-3 xl:grid-cols-4">
+            {([["name", "Name"], ["phone", "Mobile"], ["whatsapp", "WhatsApp"], ["email", "Email"]] as const).map(([part, label]) => {
               const change = (value: string) => setExtraContactColumns(current => current.map((old, position) => position === index ? { ...old, [part]: value } : old));
               const fieldLabel = `Contact Person ${index + 2} ${label}`;
               // A person's WhatsApp may share any number column.
-              return <div key={part}>{part === "whatsapp" ? whatsappSelect(fieldLabel, person.whatsapp || "", change, []) : columnSelect(fieldLabel, person[part], change)}</div>;
+              return <div key={part}>{part === "whatsapp" ? whatsappSelect(fieldLabel, person.whatsapp || "", change, []) : columnSelect(fieldLabel, person[part] || "", change)}</div>;
             })}
             <button type="button" disabled={busy} aria-label={`Remove Contact Person ${index + 2}`} className={`${removeClass} right-3 top-3`}
               onClick={() => setExtraContactColumns(current => current.filter((_, position) => position !== index))}><Trash2 className="h-3.5 w-3.5" aria-hidden="true" />Remove</button>
@@ -304,17 +314,17 @@ function BulkDataImportPageContent() {
           </select></div>
         <p className="text-xs text-slate-500">{filtered.length.toLocaleString()} matching records. Preview includes every mapped field; scroll horizontally to see more. Search and filters only change the display.</p>
         <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="border-b bg-slate-50 text-slate-500"><tr>
-          <th className="px-3 py-3">Row</th><th className="px-3 py-3">Status / reasons</th>{BULK_FIELDS.map(field => <Fragment key={field.key}><th className="whitespace-nowrap px-3 py-3">{field.label}</th>{field.key === "phone" && hasExtraPhones && <th className="whitespace-nowrap px-3 py-3">Additional Numbers</th>}{field.key === "phone" && hasExtraContacts && <th className="whitespace-nowrap px-3 py-3">Additional Contacts</th>}{field.key === "whatsappNumber" && hasExtraWhatsapps && <th className="whitespace-nowrap px-3 py-3">Additional WhatsApp</th>}</Fragment>)}
+          <th className="px-3 py-3">Row</th><th className="px-3 py-3">Status / reasons</th>{BULK_FIELDS.map(field => <Fragment key={field.key}><th className="whitespace-nowrap px-3 py-3">{field.label}</th>{field.key === "phone" && hasExtraPhones && <th className="whitespace-nowrap px-3 py-3">Additional Numbers</th>}{field.key === "phone" && hasExtraContacts && <th className="whitespace-nowrap px-3 py-3">Additional Contacts</th>}{field.key === "whatsappNumber" && hasExtraWhatsapps && <th className="whitespace-nowrap px-3 py-3">Additional WhatsApp</th>}{field.key === "email" && hasExtraEmails && <th className="whitespace-nowrap px-3 py-3">Additional Emails</th>}</Fragment>)}
         </tr></thead><tbody className="divide-y divide-slate-100">
           {filtered.slice((shownPage - 1) * 50, shownPage * 50).map(row => {
             const status = "outcome" in row ? row.outcome : row.errors.length ? "FAILED" : row.duplicateReasons.length ? "SKIPPED" : "READY";
             const reason = "reason" in row ? row.reason : [...row.errors, ...row.duplicateReasons].join(" ");
             return <tr key={row.rowNumber} className="align-top hover:bg-slate-50"><td className="px-3 py-3">{row.rowNumber}</td>
               <td className="min-w-64 px-3 py-3"><span className={`font-semibold ${status === "FAILED" ? "text-rose-700" : status === "SKIPPED" ? "text-amber-700" : "text-emerald-700"}`}>{status === "FAILED" && step === 3 ? "INVALID" : status}</span><p className="mt-1 text-slate-500">{reason}</p></td>
-              {BULK_FIELDS.map(field => <Fragment key={field.key}><td className="min-w-40 max-w-xs whitespace-pre-wrap break-words px-3 py-3">{row[field.key] || (field.key === "companyName" ? "Company not provided" : field.key === "contactName" ? "Name not provided" : field.key === "phone" ? "Phone number not provided" : "—")}</td>{field.key === "phone" && hasExtraPhones && <td className="min-w-40 whitespace-pre-wrap px-3 py-3">{row.extraPhones?.join("\n") || "—"}</td>}{field.key === "phone" && hasExtraContacts && <td className="min-w-48 whitespace-pre-wrap px-3 py-3">{row.extraContacts?.map(person => [person.name || "Name not provided", person.phone, person.whatsapp && `WhatsApp ${person.whatsapp}`].filter(Boolean).join(" · ")).join("\n") || "—"}</td>}{field.key === "whatsappNumber" && hasExtraWhatsapps && <td className="min-w-40 whitespace-pre-wrap px-3 py-3">{row.extraWhatsapps?.join("\n") || "—"}</td>}</Fragment>)}
+              {BULK_FIELDS.map(field => <Fragment key={field.key}><td className="min-w-40 max-w-xs whitespace-pre-wrap break-words px-3 py-3">{row[field.key] || (field.key === "companyName" ? "Company not provided" : field.key === "contactName" ? "Name not provided" : field.key === "phone" ? "Phone number not provided" : "—")}</td>{field.key === "phone" && hasExtraPhones && <td className="min-w-40 whitespace-pre-wrap px-3 py-3">{row.extraPhones?.join("\n") || "—"}</td>}{field.key === "phone" && hasExtraContacts && <td className="min-w-48 whitespace-pre-wrap px-3 py-3">{row.extraContacts?.map(person => [person.name || "Name not provided", person.phone, person.whatsapp && `WhatsApp ${person.whatsapp}`, person.email].filter(Boolean).join(" · ")).join("\n") || "—"}</td>}{field.key === "whatsappNumber" && hasExtraWhatsapps && <td className="min-w-40 whitespace-pre-wrap px-3 py-3">{row.extraWhatsapps?.join("\n") || "—"}</td>}{field.key === "email" && hasExtraEmails && <td className="min-w-40 whitespace-pre-wrap px-3 py-3">{row.extraEmails?.join("\n") || "—"}</td>}</Fragment>)}
             </tr>;
           })}
-          {!filtered.length && <tr><td colSpan={BULK_FIELDS.length + 2 + Number(hasExtraPhones) + Number(hasExtraWhatsapps) + Number(hasExtraContacts)} className="p-6 text-center text-slate-500">No matching records.</td></tr>}
+          {!filtered.length && <tr><td colSpan={BULK_FIELDS.length + 2 + Number(hasExtraPhones) + Number(hasExtraWhatsapps) + Number(hasExtraEmails) + Number(hasExtraContacts)} className="p-6 text-center text-slate-500">No matching records.</td></tr>}
         </tbody></table></div>
         <div className="flex items-center justify-between gap-2 text-xs text-slate-500"><button className={secondaryClass} disabled={shownPage <= 1} onClick={() => setPage(shownPage - 1)}>Previous</button><span>Page {shownPage} of {pages}</span><button className={secondaryClass} disabled={shownPage >= pages} onClick={() => setPage(shownPage + 1)}>Next</button></div>
       </section>

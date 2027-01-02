@@ -40,6 +40,7 @@ import { hasUserPermission } from "@/lib/rbac";
 import { savedExtraPhones } from "@/lib/profile-contact";
 import { LEAD_PIPELINE, leadPipelineStage, savedProfileLocation, savedSalesProfile } from "@/lib/sales-flow-client";
 import { LEAD_SOURCES, formatDateTime } from "@/lib/utils";
+import { celebrate } from "@/lib/celebrate";
 
 interface LeadRow {
   id: string;
@@ -361,6 +362,7 @@ export default function LeadsPage() {
         setConvertError(json.error || "Conversion failed.");
         return;
       }
+      celebrate("lead");
       setConvertLead(null);
       router.push(`/enquiries/${json.enquiry.id}`);
     } catch {
@@ -576,7 +578,7 @@ export default function LeadsPage() {
                         >
                           <div className="flex items-start justify-between gap-2"><div><h4 className="text-sm font-bold text-slate-900">{lead.companyName}</h4><RecordDataStatus step="LEADS" recordId={lead.id} /><p className="text-xs text-slate-500">{lead.contactName}</p></div>{canMove && <GripVertical aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-300" />}</div>
                           {matchedNames.length > 0 && <div className="flex flex-wrap gap-1">{matchedNames.map(name => <span key={name} className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">{name}</span>)}</div>}
-                          <p className="text-xs text-slate-600">{[lead.phone, ...savedExtraPhones(lead.profile), ...savedExtraPhones(lead.profile, "extraWhatsapps").map(phone => `WhatsApp ${phone}`), lead.email].filter(Boolean).join(" · ")}</p>
+                          <p className="text-xs text-slate-600">{[lead.phone, ...savedExtraPhones(lead.profile), ...savedExtraPhones(lead.profile, "extraWhatsapps").map(phone => `WhatsApp ${phone}`), lead.email, ...savedExtraPhones(lead.profile, "extraEmails")].filter(Boolean).join(" · ")}</p>
                           <p className="text-xs text-slate-500">{lead.source} · {lead.assignedStaff?.name || "Unassigned"}</p>
                           <div className="flex flex-wrap gap-2">
                             <WorkflowActions step="LEADS" recordId={lead.id} />
@@ -621,7 +623,7 @@ export default function LeadsPage() {
                 >
                   <div className="flex items-start justify-between gap-2"><div><h4 className="text-sm font-bold text-slate-900">{lead.companyName}</h4><RecordDataStatus step="LEADS" recordId={lead.id} /><p className="text-xs text-slate-500">{lead.contactName}</p></div>{canMove && <GripVertical aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-300" />}</div>
                   {matchedNames.length > 0 && <div className="flex flex-wrap gap-1">{matchedNames.map(name => <span key={name} className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">{name}</span>)}</div>}
-                  <p className="text-xs text-slate-600">{[lead.phone, ...savedExtraPhones(lead.profile), ...savedExtraPhones(lead.profile, "extraWhatsapps").map(phone => `WhatsApp ${phone}`), lead.email].filter(Boolean).join(" · ")}</p>
+                  <p className="text-xs text-slate-600">{[lead.phone, ...savedExtraPhones(lead.profile), ...savedExtraPhones(lead.profile, "extraWhatsapps").map(phone => `WhatsApp ${phone}`), lead.email, ...savedExtraPhones(lead.profile, "extraEmails")].filter(Boolean).join(" · ")}</p>
                   <p className="text-xs text-slate-500">{lead.source} · {lead.assignedStaff?.name || "Unassigned"}</p>
                   <div className="flex flex-wrap gap-2">
                     <WorkflowActions step="LEADS" recordId={lead.id} />
@@ -716,6 +718,12 @@ export default function LeadsPage() {
                             {lead.email}
                           </span>
                         )}
+                        {savedExtraPhones(lead.profile, "extraEmails").map(email => (
+                          <span key={email} className="inline-flex items-center gap-1">
+                            <Mail className="h-3 w-3" />
+                            {email}
+                          </span>
+                        ))}
                       </div>
                     </td>
                     <td className="px-5 py-3.5 text-xs">

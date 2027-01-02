@@ -43,8 +43,8 @@ export const BULK_FIELDS = [
 ] as const;
 export type BulkField = typeof BULK_FIELDS[number]["key"];
 export const MAX_EXTRA_CONTACTS = 5;
-export type BulkExtraContact = { name: string; phone: string; whatsapp?: string };
-export type BulkRow = { rowNumber: number; extraPhones?: string[]; extraWhatsapps?: string[]; extraContacts?: BulkExtraContact[] } & Record<BulkField, string>;
+export type BulkExtraContact = { name: string; phone: string; whatsapp?: string; email?: string };
+export type BulkRow = { rowNumber: number; extraPhones?: string[]; extraWhatsapps?: string[]; extraEmails?: string[]; extraContacts?: BulkExtraContact[] } & Record<BulkField, string>;
 export type BulkPreviewRow = BulkRow & { errors: string[]; duplicateReasons: string[] };
 export type BulkResult = BulkRow & { outcome: "IMPORTED" | "SKIPPED" | "FAILED"; reason: string };
 export const MISSING_COMPANY_NAME = "Company not provided";
@@ -123,7 +123,8 @@ export const bulkRowSchema = z.object({
   rowNumber: z.number().int().positive(),
   extraPhones: z.array(z.string().trim().max(4000)).max(MAX_EXTRA_PHONES, `Map up to ${MAX_EXTRA_PHONES} additional numbers.`).optional(),
   extraWhatsapps: z.array(z.string().trim().max(4000)).max(MAX_EXTRA_PHONES, `Map up to ${MAX_EXTRA_PHONES} additional WhatsApp numbers.`).optional(),
-  extraContacts: z.array(z.object({ name: z.string().trim().max(4000).default(""), phone: z.string().trim().max(4000).default(""), whatsapp: z.string().trim().max(4000).optional() }))
+  extraEmails: z.array(z.string().trim().max(4000)).max(MAX_EXTRA_PHONES, `Map up to ${MAX_EXTRA_PHONES} additional emails.`).optional(),
+  extraContacts: z.array(z.object({ name: z.string().trim().max(4000).default(""), phone: z.string().trim().max(4000).default(""), whatsapp: z.string().trim().max(4000).optional(), email: z.string().trim().max(4000).optional() }))
     .max(MAX_EXTRA_CONTACTS, `Map up to ${MAX_EXTRA_CONTACTS} additional contact persons.`).optional(),
   ...bulkFieldSchemas,
 });
@@ -145,8 +146,14 @@ function distinctPhones(values: string[]) {
   return [...numbers.values()];
 }
 
+function distinctEmails(values: string[]) {
+  const emails = new Map<string, string>();
+  for (const value of values.map(email => email.trim()).filter(Boolean)) if (!emails.has(value.toLowerCase())) emails.set(value.toLowerCase(), value);
+  return [...emails.values()];
+}
+
 // Blank cells and repeats are dropped. When the main cell is blank, the first
-// additional number becomes the main one so the contact stays callable.
+// additional number or email becomes the main one so the contact stays reachable.
 export function normalizeBulkContacts(input: BulkRow): BulkRow {
   const [phone = "", ...extraPhones] = distinctPhones([input.phone, ...(input.extraPhones ?? [])]);
   const [whatsappNumber = phone, ...extraWhatsapps] = distinctPhones([input.whatsappNumber, ...(input.extraWhatsapps ?? [])]);
@@ -155,18 +162,27 @@ export function normalizeBulkContacts(input: BulkRow): BulkRow {
   else delete row.extraWhatsapps;
   if (extraPhones.length) row.extraPhones = extraPhones;
   else delete row.extraPhones;
-  const personKey = (name: string, number: string) => `${name.normalize("NFKC").trim().toLowerCase()}|${normalizePhone(number) || number.trim()}`;
-  const seen = new Set([personKey(row.contactName, phone), `${personKey(row.contactName, phone)}|${normalizePhone(whatsappNumber)}`]);
-  const extraContacts = (input.extraContacts ?? []).filter(person => {
-    const whatsapp = person.whatsapp?.trim() || "";
-    if (!person.name.trim() && !person.phone.trim() && !whatsapp) return false;
-    // A repeated name and mobile is the same person unless their WhatsApp differs.
-    const base = personKey(person.name, person.phone);
-    const key = `${base}|${normalizePhone(whatsapp || person.phone)}`;
-    if (seen.has(base) && !whatsapp) return false;
-    seen.add(base);
-    return !seen.has(key) && seen.add(key);
-  }).map(person => ({ name: person.name.trim(), phone: person.phone.trim(), ...(person.whatsapp?.trim() ? { whatsapp: person.whatsapp.trim() } : {}) }));
+  const [email = "", ...extraEmails] = distinctEmails([input.email, ...(input.extraEmails ?? [])]);
+  row.email = email;
+  if (extraEmails.length) row.extraEmails = extraEmails;
+  else delete row.extraEmails;
+  const identity = (person: BulkExtraContact) => ({
+    base: `${person.name.normalize("NFKC").trim().toLowerCase()}|${normalizePhone(person.phone) || person.phone.trim()}`,
+    whatsapp: normalizePhone(person.whatsapp || person.phone), email: (person.email || "").toLowerCase(),
+  });
+  const seen = [identity({ name: row.contactName, phone, whatsapp: whatsappNumber, email })];
+  const extraContacts: BulkExtraContact[] = [];
+  for (const raw of input.extraContacts ?? []) {
+    const person: BulkExtraContact = { name: raw.name.trim(), phone: raw.phone.trim() };
+    if (raw.whatsapp?.trim()) person.whatsapp = raw.whatsapp.trim();
+    if (raw.email?.trim()) person.email = raw.email.trim();
+    if (!person.name && !person.phone && !person.whatsapp && !person.email) continue;
+    // A repeated name and mobile is the same person unless their WhatsApp or email differs.
+    const key = identity(person);
+    if (seen.some(other => other.base === key.base && (!person.whatsapp || other.whatsapp === key.whatsapp) && (!person.email || other.email === key.email))) continue;
+    seen.push(key);
+    extraContacts.push(person);
+  }
   if (extraContacts.length) row.extraContacts = extraContacts;
   else delete row.extraContacts;
   return row;
@@ -180,9 +196,10 @@ export function bulkProfile(row: BulkRow) {
     whatsappNumber: row.whatsappNumber.trim() || row.phone || null, jobTitle: row.jobTitle || null,
     ...(row.extraPhones?.length ? { extraPhones: row.extraPhones } : {}),
     ...(row.extraWhatsapps?.length ? { extraWhatsapps: row.extraWhatsapps } : {}),
+    ...(row.extraEmails?.length ? { extraEmails: row.extraEmails.map(email => email.toLowerCase()) } : {}),
   } : null;
   const contacts: ProfileContact[] = [...(main ? [main] : []), ...(row.extraContacts ?? []).map(person => ({
-    name: person.name || MISSING_CONTACT_NAME, phone: person.phone || null, email: null, whatsappNumber: person.whatsapp || person.phone || null, jobTitle: null,
+    name: person.name || MISSING_CONTACT_NAME, phone: person.phone || null, email: person.email?.toLowerCase() || null, whatsappNumber: person.whatsapp || person.phone || null, jobTitle: null,
   }))];
   const contact = contacts[0] ?? null;
   return {
@@ -245,10 +262,11 @@ export type DuplicateIndex = {
 };
 // Every person becomes a saved contact, so later rows must match all of them.
 const bulkContactPhones = (row: BulkRow) => [row.phone, row.whatsappNumber, ...(row.extraContacts ?? []).flatMap(person => [person.phone, person.whatsapp || ""])].filter(Boolean);
+const bulkContactEmails = (row: BulkRow) => [row.email, ...(row.extraContacts ?? []).map(person => person.email || "")].filter(Boolean).map(email => email.toLowerCase());
 export function rememberBulkRow(index: DuplicateIndex, row: BulkRow) {
   if (row.companyName.trim()) index.companies.add(bulkCompanyKey(row.companyName));
   for (const phone of bulkContactPhones(row)) index.phones.add(normalizePhone(phone));
-  if (row.email) index.emails.add(row.email.toLowerCase());
+  for (const email of bulkContactEmails(row)) index.emails.add(email);
 }
 export function analyzeBulkRows(rows: BulkRow[], existing: DuplicateIndex): BulkPreviewRow[] {
   const seen: DuplicateIndex = { companies: new Set(), phones: new Set(), emails: new Set() };
@@ -262,7 +280,7 @@ export function analyzeBulkRows(rows: BulkRow[], existing: DuplicateIndex): Bulk
       if (label === "CRM" && row.companyName.trim() && existing.reusableCompanies?.has(companyKey)) continue;
       if (row.companyName.trim() && index.companies.has(companyKey)) duplicateReasons.push(`Company name already exists in ${label}.`);
       if (bulkContactPhones(row).some(phone => index.phones.has(normalizePhone(phone)))) duplicateReasons.push(`Phone number already exists in ${label}.`);
-      if (row.email && index.emails.has(row.email.toLowerCase())) duplicateReasons.push(`Email already exists in ${label}.`);
+      if (bulkContactEmails(row).some(email => index.emails.has(email))) duplicateReasons.push(`Email already exists in ${label}.`);
     }
     // An invalid row must not block a later valid row with the same identity.
     if (!errors.length && !duplicateReasons.length) rememberBulkRow(seen, row);
@@ -280,7 +298,9 @@ export function bulkResultsCsv(results: BulkResult[]) {
   const extras = Array.from({ length: extraColumns }, (_, index) => `Mobile Number ${index + 2}`);
   const whatsappColumns = Math.max(0, ...results.map(row => row.extraWhatsapps?.length ?? 0));
   const whatsapps = Array.from({ length: whatsappColumns }, (_, index) => `WhatsApp Number ${index + 2}`);
+  const emailColumns = Math.max(0, ...results.map(row => row.extraEmails?.length ?? 0));
+  const emails = Array.from({ length: emailColumns }, (_, index) => `Email ${index + 2}`);
   const people = Array.from({ length: Math.max(0, ...results.map(row => row.extraContacts?.length ?? 0)) }, (_, index) => index);
   const fields = ["rowNumber", ...BULK_FIELDS.map(field => field.key), "outcome", "reason"] as const;
-  return "\uFEFF" + [[...fields, ...extras, ...whatsapps, ...people.flatMap(index => [`Contact Person ${index + 2}`, `Contact Person ${index + 2} Mobile`, `Contact Person ${index + 2} WhatsApp`])].map(escape).join(","), ...results.map(row => [...fields.map(field => String(row[field] ?? "")), ...extras.map((_, index) => row.extraPhones?.[index] ?? ""), ...whatsapps.map((_, index) => row.extraWhatsapps?.[index] ?? ""), ...people.flatMap(index => [row.extraContacts?.[index]?.name ?? "", row.extraContacts?.[index]?.phone ?? "", row.extraContacts?.[index]?.whatsapp ?? ""])].map(escape).join(","))].join("\r\n");
+  return "\uFEFF" + [[...fields, ...extras, ...whatsapps, ...emails, ...people.flatMap(index => [`Contact Person ${index + 2}`, `Contact Person ${index + 2} Mobile`, `Contact Person ${index + 2} WhatsApp`, `Contact Person ${index + 2} Email`])].map(escape).join(","), ...results.map(row => [...fields.map(field => String(row[field] ?? "")), ...extras.map((_, index) => row.extraPhones?.[index] ?? ""), ...whatsapps.map((_, index) => row.extraWhatsapps?.[index] ?? ""), ...emails.map((_, index) => row.extraEmails?.[index] ?? ""), ...people.flatMap(index => [row.extraContacts?.[index]?.name ?? "", row.extraContacts?.[index]?.phone ?? "", row.extraContacts?.[index]?.whatsapp ?? "", row.extraContacts?.[index]?.email ?? ""])].map(escape).join(","))].join("\r\n");
 }

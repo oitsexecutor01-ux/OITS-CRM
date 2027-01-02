@@ -12,6 +12,7 @@ import { Modal } from "@/components/Modal";
 import { useAuth } from "@/components/AppShell";
 import { hasUserPermission, ROLE_LABELS } from "@/lib/rbac";
 import { formatCurrency, formatDate } from "@/lib/utils";
+import { celebrate } from "@/lib/celebrate";
 import type { UserRole } from "@prisma/client";
 
 interface ReportData {
@@ -133,6 +134,7 @@ export default function ReportsPage() {
         setFormError(json.error || "Failed to record receipt.");
         return;
       }
+      celebrate("paid");
       setReceiptModal(false);
       setAmount("");
       setReferenceNo("");

@@ -1,4 +1,5 @@
 import "./helpers/next-request-context";
+import { leaveNoteReader } from "./helpers/leave-requests";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
@@ -8,7 +9,8 @@ const taskInput = { title: "Private work", description: "Instructions", assignee
 const updateInput = { version: 1, status: "IN_PROGRESS", details: "Started the work", minutes: 30, blockers: "", nextPlan: "Continue implementation" };
 test("private tasks reject blank instructions, invalid dates/time/status and author injection", () => {
   assert(createTaskSchema.safeParse(taskInput).success); assert(taskUpdateSchema.safeParse(updateInput).success);
-  for (const change of [{ title: " " }, { description: " " }, { dueDate: "2026-02-30" }, { createdById: "other" }, { status: "COMPLETED" }]) assert.equal(createTaskSchema.safeParse({ ...taskInput, ...change }).success, false);
+  for (const change of [{ title: " " }, { description: " " }, { dueDate: "2026-02-30" }, { dueDate: "2026-02-30 10:00" }, { dueDate: "2026-12-10 24:00" }, { dueDate: "2026-12-10 10:60" }, { createdById: "other" }, { status: "COMPLETED" }]) assert.equal(createTaskSchema.safeParse({ ...taskInput, ...change }).success, false);
+  for (const dueDate of [null, "2028-02-29", "2026-12-10 00:00", "2026-12-10 23:59"]) assert(createTaskSchema.safeParse({ ...taskInput, dueDate }).success);
   assert(taskUpdateSchema.safeParse({ ...updateInput, status: "VIEWED" }).success);
   for (const change of [{ details: " " }, { minutes: -1 }, { minutes: 1.5 }, { status: "UNKNOWN" }, { status: "TODO" }, { authorId: "other" }, { taskId: "other" }, { version: 0 }]) assert.equal(taskUpdateSchema.safeParse({ ...updateInput, ...change }).success, false);
 });
@@ -46,6 +48,7 @@ test("tasks enforce downward assignment and reporting-team reads, counts, detail
   stub(prisma.staffTask, "create", async ({ data }: { data: Record<string, unknown> }) => { taskWrites++; assert.equal(data.createdById, user.id); return { id: "new", ...data }; });
   stub(prisma.taskUpdate, "findMany", async () => { logReads++; return []; });
   stub(prisma.taskUpdate, "count", async () => 0);
+  stub(prisma.personalNote, "findUnique", leaveNoteReader(undefined));
   const tx = { staffTask: { findFirst: findTask, updateMany: async ({ where }: { where: { OR: Array<{ assigneeId?: string; createdById?: string }>; version: number } }) => {
     assert.equal(where.version, 1); assert.deepEqual(where.OR, [{ assigneeId: user.id }, { createdById: user.id }]);
     if (stale) return { count: 0 }; taskWrites++; return { count: 1 };
@@ -94,6 +97,7 @@ test("tasks enforce downward assignment and reporting-team reads, counts, detail
       {},
       { OR: [
         { dueDate: "2026-12-10" },
+        { dueDate: { startsWith: "2026-12-10 " } },
         { dueDate: null, createdAt: { gte: new Date("2026-12-09T18:30:00Z"), lt: new Date("2026-12-10T18:30:00Z") } },
       ] },
     ]);

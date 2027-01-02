@@ -44,7 +44,7 @@ export async function GET(request: Request) {
         ...(search ? { OR: [
           ...["name", "city", "industry", "website"].map(field => ({ company: { [field]: { contains: search, mode: "insensitive" as const } } })),
           { company: { contacts: { some: { OR: ["name", "phone", "whatsappNumber", "email", "jobTitle"].map(field => ({ [field]: { contains: search, mode: "insensitive" as const } })) } } } },
-          ...["extraPhones", "extraWhatsapps"].flatMap(kind => Array.from({ length: MAX_EXTRA_PHONES }, (_, index) => ({ payload: { path: ["contact", kind, String(index)], string_contains: search } }))),
+          ...["extraPhones", "extraWhatsapps", "extraEmails"].flatMap(kind => Array.from({ length: MAX_EXTRA_PHONES }, (_, index) => ({ payload: { path: ["contact", kind, String(index)], string_contains: search, mode: "insensitive" as const } }))),
           { owner: { name: { contains: search, mode: "insensitive" as const } } },
           ...["service", "agreedScope", "acceptedQuoteRef", "remark"].map(field => ({ payload: { path: [field], string_contains: search, mode: "insensitive" as const } })),
         ] } : {}),

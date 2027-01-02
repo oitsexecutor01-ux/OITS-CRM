@@ -14,6 +14,7 @@ import { BookOpen, ChevronDown, ChevronUp, Plus, Pencil, Search } from "lucide-r
 import { Modal } from "@/components/Modal";
 import { useAuth } from "@/components/AppShell";
 import { attendanceDate } from "@/lib/attendance";
+import { celebrate, celebrateDailyLog } from "@/lib/celebrate";
 import { DAILY_LOG_STATUSES } from "@/lib/daily-logs";
 import { dailyLogTime, formatDailyLogTime } from "@/lib/daily-log-time";
 import { roleDisplayName } from "@/lib/organization";
@@ -113,6 +114,8 @@ export default function DailyLogsPage() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Unable to save daily log.");
+      if (!editing) void celebrateDailyLog(userId, form.workDate);
+      else if (form.status === "COMPLETED" && editing.status !== "COMPLETED") celebrate("daily-log");
       setOpen(false); setNotice(beforeStart ? "Submitted for approval. Work can start once approved." : "Daily log updated.");
       // Show the saved record regardless of the previously selected filters.
       const filtersChanged = date !== form.workDate || member || status || search || page !== 1;

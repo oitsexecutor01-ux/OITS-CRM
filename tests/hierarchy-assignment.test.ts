@@ -1,4 +1,5 @@
 import "./helpers/next-request-context";
+import { leaveNoteReader } from "./helpers/leave-requests";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
@@ -90,6 +91,7 @@ test("skipped-level accounts retain the selected reporting person; task reads fo
   stub(prisma.staffTask, "findFirst", async ({ where }: { where: Row }) => tasks.find(row => matches(row, where)) ?? null);
   stub(prisma.taskUpdate, "findMany", async () => { updateReads++; return []; });
   stub(prisma.taskUpdate, "count", async () => 0);
+  stub(prisma.personalNote, "findUnique", leaveNoteReader(undefined));
   stub(prisma, "$transaction", async (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma));
   stub(prisma.staffTask, "updateMany", async () => ({ count: 1 }));
   stub(prisma.taskUpdate, "create", async ({ data }: { data: Row }) => data);

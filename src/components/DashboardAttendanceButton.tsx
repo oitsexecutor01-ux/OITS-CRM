@@ -6,6 +6,7 @@ import { useLiveRefresh } from "@/components/RealtimeProvider";
 import { WorkSummaryModal } from "@/app/(crm)/attendance/WorkSummaryModal";
 import { attendanceDate } from "@/lib/attendance";
 import type { CheckoutReview } from "@/lib/attendance-review";
+import { celebrateCheckout } from "@/lib/celebrate";
 
 interface AttendanceRecord {
   id: string;
@@ -126,6 +127,7 @@ export function DashboardAttendanceButton() {
         setSummaryCheckInAt(json.record.checkInAt ?? null);
       } else {
         setCheckoutDate(null);
+        celebrateCheckout(review);
       }
       await load();
     } catch (err) {

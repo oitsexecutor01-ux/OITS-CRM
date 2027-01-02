@@ -44,7 +44,7 @@ const LiveContext = createContext(false);
 type RefreshEvent = RealtimeChange & { priorityOnly?: boolean };
 let lastInteraction = 0;
 
-function isInteracting() {
+export function isInteracting() {
   const focused = document.activeElement;
   return Date.now() - lastInteraction < 900
     || !!focused?.matches("input, textarea, select, [contenteditable=true]")
